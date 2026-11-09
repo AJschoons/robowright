@@ -79,7 +79,14 @@ One measured fact shapes the watch on any machine:
 ```
 0. budget       whatever the profile → Budget names as the enforcement: start it on the first
                 tick (a watcher dies with this session, so every Lead session restarts it),
-                and read it on every tick and before every launch
+                and read it on every tick and before every launch. Where the profile names the
+                Desktop app's reading (the app has no status line): load the app's usage tool
+                (`mcp__ccd_session_mgmt__get_usage`) with ToolSearch, call it with `{}`, Write its
+                text to a file under $TMPDIR, run `claude-usage --record <file>`, then read as
+                before. Before a launch: `claude-usage --check five_hour=<gate> --check
+                seven_day=<gate> --stale-margin <margin>`, the profile's numbers. Still blocked:
+                ask the Owner once per launch, naming the numbers wanted, never once per tick.
+                The guard is alive when `claude-usage` prints `guard alive`, never by `pgrep`
 1. roster       python3 ~/.claude/skills/lead/scripts/run-roster.py --lead <this session's name> \
                     --since "$TMPDIR/roster-state.json" --tail
                 one call. "no change since last tick" → step 3 while it has a row to re-read,

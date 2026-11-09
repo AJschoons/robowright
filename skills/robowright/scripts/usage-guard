@@ -12,6 +12,12 @@ reason, or an earlier trip's, stands.
 The STOP file is one line naming the window, its percentage, and its reset time; the Lead quotes
 it.
 
+A gate window missing from the reading and not listed absent in plan.json is unknown: every tick
+prints a `warning:` line naming it, then acts on the known windows alone (under, or STOP).
+
+--watch writes guard.json beside the reading on every tick, before it sleeps — the heartbeat
+`claude-usage` reads to say whether the guard is alive. --once writes none.
+
 The sessions root is --runs-root (repeatable), else $ROBOWRIGHT_SESSIONS_ROOT, else `sessions_root`
 in ~/.claude/robowright/launch.json; with none of them the guard refuses by name, exits 2, and
 writes nothing.
@@ -28,6 +34,7 @@ Usage:
 import argparse
 import glob
 import json
+import math
 import os
 import subprocess
 import sys
@@ -38,6 +45,17 @@ READER = os.path.join(os.path.dirname(os.path.realpath(__file__)), "claude-usage
 LAUNCH_JSON = os.path.expanduser("~/.claude/robowright/launch.json")
 DEFAULT_THRESHOLD = 90.0
 OK, OVER, NO_ROOT, STALE, MISSING = 0, 1, 2, 3, 4
+
+
+def finite_percent(text):
+    """--threshold: a finite number, as the reader's --check requires, or argparse's usage error."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number")
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a finite number")
+    return value
 
 
 def launch_sessions_root():
@@ -99,8 +117,31 @@ def stop_line(report):
     for key in report["over"]:
         w = report["windows"][key]
         parts.append(f"{key} at {w['used_percentage']}% (resets {w['resets_local']})")
+    limits = "/".join(f"{t:g}%" for t in sorted({report["thresholds"][key] for key in report["over"]}))
     stamp = f"{datetime.now().astimezone():%Y-%m-%d %H:%M %Z}"
-    return f"usage-guard: {'; '.join(parts)} >= {report['threshold']:g}% threshold, at {stamp}\n"
+    return f"usage-guard: {'; '.join(parts)} >= {limits} threshold, at {stamp}\n"
+
+
+def unknown_warnings(report):
+    for key in report["unknown"]:
+        print(f"warning: {key} not in the reading and not absent on the plan — "
+              "not evidence of being under its threshold", flush=True)
+
+
+def write_heartbeat(state, threshold, watch_seconds):
+    """guard.json: this tick's beat, atomically, so claude-usage never reads half a file."""
+    root = os.path.expanduser(os.environ.get("CLAUDE_USAGE_DIR") or "~/.claude/usage")
+    beat = {"beat_at": int(time.time()), "pid": os.getpid(), "threshold": threshold,
+            "watch_seconds": watch_seconds, "state": state}
+    path = os.path.join(root, "guard.json")
+    temp = f"{path}.{os.getpid()}.tmp"
+    try:
+        os.makedirs(root, exist_ok=True)
+        with open(temp, "w") as f:
+            f.write(json.dumps(beat) + "\n")
+        os.replace(temp, path)
+    except OSError as e:
+        print(f"warning: cannot write {path}: {e.strerror or type(e).__name__}", flush=True)
 
 
 def write_stops(report, roots):
@@ -116,21 +157,23 @@ def write_stops(report, roots):
 
 
 def tick(threshold, max_age, roots):
+    """One reading acted on: (exit code, the reader's state)."""
     report = usage(threshold, max_age)
     state = report["state"]
+    unknown_warnings(report)
     if state == "missing":
         print(f"warning: usage reading missing ({report['path']}); nothing written", flush=True)
-        return MISSING
+        return MISSING, state
     if state == "stale":
         print(f"warning: usage reading stale (age {report['age_seconds']}s, or no current window); "
               "nothing written", flush=True)
-        return STALE
+        return STALE, state
     if state == "over":
         write_stops(report, roots)
-        return OVER
+        return OVER, state
     summary = ", ".join(f"{k} {w['used_percentage']}%" for k, w in report["windows"].items())
     print(f"under {threshold:g}%: {summary}", flush=True)
-    return OK
+    return OK, state
 
 
 def main():
@@ -138,7 +181,7 @@ def main():
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--once", action="store_true")
     mode.add_argument("--watch", type=float, metavar="SECONDS")
-    ap.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD, metavar="PCT")
+    ap.add_argument("--threshold", type=finite_percent, default=DEFAULT_THRESHOLD, metavar="PCT")
     ap.add_argument("--max-age", type=float, default=15, metavar="MINUTES",
                     help="minutes before a reading is stale (default 15)")
     ap.add_argument("--runs-root", action="append", metavar="DIR",
@@ -149,9 +192,10 @@ def main():
     if roots is None:
         return NO_ROOT
     if args.once:
-        return tick(args.threshold, args.max_age, roots)
+        return tick(args.threshold, args.max_age, roots)[0]
     while True:
-        tick(args.threshold, args.max_age, roots)
+        _, state = tick(args.threshold, args.max_age, roots)
+        write_heartbeat(state, args.threshold, args.watch)
         time.sleep(args.watch)
 
 

@@ -105,6 +105,30 @@ Lead does not start a Robowright Session when the 5-hour window is above 70% or 
 when the reading is older than 15 minutes and 4 when there is none. **Stale or missing is never
 "under"**: the Lead refreshes the reading before a launch, or asks the Owner.
 
+**A Lead in the Desktop app has no status line**, so it records the app's own reading: it calls
+the app's usage tool, saves the text to a file, and runs `claude-usage --record <file>`, which
+writes `latest.json` and `plan.json` and prints the report. `--record` reads the tool's `plan`
+object and refuses a label or value it does not recognise (exit 2, nothing written for an
+unrecognised reading). The tool is not a documented API; `--record` accepts a 5-hour window, a weekly
+all-models window and per-model weekly windows. Model windows are shown, never gated.
+
+**Before a launch the Lead gates each window at its own number:**
+`claude-usage --check five_hour=70 --check seven_day=85 --stale-margin 20`. A stale reading
+clears only when every window it shows is at least 20 points under its threshold, none has reset
+since, no window is unknown, and the guard is alive; otherwise it stays stale (exit 3). When
+still blocked, the Lead asks the Owner once per launch, naming the numbers it wants.
+
+**A window missing from the reading is absent or unknown.** `plan.json` lists a gate window the
+app's reading did not show as absent: it prints `absent on the plan`, is not counted, and does not
+make the reading stale while the other gate window is shown; a reading with neither gate window is
+stale (exit 3). A missing window `plan.json` does not list is unknown: the reading is decided on
+the other window, with a `warning:` line naming it, never as under its threshold.
+
+**The guard proves it is alive with `guard.json`**, which `usage-guard --watch` rewrites every
+tick. `claude-usage` prints `guard alive (beat 12s ago, threshold 90%)`, `guard not alive (last
+beat …)` or `guard: never ran`; alive means a beat within three watch intervals. The Lead reads
+that line, never `pgrep`. The guard never passes a margin.
+
 **The enforcement is `usage-guard`, at a ceiling of 90%.** The Lead starts
 `usage-guard --threshold 90 --watch 60` in the background on its first tick and checks it on
 each tick after. At or above the ceiling in either window, on a fresh reading, it writes

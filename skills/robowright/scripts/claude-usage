@@ -10,56 +10,299 @@ is stale — never reported as under a threshold.
 A window whose reset time has passed since the reading has reset; it is shown and not counted.
 A reading with no window left is stale.
 
+--record FILE (- for stdin) is the other writer: the desktop app's own usage tool, whose text a Lead
+saves to FILE. Its `plan` object is read as the app writes it (status, plan, windows, extraUsage) and
+recorded as latest.json (source desktop-app, the 5-hour and weekly all-models windows, each
+`Weekly · <Model>` window under model_windows) and plan.json (the plan's name, extra usage, and the
+gate windows the app did not show, listed `absent`). Anything it does not recognise refuses the whole
+reading: exit 2, one stderr line, nothing written. Model windows are shown, never checked.
+
+A gate window missing from the reading is `absent on the plan` when plan.json lists it absent: shown,
+not counted. Otherwise it is unknown: the reading is decided on the other window, with a `warning:`
+line naming it and the JSON's `unknown` list — never read as under its threshold.
+
+guard.json, beside latest.json, is the heartbeat `usage-guard --watch` writes every tick; the report's
+`guard` line says whether the guard is alive (a beat within three watch intervals).
+
 Exit codes:
-    0  ok       fresh, and under --check when given
-    1  over     fresh, and some window at or above --check
-    2  usage    bad arguments
+    0  ok       fresh, and under --check when given; or stale and cleared by --stale-margin
+    1  over     fresh, and some window at or above its --check
+    2  usage    bad arguments, or a --record reading refused
     3  stale    older than --max-age, or no window still current
     4  missing  no reading, or one that cannot be parsed
 
 Usage:
     claude-usage                    # each window's %, local reset time, and the reading's age
     claude-usage --check 90         # exit 1 when any window is at or above 90%
+    claude-usage --check five_hour=70 --check seven_day=85   # KEY=PCT: one window's own threshold
+    claude-usage --check 90 --stale-margin 20   # a stale reading clears when every window is 20
+                                    # points under its threshold, none has reset, and the guard is alive
     claude-usage --json             # the same, for scripts
     claude-usage --max-age 30       # minutes before a reading is stale (default 15)
+    claude-usage --record app.json  # record the desktop app's reading, then report as above
 """
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
-OK, OVER, STALE, MISSING = 0, 1, 3, 4
+OK, OVER, USAGE, STALE, MISSING = 0, 1, 2, 3, 4
 WINDOWS = ("five_hour", "seven_day")
 DEFAULT_MAX_AGE_MINUTES = 15
+SOURCES = ("status-line", "desktop-app")
+GATE_LABELS = {"5-hour limit": "five_hour", "Weekly · all models": "seven_day"}
+MODEL_LABEL_PREFIX = "Weekly · "
+MAX_MODEL_NAME = 40
+MAX_PLAN_NAME = 60
+# How much of an unrecognised value a refusal line quotes.
+MAX_SHOWN = 60
+# A UTC year one inside datetime's 1..9999, so local_time prints it in any zone (offsets reach ±14 h).
+FIRST_SHOWN_YEAR, LAST_SHOWN_YEAR = 2, 9998
+# The guard is alive while its last beat is at most this many watch intervals old.
+ALIVE_INTERVALS = 3
+
+
+class Refused(Exception):
+    """A --record that cannot complete — unreadable, unrecognised, or unwritable; the message is the one stderr line."""
+
+
+def usage_dir():
+    return os.path.expanduser(os.environ.get("CLAUDE_USAGE_DIR") or "~/.claude/usage")
 
 
 def latest_path():
-    root = os.path.expanduser(os.environ.get("CLAUDE_USAGE_DIR") or "~/.claude/usage")
-    return os.path.join(root, "latest.json")
+    return os.path.join(usage_dir(), "latest.json")
+
+
+def is_number(value):
+    """A finite number a float can hold: bools, NaN, infinities and ints past float range are not."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def is_model_name(name):
+    return isinstance(name, str) and 1 <= len(name) <= MAX_MODEL_NAME and name.isprintable()
+
+
+def shown(text):
+    """A string from the app's text, safe for one terminal line: quoted, bounded, non-printables dropped."""
+    return '"' + "".join(c for c in text[:MAX_SHOWN] if c.isprintable()) + '"'
+
+
+def read_app_text(source):
+    try:
+        if source == "-":
+            if sys.stdin is None:
+                raise Refused("stdin is closed")
+            return sys.stdin.read()
+        with open(source, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError) as e:
+        raise Refused(f"cannot read {shown(source)}: {getattr(e, 'strerror', None) or type(e).__name__}")
+
+
+def instant(value, label):
+    """resetsAt as epoch seconds; only an ISO-8601 instant carrying an offset or a trailing Z."""
+    if not isinstance(value, str):
+        raise Refused(f"{shown(label)}: resetsAt is not an ISO-8601 string")
+    text = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        raise Refused(f"{shown(label)}: resetsAt {shown(value)} is not an ISO-8601 instant")
+    if moment.tzinfo is None:
+        raise Refused(f"{shown(label)}: resetsAt {shown(value)} has no offset")
+    try:
+        utc_year = moment.astimezone(timezone.utc).year
+    except OverflowError:
+        utc_year = None
+    if utc_year is None or not FIRST_SHOWN_YEAR <= utc_year <= LAST_SHOWN_YEAR:
+        raise Refused(f"{shown(label)}: resetsAt {shown(value)} is outside UTC years "
+                      f"{FIRST_SHOWN_YEAR}-{LAST_SHOWN_YEAR}")
+    return int(moment.timestamp())
+
+
+def words(text):
+    """Casefolded alphanumeric runs: `All-Models (x)` is all, models, x."""
+    return "".join(c if c.isalnum() else " " for c in text.casefold()).split()
+
+
+ALL_MODELS_LABEL = next(label for label, key in GATE_LABELS.items() if key == "seven_day")
+ALL_MODELS_JOINED = "".join(words(ALL_MODELS_LABEL[len(MODEL_LABEL_PREFIX):]))
+
+
+def reads_as_all_models(name):
+    """Some run of whole words in `name`, joined, spells the all-models window's model part."""
+    tokens = words(name)
+    for start in range(len(tokens)):
+        joined = ""
+        for token in tokens[start:start + len(ALL_MODELS_JOINED)]:
+            joined += token
+            if len(joined) >= len(ALL_MODELS_JOINED):
+                break
+        if joined == ALL_MODELS_JOINED:
+            return True
+    return False
+
+
+def window_key(label):
+    """(gate key, None) or (None, model name) for a recognised label; Refused otherwise."""
+    if label in GATE_LABELS:
+        return GATE_LABELS[label], None
+    if label.startswith(MODEL_LABEL_PREFIX) and reads_as_all_models(label[len(MODEL_LABEL_PREFIX):]):
+        raise Refused(f"unrecognised window label {shown(label)}: the all-models window is {shown(ALL_MODELS_LABEL)}")
+    if label.startswith(MODEL_LABEL_PREFIX) and is_model_name(label[len(MODEL_LABEL_PREFIX):]):
+        return None, label[len(MODEL_LABEL_PREFIX):]
+    raise Refused(f"unrecognised window label {shown(label)}")
+
+
+def parse_window(window, index):
+    if not isinstance(window, dict):
+        raise Refused(f"windows[{index}] is not an object")
+    label = window.get("label")
+    if not isinstance(label, str):
+        raise Refused(f"windows[{index}]: label is missing or not a string")
+    gate, model = window_key(label)
+    pct = window.get("percentUsed")
+    if not (is_number(pct) and 0 <= pct <= 100):
+        raise Refused(f"{shown(label)}: percentUsed is not a number from 0 to 100")
+    return label, gate, model, {"used_percentage": pct, "resets_at": instant(window.get("resetsAt"), label)}
+
+
+def parse_plan_header(doc):
+    """The plan header: plan, its name and whether extra usage is enabled; Refused on any other shape."""
+    if not isinstance(doc, dict):
+        raise Refused("input is not a JSON object")
+    plan = doc.get("plan")
+    if not isinstance(plan, dict):
+        raise Refused("plan is missing or not an object")
+    status = plan.get("status")
+    if not isinstance(status, str):
+        raise Refused("plan.status is missing or not a string")
+    if status != "ok":
+        raise Refused(f"plan.status is {shown(status)}, not ok")
+    name = plan.get("plan")
+    if not (isinstance(name, str) and len(name) <= MAX_PLAN_NAME and name.isprintable()):
+        raise Refused("plan.plan is missing, not a string, or not a short printable name")
+    extra = plan.get("extraUsage")
+    if not (isinstance(extra, dict) and isinstance(extra.get("enabled"), bool)):
+        raise Refused("plan.extraUsage is not an object with a boolean enabled")
+    if not isinstance(plan.get("windows"), list):
+        raise Refused("plan.windows is missing or not a list")
+    return plan, name, extra["enabled"]
+
+
+def parse_app_reading(text):
+    """The app tool's text as (latest.json, plan.json) records; Refused on anything outside the recognised shape."""
+    try:
+        doc = json.loads(text)
+    except (ValueError, RecursionError):
+        raise Refused("input is not JSON")
+    plan, name, extra_usage = parse_plan_header(doc)
+    gates, models, seen = {}, {}, set()
+    for index, window in enumerate(plan["windows"]):
+        label, gate, model, reading = parse_window(window, index)
+        if label in seen:
+            raise Refused(f"window label {shown(label)} appears twice")
+        seen.add(label)
+        if gate:
+            gates[gate] = reading
+        else:
+            models[model] = reading
+    now = int(time.time())
+    facts = {"source": "desktop-app", "plan": name, "extra_usage": extra_usage}
+    latest = {"captured_at": now, **facts, **gates, "model_windows": models}
+    plan_file = {"recorded_at": now, **facts, "absent": [k for k in WINDOWS if k not in gates]}
+    return latest, plan_file
+
+
+def write_atomically(path, text):
+    temp = f"{path}.{os.getpid()}.tmp"
+    with open(temp, "w") as f:
+        f.write(text)
+    os.replace(temp, path)
+
+
+def record(files):
+    """latest.json, then plan.json; a failure between the two is the one known partial write."""
+    latest, plan_file = files
+    root = usage_dir()
+    try:
+        os.makedirs(root, exist_ok=True)
+        write_atomically(os.path.join(root, "latest.json"), json.dumps(latest) + "\n")
+        write_atomically(os.path.join(root, "plan.json"), json.dumps(plan_file) + "\n")
+    except OSError as e:
+        raise Refused(f"cannot write {shown(root)}: {e.strerror or type(e).__name__}")
 
 
 def local_time(epoch):
     return datetime.fromtimestamp(epoch).astimezone().strftime("%Y-%m-%d %H:%M %Z")
 
 
-def read(path):
+def read_json(path):
+    """A JSON object from `path`, or None when it is absent, unreadable, or not an object."""
     try:
         with open(path) as f:
-            reading = json.load(f)
-    except (OSError, ValueError):
+            doc = json.load(f)
+    except (OSError, ValueError, RecursionError):
         return None
-    if not isinstance(reading, dict) or not isinstance(reading.get("captured_at"), (int, float)):
+    return doc if isinstance(doc, dict) else None
+
+
+def read(path):
+    reading = read_json(path)
+    if reading is None or not isinstance(reading.get("captured_at"), (int, float)):
         return None
     return reading
 
 
-def assess(reading, now, max_age_seconds, threshold):
-    """The report: state, age, each window, and which windows are at or over `threshold`."""
+def read_absent():
+    """The gate windows plan.json lists absent; nothing when the file or its `absent` is not held to shape."""
+    absent = (read_json(os.path.join(usage_dir(), "plan.json")) or {}).get("absent")
+    if not (isinstance(absent, list) and all(isinstance(k, str) for k in absent)):
+        return set()
+    return {k for k in absent if k in WINDOWS}
+
+
+def read_guard(now):
+    """guard.json's heartbeat, every field held to its type; None when it never ran or the file is not held."""
+    beat = read_json(os.path.join(usage_dir(), "guard.json"))
+    if beat is None:
+        return None
+    beat_at, watch, threshold = beat.get("beat_at"), beat.get("watch_seconds"), beat.get("threshold")
+    if not (is_number(beat_at) and is_number(watch) and watch > 0 and is_number(threshold)):
+        return None
+    age = int(now - beat_at)
+    return {"alive": 0 <= age <= ALIVE_INTERVALS * watch, "beat_at": beat_at, "age_seconds": age,
+            "threshold": threshold, "watch_seconds": watch}
+
+
+def clears_by_margin(windows, unknown, thresholds, margin, guard, now):
+    """Whether a stale reading clears: nothing unknown, one window shown, none reset, each `margin` under its threshold, guard alive."""
+    if unknown or not windows or not (guard and guard["alive"]):
+        return False
+    for key, w in windows.items():
+        limit = thresholds.get(key)
+        if not (is_number(w["resets_at"]) and w["resets_at"] > now and limit is not None
+                and is_number(w["used_percentage"]) and w["used_percentage"] < limit
+                and w["used_percentage"] <= limit - margin):
+            return False
+    return True
+
+
+def assess(reading, now, max_age_seconds, threshold, thresholds, margin, absent, guard):
+    """The report: state, age, each window, which are at or over their threshold, and which are unknown."""
     if reading is None:
-        return {"state": "missing", "path": latest_path(), "windows": {}}
+        return {"state": "missing", "path": latest_path(), "windows": {}, "unknown": [],
+                "threshold": threshold, "thresholds": thresholds, "guard": guard}
     age = now - reading["captured_at"]
     windows = {}
     for key in WINDOWS:
@@ -75,24 +318,55 @@ def assess(reading, now, max_age_seconds, threshold):
             "has_reset": has_reset,
         }
     current = {k: w for k, w in windows.items() if not w["has_reset"]}
+    unknown = [k for k in WINDOWS if k not in windows and k not in absent]
+    source = reading.get("source")
     over = sorted(k for k, w in current.items()
-                  if threshold is not None and w["used_percentage"] >= threshold)
+                  if thresholds.get(k) is not None and w["used_percentage"] >= thresholds[k])
+    cleared_by = None
     if age > max_age_seconds or not current:
         state = "stale"
+        if margin is not None and clears_by_margin(windows, unknown, thresholds, margin, guard, now):
+            state, cleared_by = "ok", "margin"
     elif over:
         state = "over"
     else:
         state = "ok"
     return {
         "state": state,
+        "cleared_by": cleared_by,
         "captured_at": reading["captured_at"],
         "age_seconds": int(age),
         "max_age_seconds": max_age_seconds,
         "threshold": threshold,
+        "thresholds": thresholds,
         "over": over,
+        "unknown": unknown,
+        "guard": guard,
         "session_id": reading.get("session_id"),
+        "source": source if source in SOURCES else None,
         "windows": windows,
+        "model_windows": model_windows_of(reading),
     }
+
+
+def model_windows_of(reading):
+    """The per-model windows an app reading carries, each held to shape; shown, never gated."""
+    found = {}
+    recorded = reading.get("model_windows")
+    if not isinstance(recorded, dict):
+        return found
+    for name, window in recorded.items():
+        if not is_model_name(name) or not isinstance(window, dict):
+            continue
+        pct, resets_at = window.get("used_percentage"), window.get("resets_at")
+        if not (is_number(pct) and is_number(resets_at)):
+            continue
+        try:
+            resets_local = local_time(resets_at)
+        except (OverflowError, OSError, ValueError):
+            resets_local = None
+        found[name] = {"used_percentage": pct, "resets_at": resets_at, "resets_local": resets_local}
+    return found
 
 
 def describe_age(seconds):
@@ -103,32 +377,120 @@ def describe_age(seconds):
     return f"{seconds // 3600}h{(seconds % 3600) // 60:02d}m"
 
 
-def text(report):
+def unknown_warning(key):
+    return (f"warning: {key} not in the reading and not absent on the plan — "
+            "not evidence of being under its threshold")
+
+
+def guard_line(guard):
+    if guard is None:
+        return "guard: never ran"
+    if guard["alive"]:
+        return f"guard alive (beat {describe_age(guard['age_seconds'])} ago, threshold {guard['threshold']:g}%)"
+    return f"guard not alive (last beat {describe_age(guard['age_seconds'])} ago)"
+
+
+def text(report, absent, margin):
     if report["state"] == "missing":
         return f"missing: no usage reading at {report['path']} — the status-line tap has not run"
     lines = []
-    for key, w in report["windows"].items():
+    for key in WINDOWS:
+        w = report["windows"].get(key)
+        if w is None:
+            if key in absent:
+                lines.append(f"{key:<10} absent on the plan")
+            continue
         reset = f"reset at {w['resets_local']}" if w["has_reset"] else f"resets {w['resets_local']}"
         flag = "  ** at or over threshold **" if key in report["over"] else ""
         lines.append(f"{key:<10} {w['used_percentage']}%  {reset}{flag}")
+    for name, w in report["model_windows"].items():
+        lines.append(f"{MODEL_LABEL_PREFIX}{name} {w['used_percentage']}%  resets {w['resets_local']}")
+    lines.extend(unknown_warning(key) for key in report["unknown"])
     lines.append(f"age {describe_age(report['age_seconds'])} "
                  f"(captured {local_time(report['captured_at'])})")
-    if report["state"] == "stale":
+    if report["source"]:
+        lines.append(f"source {report['source']}")
+    if report["cleared_by"] == "margin":
+        lines.append(f"stale, cleared by margin: every window at least {margin:g} points under its "
+                     "threshold, none reset since the reading, guard alive")
+    elif report["state"] == "stale":
         lines.append(f"stale: no current reading within {report['max_age_seconds'] // 60}m — "
                      "not evidence of being under any threshold")
+    lines.append(guard_line(report["guard"]))
     return "\n".join(lines)
+
+
+def percent(text):
+    """A --check or --stale-margin number: finite, or argparse's usage error."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number")
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a finite number")
+    return value
+
+
+def margin_points(text):
+    """--stale-margin: points under a threshold, so never negative."""
+    value = percent(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"{text!r} is negative: a margin is points under the threshold")
+    return value
+
+
+def check(text):
+    """--check PCT or --check KEY=PCT, KEY a gate window: (None, pct) or (key, pct)."""
+    if "=" not in text:
+        return None, percent(text)
+    key, _, pct = text.partition("=")
+    if key not in WINDOWS:
+        raise argparse.ArgumentTypeError(f"{key!r} is not a gate window ({', '.join(WINDOWS)})")
+    return key, percent(pct)
+
+
+def thresholds_of(checks):
+    """The bare number (last one wins), and each gate window's threshold: its own KEY=PCT, else the bare number."""
+    bare = None
+    named = {}
+    for key, pct in checks:
+        if key is None:
+            bare = pct
+        else:
+            named[key] = pct
+    per_window = {k: named.get(k, bare) for k in WINDOWS if named.get(k, bare) is not None}
+    return bare, per_window
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--check", type=float, metavar="PCT", help="exit 1 when any window is at or above PCT")
+    ap.add_argument("--check", action="append", default=[], type=check, metavar="PCT|KEY=PCT",
+                    help="exit 1 when a window is at or above PCT; KEY=PCT sets one gate window's "
+                         "threshold (five_hour, seven_day); repeatable")
+    ap.add_argument("--stale-margin", type=margin_points, metavar="PCT",
+                    help="with --check: clear a stale reading whose windows are all PCT points under "
+                         "their thresholds, none reset since, no window unknown, and the guard alive")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--max-age", type=float, default=DEFAULT_MAX_AGE_MINUTES, metavar="MINUTES",
                     help=f"minutes before a reading is stale (default {DEFAULT_MAX_AGE_MINUTES})")
+    ap.add_argument("--record", metavar="FILE",
+                    help="record the desktop app's usage-tool text from FILE (- for stdin), then report")
     args = ap.parse_args()
+    if args.stale_margin is not None and not args.check:
+        ap.error("--stale-margin needs --check: the margin is measured from a threshold")
+    threshold, thresholds = thresholds_of(args.check)
+    if args.record is not None:
+        try:
+            record(parse_app_reading(read_app_text(args.record)))
+        except Refused as refusal:
+            print(f"claude-usage: --record refused: {refusal}", file=sys.stderr)
+            return USAGE
 
-    report = assess(read(latest_path()), time.time(), int(args.max_age * 60), args.check)
-    print(json.dumps(report) if args.json else text(report))
+    now = time.time()
+    absent = read_absent()
+    report = assess(read(latest_path()), now, int(args.max_age * 60), threshold, thresholds,
+                    args.stale_margin, absent, read_guard(now))
+    print(json.dumps(report) if args.json else text(report, absent, args.stale_margin))
     return {"ok": OK, "over": OVER, "stale": STALE, "missing": MISSING}[report["state"]]
 
 

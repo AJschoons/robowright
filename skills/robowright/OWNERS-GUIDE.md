@@ -260,6 +260,22 @@ your own `~/.claude/settings.json`:
 
 The `-x` test leaves the status line blank rather than failing when the clone is not installed.
 
+The Desktop app runs no status line. A Lead there saves the app's usage tool text to a file and
+runs `claude-usage --record <file>`, which writes `latest.json` (`"source": "desktop-app"`; the tap
+writes `"status-line"`) and `plan.json` beside it. `plan.json` holds facts the tap does not write:
+
+```json
+{"recorded_at": 1700000000, "source": "desktop-app", "plan": "Sample Plan", "extra_usage": false, "absent": ["five_hour"]}
+```
+
+`absent` lists the gate windows (`five_hour`, `seven_day`) the app's reading did not show; a missing window
+it does not list is unknown, and the reader warns. With no app, write `plan.json` by hand in that
+shape. `usage-guard --watch` writes `guard.json` every tick (`beat_at`, `pid`, `threshold`,
+`watch_seconds`, `state`); `claude-usage` reads it to say whether the guard is alive. Both write the usage dir
+(`$CLAUDE_USAGE_DIR`, default `~/.claude/usage`), so the sandbox of the session that runs each must
+allow that write: without it `--record` exits 2 with `cannot write`, and the guard prints the same
+warning on every tick.
+
 ## Accounting
 
 Every session appends what it used to one ledger, `records.jsonl` in the accounting root. The

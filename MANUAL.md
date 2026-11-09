@@ -148,7 +148,9 @@ Depth: `skills/planner/SKILL.md` → [Brief-only session](skills/planner/SKILL.m
 ## Spend
 
 On a subscription, `claude-usage` prints the 5-hour and 7-day plan usage (exit `3`: stale, `4`: none),
-and at a threshold `usage-guard` writes `STOP` into every running or resumable session.
+and at a threshold `usage-guard` writes `STOP` into every running or resumable session. A Lead in the
+Desktop app saves the app's reading first with `--record <file>`; a window missing from the reading and
+not listed absent on the plan prints a `warning:` line naming it.
 `robowright-cost.py` says where the tokens went, `run-cost.py` what one session cost, and `/spend-debug`
 where to cut. Dollars are estimates: `robowright-cost.py` and the dashboard show them only where a brief
 sets a spend threshold or cap; `run-cost.py` always does, meaningful only under a dollar budget.
@@ -156,6 +158,9 @@ sets a spend threshold or cap; `run-cost.py` always does, meaningful only under 
 ```
 claude-usage
 usage-guard --threshold 85 --watch 60
+
+# Record the Desktop app's reading from a saved file
+claude-usage --record <file>
 
 # Group by project, unit, role or model
 python3 <clone>/skills/robowright/scripts/robowright-cost.py --by project

@@ -64,7 +64,7 @@ def record(data, windows):
         last_api_ms = None
     if api_ms is not None and last_api_ms == str(api_ms):
         return
-    reading = {"captured_at": int(time.time()), "session_id": session_id, **windows}
+    reading = {"captured_at": int(time.time()), "source": "status-line", "session_id": session_id, **windows}
     write_atomically(os.path.join(root, "latest.json"), json.dumps(reading) + "\n")
     write_atomically(mark, f"{api_ms}\n")
 

@@ -68,7 +68,8 @@ every answer.
    (`examples/desktop/launch.json`). Ask for one real example in the chosen form.
 6. **Budget** — a Claude subscription, measured in plan usage, or an API key, billed in dollars.
    A subscription takes the laptop example's Budget section: `claude-usage`, `usage-guard` and
-   the status line. An API key takes the desktop example's: `spend_threshold_usd` and
+   the status line; a Lead in the Desktop app also records the app's reading with
+   `claude-usage --record`. An API key takes the desktop example's: `spend_threshold_usd` and
    `spend_cap_usd` in each brief, `spend-guard.py --watch 60` enforcing.
 7. **Review Overlay** — a file of the builder's own review checks, which the two code Reviewers
    apply after their correctness findings. Three answers:
