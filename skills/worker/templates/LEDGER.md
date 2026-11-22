@@ -16,10 +16,16 @@ in `run.json` point at these entries and the evidence; they do not repeat them.
 - build: <verdict line> · <exit line> · evidence/U2-build.log
 - tests: <counts line> · <verdict line> · <exit line> · evidence/U2-test.log
 - kind check: equivalence check clean on both moved files · evidence/U2-symbols.txt
+- whole suite: <verdict line> · <exit line> · evidence/U2-suite.log · at d4e5f6a
 - review: HOLD → ADVANCE (attempt 2) · reviews/U2-gate.md
   - F1 fixed, folded into a1b2c3d (old tip 9f8e7d6)
   - F2 rejected: the guard at <file>:214 makes the nil path unreachable
 - head: d4e5f6a
+
+## 2026-09-12 03:18 — U2 whole suite waived
+- last green: 9f8e7d6 · evidence/U2-suite.log · <verdict line>
+- docs-only: evidence/U2-waiver.txt, 4 rows, none code; no compare run
+- still run: docs check · evidence/U2-docs.log
 
 ## 2026-09-12 03:20 — Assumed
 - U3's contract says "the editor" without naming which; took <symbol> (the only one in scope)

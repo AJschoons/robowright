@@ -110,7 +110,13 @@ root and ends with the whole-tree scrub check, redirected to a log:
 - **Infrastructure failure**: `python3` missing.
 - **Whole suite** = `tests/run.sh`; about 90 s, most of it session state.
 - **Source-file patterns** (a commit touching any owes the whole suite): `*.py`, `*.sh`,
-  `tools/hooks/*`, `tests/conventions/allowlist.txt`. Markdown, JSON under `examples/`, and evidence owe nothing.
+  `tools/hooks/*`, `tests/conventions/allowlist.txt`.
+- **Docs patterns**: none named, so `*.md`. Every other file, JSON and `examples/` included, is code.
+- **Always-run paths**: `skills/robowright/STATES.md` (`test_session_state.py` checks it against
+  `state-machine.json`) and `skills/planner/PROJECT-TEMPLATE.md` (`test_dash.py` reads it).
+- **Comment-insensitive compare**: none.
+- **Still run on a docs-only range**: `tools/scrub-gate.sh --tree`, which scans the whole tree,
+  prose included.
 
 ### The site suites
 

@@ -34,7 +34,8 @@ Write <session_dir>/INTAKE.md with exactly these sections, under one page each:
    already had what the plan meant to add, a seam that does not exist. Each with file:line at
    the tip and which remaining unit it changes.
 5. **Still owed** — every Not verified, Deferred, `unverified` / `blocked` smoke row, comment
-   pass not run, and unpublished artifact, with the reason the session gave.
+   pass not run, and unpublished artifact, with the reason the session gave; then every row of
+   HANDBACK §10 verbatim, plus any `## Notes` row in `reviews/*.md` that §10 leaves out.
 6. **What the next brief inherits** — landmines, invariants to keep enforced (with the grep or
    test that enforces each), verification lanes that worked and ones that are unreachable,
    device findings. One line each, with where the evidence lives.

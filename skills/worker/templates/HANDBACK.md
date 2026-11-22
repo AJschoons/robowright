@@ -2,7 +2,7 @@
 
 Written at Phase 4 for the Lead (and the next brief's Planner), not for the next Robowright Session.
 `HANDOFF.md` says where this one stands; this says what the *plan* has to change because it ran. Every
-claim carries a `file:line` at the tip, a SHA, or an evidence path. Under two pages. Name every unit
+claim carries a `file:line` at the tip, a SHA, or an evidence path. Under two pages, §10 aside. Name every unit
 as `U12 (note-autosave)` (`robowright` → Contracts every role keeps, 11): the Lead and the Explainer
 carry these rows to the Owner.
 
@@ -59,3 +59,11 @@ One line from `run.json.cost`: requests · output tokens · avg context · lines
 shipped — plus the estimated USD only where the profile → Budget is in dollars — and which
 ceilings were hit. The Planner sets the next brief's budget fields and verification ceilings
 from this, not from memory.
+
+## 10. Review notes
+
+Every row of every `## Notes` section in `reviews/*.md` — unit gates, polish gates, end-of-stack
+reviews, superseded attempts included — one line each, none dropped for being fixed:
+`<review file> · <file:line> · <the note> · open | fixed <sha>`. These are the inaccuracies a gate
+did not hold on (`prompts/REVIEW-GATE.md` → Output); the Lead and the Owner read every one at
+intake. `none` when no review wrote one.

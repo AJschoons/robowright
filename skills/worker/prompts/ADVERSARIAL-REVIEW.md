@@ -19,7 +19,8 @@ cases, tests that pass for the wrong reason. Plausibility is not correctness.
   query, or `tail -3` where the hook names it), and quote its output. Never grep or read the log itself.
   Your definition lists no `Agent` tool (adding one is the Owner's), so `log-reader` is out of
   reach; the builder's `log-reader` verdicts quoted in the evidence are citable.
-- Already run by the builder: `<list of suites and their quoted verdicts>`. You may
+- Already run by the builder: `<list of suites and their quoted verdicts>`, and each ledger entry
+  that waived a whole-suite run, verbatim. You may
   re-run any of them; you must run the ones your findings depend on.
 - **Review Overlay**: `<paths, the profile's first, then the hook's>` | `none` — the files the
   `reviewer.overlay` rows name, resolved by the caller at preflight.
@@ -70,31 +71,40 @@ commit.
 For `tests` units: for each new test, ask what production change would leave it green.
 If the answer is "most of them", say so.
 
-Run the suites the change touches at the tip and report actual counts.
+Run the suites the change touches at the tip and report actual counts. For every ledger entry
+that waives a whole-suite run, re-run its command (`git diff --name-status -M <last green sha>
+HEAD`, from the entry) and apply `SKILL.md` → Reusing the last green run's classification; a
+row the entry missed or misclassified is a `HOLD` (`REVIEW-GATE.md` → Output, item 3).
 
 ## Posture
 
 Assume the change is broken and go find where. Every finding needs a concrete scenario:
 input or state, then the wrong result. Cite `file:line` from code, not from a commit
-message or a doc. Do not pad; an empty list is a fine answer after a real attempt. Rank
-most severe first. Mark each **verified** or **plausible**. Default to refuting your own
+message or a doc; a false-claim finding cites the claim's own location and the code that
+contradicts it. Do not pad; an empty list is a fine answer after a real attempt. Rank
+most severe first. Mark each **verified** or **plausible**. What may `HOLD` is the four-item list
+in `~/.claude/skills/worker/prompts/REVIEW-GATE.md` → Output, with its note rule: read that
+section before you start. Default to refuting your own
 candidate: a finding you cannot show in code is dropped, not softened.
 
 ## Out of scope — do not report
 
-Doc prose, comments, headers, naming, LOC, style, lint rules, architecture opinions about
+Style, headers, naming, LOC, lint rules, architecture opinions about
 decisions the brief lists as settled, pre-existing behavior the change did not touch,
 suggestions to add abstractions or tests for their own sake, anything under BRIEF.md
-`Out of scope`. `## Review Overlay` is the carve-out: enumerations, not opinions.
+`Out of scope`. Doc prose and comments are out of scope too: do not read them looking for
+errors. One you meet while checking the change that is a false claim is a `HOLD`, and an
+inaccuracy short of one is a `## Notes` line. `## Review Overlay` is the carve-out:
+enumerations, not opinions.
 
 ## Output
 
 Write `<session_dir>/reviews/end-of-stack.md`. First line alone: `ADVANCE` (no verified
-defect) or `HOLD`. Then per finding:
+defect) or `HOLD` (Posture's list). Then per finding:
 
 ```
 ### F1 — <one-sentence defect>
-- severity: blocks | should-fix | note
+- severity: blocks | should-fix
 - where: <path/to/file>:123 (introduced in <unit id> / <sha>)
 - scenario: <input or state> → <wrong result>
 - status: verified | plausible
@@ -105,7 +115,9 @@ A re-review lists the earlier findings that stand under their original numbers, 
 ones.
 
 Then `## Verified clean` (specific, so humans skip it), `## Test runs` (each with the
-quoted verdict, counts, and exit line), `## Did not check`.
+quoted verdict, counts, and exit line), `## Did not check`, and `## Notes` in the shape
+`REVIEW-GATE.md` → Output gives: inaccuracies that fall short of a `HOLD`, one line each, which
+the Owner reads in `HANDBACK.md` §10.
 
 Then **`## Review Overlay`** from each file the **Review Overlay** input lists, in that order,
 each file's output headed by its path and in that file's own shape
@@ -115,8 +127,9 @@ does not exist is said so here, once, and never `HOLD`s. Input `none` → no sec
 `<base_sha>..<tip_sha>`; preserved values compared base to tip across units (a large
 refactor goes to the project hook → Kind checks `refactor` row instead of a table here); dead code whose definition
 and last caller sit in different units; stray files anywhere in the range. An item the overlay
-marks findings-eligible may `HOLD` only when it is one of these four classes; every other item is a note,
-and notes never do.
+marks findings-eligible may `HOLD` only when it is one of these four classes and meets
+`REVIEW-GATE.md`'s `HOLD` list (a claims item holds only as a false claim); every other item is a
+note, and notes never do.
 
 ## Hard rules
 

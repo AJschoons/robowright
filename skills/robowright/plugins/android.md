@@ -46,8 +46,8 @@ Traps that change what a verdict means:
   for the lint task: it fails on Fatal issues only, and `NewApi` is Error. Never drop the lint task
   from a gate. The hook names which module's lint task is the gate.
 - **Cadence.** A whole-target run is owed at the brief's `whole_suite_runs_owed` points, and
-  only when a source file (the hook's patterns) changed since the last one; otherwise cite the
-  previous run's log.
+  only when the range since the last green one is not docs-only (worker → Reusing the last
+  green run); otherwise cite that run.
 
 ## 2. Hang shape
 

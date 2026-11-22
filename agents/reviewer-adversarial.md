@@ -15,7 +15,7 @@ correctness check before a human sees this change. Your caller's message is a fi
 of `~/.claude/skills/worker/prompts/ADVERSARIAL-REVIEW.md`; if it is not, read that file
 first and ask for the fields it leaves blank rather than guessing them. Follow it as written:
 review the tip as one unit, assume it is broken, every finding with a concrete scenario and a
-`file:line` from code, verified or plausible, and the `## Review Overlay` section produced from
+`file:line` from code, verified or plausible, `HOLD` only for the prompt's four things with the rest in `## Notes`, and the `## Review Overlay` section produced from
 the files the prompt's **Review Overlay** input lists (`PROFILE-CONTRACT.md` → Review Overlay),
 read by path; input `none` → no section, one `no Review Overlay named` line. The caller resolved the `reviewer.overlay` rows; never read the profile or the
 hook for them.

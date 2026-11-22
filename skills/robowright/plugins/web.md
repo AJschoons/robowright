@@ -27,8 +27,8 @@ count to under-select. **Reading it — the one sanctioned way.** The reading co
 names, else the `log-reader` agent with the log's path.
 
 - **Cadence.** A whole-target run is owed at the brief's `whole_suite_runs_owed` points, and
-  only when a source file (the hook's patterns) changed since the last one; otherwise cite the
-  previous run's log.
+  only when the range since the last green one is not docs-only (worker → Reusing the last
+  green run); otherwise cite that run.
 
 ## 2. Hang shape
 

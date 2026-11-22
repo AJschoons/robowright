@@ -93,10 +93,27 @@ omitted, and the numbering never shifts.
    - **The gate command's test half** — where section 4 names one: how a unit scopes the suite
      through it, how a whole-suite run is asked for, and which verdict lines it prints here.
    - **Source-file patterns** — which paths count as **code** for deciding whether a whole-suite
-     run is owed. A commit touching any of them owes that client's whole suite before it is accepted;
-     a commit touching none of them — docs, evidence, ledgers, a change description — owes
-     nothing, and cites the last green run's verdict instead. Per client when there is more than
-     one, plus the cross-client cases.
+     run is owed. A commit touching any of them owes that client's whole suite before it is accepted.
+     The patterns list every resource the app or its tests load at run time (fixtures,
+     snapshots, plists, build settings, a markdown file a test reads), not only the languages.
+     Per client when there is more than one, plus the cross-client cases.
+   - **Docs patterns** — optional: the paths that count as documentation. Only documentation
+     can be waived the whole-suite run, and it cites the last green run's verdict instead
+     (worker → Reusing the last green run). None named → `*.md`. A path that matches a
+     source-file pattern or an always-run path is never documentation.
+   - **Always-run paths** — optional: paths whose change owes the whole suite however small the
+     diff, such as build settings or a markdown file a test reads. A session never waives them.
+     None named → none.
+   - **Comment-insensitive compare** — optional: one command, `<command> <path> <rev_a> <rev_b>`,
+     that exits 0 only when the two versions of the file differ in whitespace and ordinary
+     comments alone. It exits non-zero on any other difference (identifiers, literals, string
+     contents, ordering), on a comment a tool consumes (lint or pragma directive, doctest,
+     coverage marker, shebang or encoding line), on whitespace inside a literal or in a language
+     where indentation or tabs carry meaning, and on a file type it does not parse. A compare
+     that normalizes more than that is not a compare. A hook whose tests key on line numbers
+     (`#line`, failure-location snapshots, `file:line` baselines) names none, since a comment
+     line shifts every line after it. None named → every source file counts as code,
+     comment-only edits included.
 6. **Kind checks** — what each `kind` in a brief's unit table selects beyond build and tests:
    the equivalence check a `refactor` owes, the mutation harness a `tests` unit drives, a
    guard suite, a doc gate. Command shapes, and the rule each one exists to enforce.

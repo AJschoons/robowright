@@ -92,8 +92,8 @@ Traps that change what a verdict means:
 - **A crashed test host** reads like an ordinary failure with a lower count than the last gate.
   Compare `totalTestCount` against the last green run before reading the failures.
 - **Cadence.** A whole-target run is owed at the brief's `whole_suite_runs_owed` points, and
-  only when a source file (the hook's patterns) changed since the last one; otherwise cite the
-  previous run's log.
+  only when the range since the last green one is not docs-only (worker → Reusing the last
+  green run); otherwise cite that run.
 
 ## 2. Hang shape
 

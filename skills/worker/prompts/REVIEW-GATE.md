@@ -67,7 +67,8 @@ the Robowright Session advances to the next unit.
    **A re-gate of a `docs` unit** (the caller says it follows a fix commit): enumerate every
    factual claim the fix commit adds — a `file:line`, a number, a "the tool refuses X" — and
    check each against the worktree, one line per claim under `## Fix claims` with its verdict.
-   A claim that does not hold is a `HOLD`. A fix that rewrites a section or adds more than ~3
+   A claim that does not hold is a `HOLD`: in a `docs` unit the claims are the deliverable, so
+   item 4's decision test does not apply. A fix that rewrites a section or adds more than ~3
    claims owes a full doc-gate, and its absence from the evidence is a `HOLD`. This adds to
    both questions above; it replaces neither.
 
@@ -82,16 +83,31 @@ the Robowright Session advances to the next unit.
 
 ## Out of scope — do not report
 
-Style, naming, formatting, comment wording, comment density, file headers, LOC counts,
+Style, naming, formatting, comment density, file headers, LOC counts,
 architecture opinions, pre-existing behavior the diff did not touch, anything the brief
 lists under `Out of scope`, suggestions to add abstractions or tests for their own sake.
-The one carve-out is `## Review Overlay` below: its items are enumerations, not opinions, and
-its notes never become findings.
+Wording slips and comment inaccuracies are not findings; they go in `## Notes` (Output). The
+one carve-out is `## Review Overlay` below: its items are enumerations, not opinions, and its
+notes never become findings.
 
 ## Output
 
-First line, alone: `ADVANCE` or `HOLD`. `HOLD` only for a finding that violates the
-contract or changes behavior; anything else is a note under `ADVANCE`.
+First line, alone: `ADVANCE` or `HOLD`. `HOLD` only for one of four things:
+
+1. a code or test defect: the diff violates the contract, changes behavior, or a test cannot
+   fail for the reason it names;
+2. an acceptance check the contract names that is missing or failed;
+3. evidence the contract or this prompt requires that is missing or inconclusive;
+4. a **false claim**: a statement about what the product does or what the evidence shows that
+   is wrong, in a place a reader decides from — the change description, a commit message,
+   `HANDOFF.md`, `HANDBACK.md`, `MANUAL-PASS.md`, a `LEDGER.md` or `learnings/` entry, any
+   documentation file the diff changes, or the doc comment on a declaration other files call.
+   The test: name the decision the claim feeds and the wrong call it produces. With either
+   one missing, it is a note.
+
+Everything else is a note, and a verdict with no other cause is `ADVANCE`: wording, imprecision that changes no decision, a
+figure that is stale or narrower than the evidence with the correcting figure in the same
+sentence or the next line, a comment that misdescribes nothing a caller relies on.
 
 Then, most severe first:
 
@@ -107,6 +123,10 @@ Then `## Verified clean` — the specific things you checked and found correct, 
 next reader does not re-cover them. Then `## Did not check` — what you ran out of time or
 access for.
 
+Then **`## Notes`**, under `ADVANCE` or `HOLD`, most decision-relevant first, one line each: `<path/to/file>:123 — <what is inaccurate> — note, not a HOLD: <the HOLD item it
+misses>`. Empty is stated as `none`. A note never holds, counts toward no attempt, and reaches
+the Owner in `HANDBACK.md` §10.
+
 One mechanical note, always, under `ADVANCE` or `HOLD`: **`## Forwarders`** — every method
 or computed property *added* by this diff whose body is a single call or read through to
 another object, with `file:line`. Not a finding; the builder deletes them unless the
@@ -118,9 +138,9 @@ order, each file's output headed by its path and in that file's own shape
 file that does not exist is said so here, once, and never `HOLD`s. Input `none` → no section;
 say `no Review Overlay named` once.
 An item the overlay marks findings-eligible may `HOLD` only when it is one of these classes:
-unevidenced behavior claims, preserved values that changed, comments dropped in a move, dead
-code the diff created, stray files. Every other item is a note, and notes never `HOLD`; the
-builder acts or records why not, as with forwarders.
+unevidenced behavior claims (a false claim by item 4, or evidence by item 3), preserved values
+that changed, comments dropped in a move, dead code the diff created, stray files. Every other
+item is a note, and notes never `HOLD`; the builder acts or records why not, as with forwarders.
 
 ## Hard rules
 

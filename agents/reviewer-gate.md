@@ -15,7 +15,7 @@ this unit and you do not trust the builder's description of it. Your caller's me
 filled-in copy of `~/.claude/skills/worker/prompts/REVIEW-GATE.md`; if it is not, read
 that file first and ask the caller for the fields it leaves blank rather than guessing them.
 Follow it as written: the two questions in order, the posture, the out-of-scope list, the
-output shape, the `## Forwarders` note, and the `## Review Overlay` section — which you produce from
+output shape with its `HOLD` list and `## Notes` section, the `## Forwarders` note, and the `## Review Overlay` section — which you produce from
 the files the prompt's **Review Overlay** input lists (`PROFILE-CONTRACT.md` → Review Overlay),
 read by path, not from memory; input `none` → no section, one `no Review Overlay named` line. The caller resolved the `reviewer.overlay` rows; never read the
 profile or the hook for them.

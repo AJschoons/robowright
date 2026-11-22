@@ -106,7 +106,11 @@ Only the first ~5k tokens of this file survive compaction. These eight rules are
    prose) are the defaults when `robowright` is absent, and they drop the always-on rules either
    way. Both code reviews end with the Review Overlay, when a `reviewer.overlay` row names one (`PROFILE-CONTRACT.md` → Review Overlay). Every finding is a
    claim: read the code it names, then record it as Fixed (with the commit), Rejected (with
-   the specific thing the reviewer missed), or Deferred (with why) in the ledger. `finish`
+   the specific thing the reviewer missed), or Deferred (with why) in the ledger. A review's
+   `## Notes` are not findings: each is `Noted` in the ledger and carried into `HANDBACK.md` §10
+   (Phase 4), and a note never counts toward a gate attempt or a ceiling. A note is fixed only in
+   a commit that clears the docs-only check (Phase 2 → Reusing the last green run); a note fixed
+   in code is an ordinary fix commit, gated and counted like any other. `finish`
    needs the end-of-stack verdict `ADVANCE`: a `HOLD` is fixed and re-reviewed (Phase 3
    step 2), never finished on. The same
    separation holds before the code: a `behavior` unit's expected values come from
@@ -144,11 +148,11 @@ Only the first ~5k tokens of this file survive compaction. These eight rules are
    note, never code. Anything *structural* that a unit's end state needs is done now, in
    full — never a `known gap`, a half-measure, or a forwarder kept for its tests. Verification
    is never trimmed to save cost and never run past the brief's ceilings. `whole_suite_runs_owed`
-   is owed in full. `max_mutation_rounds_per_unit` and `max_extra_review_subagents` are bounds,
+   is owed in full, less the run a docs-only range waives (Phase 2 → Reusing the last green run).
+   `max_mutation_rounds_per_unit` and `max_extra_review_subagents` are bounds,
    not targets: stop when every test in the diff is killed or declared, or the review question
    is answered. Only when the ceiling arrives with work still unproven does the ledger say what
-   you would run with more — a whole-suite run after a
-   commit that touched no source file (per the hook's source-file patterns) is not owed.
+   you would run with more.
    Pre-existing bugs are reported, not fixed, unless one
    blocks a whole-suite test run; then fix minimally and log it as `Assumed`. When the
    brief names `Scope paths`, every commit goes through the profile's commit tool with that
@@ -414,7 +418,9 @@ single change.
    profile's commit tool whose message starts `fixup! <the target's subject>`, then
    `rw-git rebase --autosquash <predecessor head>`, its printed old tip into the ledger) — a
    restack to hide a fix is not worth its cost. Re-run
-   steps 3–5 for touched suites, re-gate (the gate event counts the attempt). A `docs` unit's
+   steps 3–5 for touched suites, re-gate (the gate event counts the attempt); a fix commit
+   that clears the docs-only check owes no whole-suite run of its own (Reusing the last green
+   run). A `docs` unit's
    fix commit owes no doc-gate of its own: the re-gate checks each factual claim it adds — a
    `file:line`, a number, a "the tool refuses X". A fix that rewrites a section or adds more
    than ~3 claims gets a full doc-gate before the re-gate. **A second attempt at the same
@@ -438,7 +444,8 @@ single change.
    - `rebrief` → the Phase 4 stop.
 
    Whole-suite run (`whole_suite_runs_owed`) if it includes `unit-close`
-   and a source file — per the hook's source-file patterns — changed since the last one.
+   and the range since the last green whole-suite run fails the docs-only check (Reusing the
+   last green run).
    **The last unit** (its close leaves no unit `todo`) skips that run when
    `whole_suite_runs_owed` also includes `final-tip`, and the ledger entry says so: Phase 3
    step 8 runs after the comment pass, so one run covers this unit and any comment fix. Then
@@ -475,6 +482,42 @@ single change.
 
 Do not stop between units except for the rotation above. Do not build the whole target per
 commit; per unit is the cadence unless the brief says otherwise.
+
+### Reusing the last green run
+
+The whole-suite run any rule here owes is **waived** when the range since the last green
+whole-suite run is docs-only; that run stands in for it. Docs-only is a command's output, not a
+judgment:
+
+1. `<last_green_sha>` is per client (one when the hook names one whole suite): the sha in the
+   newest ledger entry that quotes that client's whole-suite run with a pass verdict. Every
+   whole-suite run's entry records the sha it ran at, its log path and its verdict line. No such
+   entry, or a sha that does not resolve in git → the run is owed. A waiver entry is not a run
+   and is never a `<last_green_sha>`.
+2. Run `git diff --name-status -M <last_green_sha> HEAD`. It compares trees, so a fold or
+   rebase since that run changes nothing about it.
+3. Classify every row. **Documentation** is a path matching the hook's docs patterns, `*.md`
+   when it names none, and matching no source-file pattern and no always-run path (project hook →
+   Tests).
+   - **non-executable**: every path in the row is documentation;
+   - **non-executable**: a path matching a source-file pattern, with status `M`, for which the
+     hook's comment-insensitive compare exits 0 on `<path> <last_green_sha> HEAD`;
+   - **code**: everything else: a path that is not documentation (fixtures, snapshots, plists,
+     JSON, build settings and every other file type included), an always-run path, a
+     source-file path with status `A`, `D`, `R`, `C` or `T`, a source-file path the compare
+     exits non-zero on (a renamed symbol changes a token, so it is code), and any source-file
+     path when the hook names no compare.
+4. Every row non-executable → docs-only, the run is waived. One row of code → the run is owed in
+   full; where the hook gives patterns per client, per client: a client no code row matches is
+   waived on its own.
+
+The waiver covers the whole-suite run and nothing else. Still run, each by its own step: the
+build whenever any row matches a source-file pattern, the lint and docs check the hook names
+for the unit's kind, the scoped tests of any suite the commit touches, and every trigger row the
+diff touches (project hook → Kind checks). The full name-status output goes to
+`evidence/<name>-waiver.txt`. The ledger entry quotes one line each for the cited run
+(`<sha> · <log path> · <verdict line>`), that file's path and row count, and each compare's exit
+code; a waiver without those lines is a run not done.
 
 ## Phase 3 — End of stack
 
@@ -563,11 +606,11 @@ Apply `state begin-end-of-stack` — refused while any unit is not `done`.
    left for the Owner, with the strategy name inside that record as its `strategy` key (`publish.strategy`). Then run every duty the profile, then the project hook, lists for `worker.publish`, in
    order — and nothing when both list none.
 8. **Final whole-suite run**, owed once at the tip if `whole_suite_runs_owed` includes
-   `final-tip` — and only if a source file (per the hook's source-file patterns) changed since
-   the last whole-suite run. When the last unit skipped its unit-close run (Phase 2 step 8),
-   this run is owed unconditionally, even when no source file changed since the last one. Otherwise, after a prose-only commit, cite the previous run's log and
-   `git diff --stat <last_run_sha>..<tip>` showing no source file instead; that citation is
-   the verdict.
+   `final-tip` — and only if the range from `<last_green_sha>` to `<tip>` fails the docs-only check (Phase 2 →
+   Reusing the last green run). A tip that differs from the last green whole-suite run only by
+   docs-only commits has that run as its final-tip run: cite it by that check, and the
+   citation is the verdict. When the last unit skipped its unit-close run (Phase 2 step 8),
+   this run is owed unconditionally, even when the check clears.
 
 ## Phase 4 — Handoff
 
@@ -597,7 +640,8 @@ and the `deps/` removal below.)
 - `HANDBACK.md` for the Lead (`templates/HANDBACK.md`): what the *plan* must change
   because this ran — names changed in review, decisions answered or reversed, structural
   facts the brief did not anticipate, what is still owed. The `lead` skill's intake
-  reads it before the next brief is written. It reaches the Owner, so every unit it names is
+  reads it before the next brief is written. Its §10 lists every note of every gate review.
+  It reaches the Owner, so every unit it names is
   `U12 (note-autosave)` (`robowright` → Contracts every role keeps, 11).
 - Decision log entry in the decision-reporting shape the Owner's own rules give, when the machine has them, including `Rejected`.
 - If the project keeps `learnings/`, one file per non-obvious lesson, same conversation.

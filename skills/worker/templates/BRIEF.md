@@ -40,11 +40,11 @@ still holds below the ceiling: nothing is trimmed to save a build.
 | | | |
 |---|---|---|
 | `max_mutation_rounds_per_unit` | `4` | A round is one scoped test run over one batch of ≤4 mutations. A test still unproven at the ceiling is deleted or declared, never carried |
-| `whole_suite_runs_owed` | `unit-close, final-tip` | And **only when a source file changed since the last whole-suite run** — the project hook → Tests names the patterns; never after a prose-only commit. Remove `unit-close` for a single-unit brief |
+| `whole_suite_runs_owed` | `unit-close, final-tip` | And **only when the range since the last green whole-suite run is not docs-only** — worker → Reusing the last green run, from the project hook → Tests; never after a docs-only commit. Remove `unit-close` for a single-unit brief |
 | `max_extra_review_subagents` | `2` | Fresh-context reviewers beyond the owed set (per-unit gate, adversarial review and its re-review after a `HOLD`, comment pass, doc-gates): an equivalence audit, a second opinion |
 
 Shape these were set against: a three-unit Robowright Session that spent more mutation
-rounds on one unit than the rest, ran one whole-suite run after a prose-only commit, and used
+rounds on one unit than the rest, cited the last green whole-suite run after a docs-only commit, and used
 two extra reviewers.
 
 ## Goal
