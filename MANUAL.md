@@ -127,8 +127,10 @@ Depth: [`skills/planner/SKILL.md` → Run profile](skills/planner/SKILL.md#run-p
 
 For an ask the plan does not cover, the Lead writes a diagnosis note and asks a Planner for one
 brief. To re-cut the plan itself (new units, a renumbering), run a replan Planner, which grills the
-ask with you in the chat. A Robowright Session that stopped three times gets a rebrief: a fresh
-Planner rewrites its brief.
+ask with you in the chat. If you have told the Lead what to change and to keep going, the Lead
+writes your words to an ask file and launches the replan from it; what the ask leaves open comes
+back to you. A Robowright Session that stopped three times gets a rebrief: a fresh Planner
+rewrites its brief.
 
 ```
 # The Lead starts this Planner
@@ -136,6 +138,9 @@ Planner rewrites its brief.
 
 # You start this one
 /planner replan <project> <ask>
+
+# Or the Lead starts it from the ask file it wrote
+run-launch.sh --planner replan --project <project_dir> --ask <project_dir>/asks/<slug>-replan.md --dry-run
 
 # The Lead starts this Planner
 /planner rebrief <session_dir>

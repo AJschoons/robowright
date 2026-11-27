@@ -179,6 +179,22 @@ Two rules that keep the lanes honest:
   human judgment is genuinely separate. This is the skill's main job: the manual pass
   should be short *because* the agent pass was thorough.
 
+### A row that needs a running harness is an agent-lane row
+
+A hook, plugin or CLI behaviour that only a live `claude` process exercises still has a predicate: a
+stream event, a log line, a state file. Run it from a shell that can start `claude` (a Lead's, where a
+Worker's sandbox cannot); where none can, the row goes manual and says so. A Lead ran a plugin's hook
+rows this way, in four moves:
+
+- `claude -p --output-format stream-json --verbose --include-hook-events` fires SessionStart and
+  SessionEnd and carries the hook's output in the stream;
+- `expect` drives what only the interactive session does: `/clear`, a `kill -9`;
+- `env -i` with the few variables the run needs, and `--setting-sources project,local`, so the Owner's
+  own hooks never run;
+- scratch devices, deleted after; the scripts and logs go under `smoke/<unit>/`.
+
+What stays manual after this is judgment: wording, feel, the desktop app's own screens.
+
 ---
 
 ## Phase 3 — The agent pass

@@ -54,6 +54,7 @@
 #   run-launch.sh --planner brief   --project <project dir> --slug <slug> --dry-run
 #   run-launch.sh --planner rebrief --project <project dir> --run-dir <dir> --yes
 #   run-launch.sh --planner review  --project <project dir> --run-dir <dir> --yes
+#   run-launch.sh --planner replan  --project <project dir> --ask <project dir>/asks/<file>.md --yes
 #   run-launch.sh --explainer guide  --project <project dir> --run-dir <dir> --yes
 #   run-launch.sh --explainer report --project <project dir> --yes
 #   run-launch.sh --direct --project <project dir> --slug <unit> --repo <repo> --base <full commit id>
@@ -74,7 +75,7 @@
 # the project folder with a fixed prompt, on the model the project's robowright.json names for the
 # Planner (the run profile's document model when the file or the field is missing), and — like
 # the Explainer — with no MCP
-# servers at all, since both roles only read the plan and write markdown. Three modes, all end
+# servers at all, since both roles only read the plan and write markdown. Four modes, all end
 # without launching:
 #   brief     write BRIEF.md and run.json into <sessions root>/<unit>/ from the corrected plan;
 #             refuses if BRIEF.md already exists
@@ -83,6 +84,12 @@
 #             Lead then runs --rotate. Refuses a session that is not stopped, or has a STOP file
 #   review    end-of-stack intent check: write <session_dir>/PLAN-REVIEW.md (ship | polish |
 #             rebrief). Refuses a session that is not done or has no INTAKE.md
+#   replan    the Owner changed the plan itself (new units, a re-cut, a renumbering): write
+#             <project>/REPLAN-<date>-<slug>.md, correct PROJECT.md's Task Breakdown, log it. The ask
+#             is a file the Lead wrote from the Owner's words, never free text on the command line;
+#             the session is named planner-<project>-replan-<n>, <n> one past the replans this
+#             project's DECISIONS.md already shows launched. Refuses an ask that is not a regular
+#             file with one link, named <segment>.md, directly in <project>/asks/
 #
 # --explainer <mode> launches an Explainer session the same way, on robowright.json's
 # models.explainer (opus under every run profile when absent):
@@ -93,12 +100,14 @@
 #   --run-dir <path>      the Robowright Session directory holding BRIEF.md and run.json (required
 #                         unless --planner brief / --explainer report). --session-dir is accepted
 #                         as an alias, for the briefs and handbooks that still carry it
-#   --planner <mode>      launch a Planner instead of a Worker: brief | rebrief | review (above)
+#   --planner <mode>      launch a Planner instead of a Worker: brief | rebrief | review | replan (above)
 #   --brief               shorthand for --planner brief
 #   --direct              launch a direct build (above), with --project, --slug, --repo, --base and --briefing
 #   --explainer <mode>    launch an Explainer instead of a Worker: guide | report (above)
 #   --project <dir>       with --planner / --explainer: the project folder holding PROJECT.md
 #                         and robowright.json (required)
+#   --ask <file>          with --planner replan: <project dir>/asks/<file>.md (required there, refused
+#                         anywhere else). Takes no --slug, --ticket or --run-dir
 #   --slug <slug>         with --planner brief: the readable half of the Robowright Session dir name.
 #                         Lowercase letters, digits and hyphens, shaped by launch.json's
 #                         unit.slug_regex; the refusal shows unit.slug_example (required)
@@ -205,6 +214,7 @@ DIRECT="false"
 REPO=""
 BASE=""
 BRIEFING=""
+ASK=""
 PLANNER_MODE=""
 EXPLAINER_MODE=""
 ROLE_KEY=""
@@ -238,6 +248,7 @@ while [ $# -gt 0 ]; do
         --repo)     REPO="$2"; shift 2 ;;
         --base)     BASE="$2"; shift 2 ;;
         --briefing) BRIEFING="$2"; shift 2 ;;
+        --ask)      ASK="$2"; shift 2 ;;
         "$EXPLAINER_FLAG") EXPLAINER_MODE="$2"; shift 2 ;;
         --project)  PROJECT="$2"; shift 2 ;;
         --slug)     SLUG="$2"; shift 2 ;;
@@ -777,6 +788,9 @@ check_model "$SUBAGENT_MODEL" "--subagent-model"
 # Session. Self-contained; exits before the document-only and Worker paths. role_grants.py makes its worktree on the
 # Worker's hardened path, and the session starts in it under the fixed prompt below, naming only the briefing file.
 # ---------------------------------------------------------------------------------------------
+if [ -n "$ASK" ] && [ "$PLANNER_MODE" != "replan" ]; then
+    fail "--ask goes with --planner replan"
+fi
 if [ "$DIRECT" != "true" ] && [ -n "$REPO$BASE$BRIEFING" ]; then
     fail "--repo, --base and --briefing go with --direct"
 fi
@@ -900,8 +914,8 @@ if [ -n "$PLANNER_MODE" ] || [ -n "$EXPLAINER_MODE" ]; then
     if [ -n "$PLANNER_MODE" ]; then ROLE_KEY="planner"; SIDE="${PLANNER_FLAG#--}"; else ROLE_KEY="explainer"; SIDE="${EXPLAINER_FLAG#--}"; fi
     [ "$RESUME" = "false" ] && [ "$ROTATE" = "false" ] || fail "--$SIDE does not combine with --resume or --rotate"
     case "$ROLE_KEY:${PLANNER_MODE}${EXPLAINER_MODE}" in
-        planner:brief|planner:rebrief|planner:review|explainer:guide|explainer:report) ;;
-        planner:*) fail "--planner must be brief, rebrief, or review (got '$PLANNER_MODE')" ;;
+        planner:brief|planner:rebrief|planner:review|planner:replan|explainer:guide|explainer:report) ;;
+        planner:*) fail "--planner must be brief, rebrief, review, or replan (got '$PLANNER_MODE')" ;;
         *) fail "--explainer must be guide or report (got '$EXPLAINER_MODE')" ;;
     esac
     [ -n "$PROJECT" ] || fail "--$SIDE needs --project <dir>"
@@ -997,6 +1011,23 @@ if [ -n "$PLANNER_MODE" ] || [ -n "$EXPLAINER_MODE" ]; then
             PROMPT="/planner brief $UNIT_ID: write BRIEF.md and run.json into $SESSION_DIR, or the direct-build briefing, from the corrected plan in this folder (PROJECT.md, DECISIONS.md, robowright.json, the unit's exploration doc)${LATEST_INTAKE:+; the newest intake is $LATEST_INTAKE, read its section 6 for what this brief inherits}. Run doc-gate on what you wrote, append the DECISIONS.md entry, print the $LAUNCHER_NAME --dry-run line for the Lead, and end. Do not launch, watch, or edit PROJECT.md beyond the Task Breakdown row."
             ACTION="launch brief-only Planner"
             ;;
+        planner:replan)
+            [ -n "$ASK" ] || fail "--planner replan needs --ask <project dir>/asks/<file>.md"
+            [ -z "$SLUG$TICKET$SESSION_DIR" ] || fail "--planner replan names its session itself; it takes no --slug, --ticket or --run-dir"
+            ASK="$(python3 "$GRANTS_TOOL" ask "$PROJECT" "$(spelled_path "$ASK")")" || fail "--ask was refused (above); nothing started"
+            UNIT_ID="$(basename "$PROJECT")"
+            SESSION_DIR="$PROJECT"
+            LEDGER_TARGET="$PROJECT/DECISIONS.md"
+            # Counted from this launcher's own lines in DECISIONS.md, which a session can write: a forged line moves the
+            # number, and refuse_live_name still refuses a name a live session holds.
+            REPLANS_LAUNCHED=0
+            [ ! -f "$LEDGER_TARGET" ] || REPLANS_LAUNCHED="$(grep -c -e ' — planner launched (replan, ' "$LEDGER_TARGET" || true)"
+            [[ "$REPLANS_LAUNCHED" =~ ^[0-9]+$ ]] || REPLANS_LAUNCHED=0
+            N=$((10#$REPLANS_LAUNCHED + 1))
+            NAME="${NAME:-$(printf '%s-%s-replan-%s' "$SIDE" "$UNIT_ID" "$N" | tr '[:upper:]' '[:lower:]')}"
+            PROMPT="/planner replan $PROJECT $ASK: the Owner's ask is the file $ASK, the Owner's words and the plan changes they decided; the Owner may not be in the chat. Run the planner skill's Replan session section, its launcher-started case: re-sync, grill the ask against PROJECT.md and DECISIONS.md, write REPLAN-<date>-<slug>.md in this folder, correct PROJECT.md's Task Breakdown, run doc-gate on the REPLAN document, append the DECISIONS.md entry, print the replanned: line for the Lead, and end. Do not launch, watch, or edit a worktree or a brief."
+            ACTION="launch replan Planner (replan $N)"
+            ;;
         planner:rebrief|planner:review)
             [ -n "$SESSION_DIR" ] || fail "--$SIDE $PLANNER_MODE needs --run-dir <dir>"
             SESSION_DIR="$(cd "$SESSION_DIR" 2>/dev/null && pwd -P)" || fail "Robowright Session dir does not exist"
@@ -1051,6 +1082,7 @@ if [ -n "$PLANNER_MODE" ] || [ -n "$EXPLAINER_MODE" ]; then
         echo "env:       via --settings: CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=$STOP_CAP, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=100 (full window), CLAUDE_CODE_SUBAGENT_MODEL=$SUBAGENT_MODEL"
         [ "$PLANNER_MODE" != "brief" ] || echo "intake:    ${LATEST_INTAKE:-none found under $SESSIONS_ROOT}"
         [ "$EXPLAINER_MODE" != "guide" ] || echo "guide:     $GUIDE"
+        [ "$PLANNER_MODE" != "replan" ] || echo "ask:       $ASK"
         echo "mcp:       ${MCP_FLAGS[*]}"
         grants_plan
         printf 'command:  '; printf ' %q' "${CMD[@]}"; printf '\n'
@@ -1099,6 +1131,7 @@ if [ -n "$PLANNER_MODE" ] || [ -n "$EXPLAINER_MODE" ]; then
         brief)   echo "then:   $LAUNCHER_NAME --run-dir $SESSION_DIR --dry-run   (once BRIEF.md and run.json exist), or the --direct line the Planner printed for the direct-build briefing" ;;
         rebrief) echo "then:   read $SESSION_DIR/REBRIEF.md; on confident: $LAUNCHER_NAME --run-dir $SESSION_DIR --rotate --dry-run" ;;
         review)  echo "then:   read $SESSION_DIR/PLAN-REVIEW.md; ship → Owner review; polish → launch the polish brief; rebrief → Owner" ;;
+        replan)  echo "then:   when it goes idle, read the REPLAN-<date>-<slug>.md it wrote and its Still open list; bring the Owner the open questions; the next brief is a --planner brief launch" ;;
     esac
     exit 0
 fi

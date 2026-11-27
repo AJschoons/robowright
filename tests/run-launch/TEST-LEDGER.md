@@ -596,3 +596,30 @@ No survivors, no tests deleted.
 DS-87 and DS-88 were added for the U1 gate's F1, after the change: both were red at the unfixed tip (`FAILED
 (failures=2)`, each asserting no `refused:` line), which is their baseline kill. Green after the launcher held
 `shaped`'s stderr for its two refusing arms.
+
+## The replan launch (R6)
+
+Seven tests in `ReplanLaunchTests`, rows R6.1 to R6.7 of `BEHAVIORS.md`, written against the table and run red
+on the unchanged launcher (`unknown option: --ask`, and for R6.6 the old `--planner must be brief, rebrief, or
+review` refusal) before the mode existed. The kill set was predicted in writing for each mutation, the tree
+restored after each, with `git status` checked.
+
+| # | Mutation | Predicted to fail | Observed | Verdict |
+|---|---|---|---|---|
+| RP-M1 | `replan` not an accepted `--planner` mode | all seven | all seven | KILLED |
+| RP-M2 | the session number fixed at 1 | R6.4 | R6.4 | KILLED |
+| RP-M3 | the prompt drops the ask path | R6.1, R6.3, R6.7 | the same | KILLED |
+| RP-M4 | `--ask` accepted with any mode | R6.6 | R6.6 | KILLED |
+| RP-M5 | the one-link check removed | R6.5 (hard link) | R6.5 | KILLED |
+| RP-M6 | the ask may sit in the project folder, not `asks/` | R6.5 | R6.5 and every test that launches, whose ask is in `asks/`: a wrong prediction | KILLED |
+| RP-M7 | the ledger goes to `LEDGER.md` | R6.1, R6.3, R6.7 | the same | KILLED |
+| RP-M8 | `--ticket` not refused with replan | R6.6 | R6.6 | KILLED |
+| RP-M9 | `--ask` not required | R6.6 | R6.6 | KILLED |
+| RP-M10 | the regular-file check removed | R6.5 (directory) | none: a directory carries more than one link on APFS, so the one-link check refused it first. SURVIVED | a fifo added to R6.5; killed on the rerun |
+| RP-M11 | the name pattern dropped | R6.5 (space, not `.md`) | R6.5 | KILLED |
+
+R6.2 (the grants) has no mutation of its own: the replan and the brief share the code that builds both, so
+nothing compiling edits one without the other. It is a declared guard against a replan-only widening of the
+document role's write grant, the defect a later edit to the replan case would introduce.
+
+No tests deleted.

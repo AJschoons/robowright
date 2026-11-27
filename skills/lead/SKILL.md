@@ -194,9 +194,15 @@ overrule is not a resume — it is a `review-feedback` or `polish` brief through
 **Recommending a replan.** When intake shows the plan itself is wrong — a structural fact, a
 reversed decision or the Owner's review that adds, re-cuts or reorders units, more than one
 brief can absorb — the decision review ends with a replan recommendation: what moved under the plan, and
-the ask you would put to the Planner. Only the Owner starts a replan (`planner` → Replan
-session); the Lead recommends one and never runs one. Until the Owner answers, a next brief
-whose unit the replan would change waits.
+the ask you would put to the Planner. The Owner's yes starts a replan (`planner` → Replan
+session). Until it comes, the Lead recommends, and a next brief whose unit the replan would change
+waits. On the yes, or when the Owner has already decided the change and told you to keep going,
+write the ask to `<project>/asks/<slug>-replan.md`: the Owner's words quoted with where they said
+them, the plan facts that moved with their intake section or `file:line`, and each change marked
+*decided* (the Owner said it) or *Lead's proposal* (nobody did). Start the Planner with
+`--planner replan --ask` ("Starting a Planner" below). When it goes idle its last message holds the
+`replanned:` line, or its Still open items on a `BLOCKED` gate: bring the Owner the open items and
+send their answers back with `SendMessage`; the next brief waits for the `replanned:` line.
 
 **An Owner's ask that is not in the plan.** When the Owner asks for work no unit covers, and
 it re-cuts no planned unit, route it to a Planner; the Lead writes no briefing. Trace the
@@ -427,7 +433,7 @@ the plan before the next brief is written from stale docs.
    step and say in the report that the brief waits for the Owner's answer. Brief-writing is
    the Planner's judgment work (unit sizing, a direct build or a Robowright Session, one-way
    doors, invariants for the Reviewer, the Worker variant), so start a fresh, short Planner session on the model `robowright.json` names
-   for the Planner, per the profile → Launch. A launcher creates the session directory, points
+   for the Planner, per the profile → Launch and "Starting a Planner". A launcher creates the session directory, points
    the Planner at the newest `INTAKE.md`, names the session per the project hook → Naming, and
    refuses if `BRIEF.md` already exists. Say in the report that it started, with its observe
    command. If the profile names no launcher, hand the Owner, or whoever the profile names, the launch line it names; if the
@@ -496,6 +502,35 @@ somewhere other people read, prints the line that would do it. Bring the Owner t
 that line; publishing is their explicit yes for that page, every time, and you never run it on
 your own. Then hand the Planner's Phase 7 checklist (final re-sync, living docs, follow-up
 items) to the Owner as the closing report and end the Lead session.
+
+### Starting a Planner
+
+Every Planner job has a launcher mode: `run-launch.sh --planner <mode> --project <project dir>`,
+dry run first, then `--yes`.
+
+| Job | Mode and its input |
+|---|---|
+| A unit's brief | `brief --slug <unit>` |
+| A Robowright Session's third stop, or a `rebrief` finish review | `rebrief --run-dir <dir>` |
+| The end-of-stack intent check, `plan_review: off` | `review --run-dir <dir>` |
+| The Owner changed the plan: new units, a re-cut, a renumbering | `replan --ask <project dir>/asks/<slug>-replan.md` |
+
+A free-text ask never rides the command line: it is a file in the project folder, and the
+launcher's fixed prompt names the file.
+
+When a launch is refused, work down this order and stop at the first that starts the Planner:
+
+1. **The launcher mode.** A refusal names the check; fix the input (the ask file's place or name, a
+   missing `PROJECT.md`, a stale `--run-dir`) and run the mode again.
+2. **A hand-off to the Owner.** No mode fits, or the launch ended `launch is yours`: write the ask
+   to `<project>/asks/<slug>.md`, report the launcher line the dry run printed or the `paste this
+   yourself:` line, and say which job it starts. The Owner runs it.
+3. **Nothing else.** A hand-built `claude --bg`, a `cd` plus `claude`, and a retry of a launch the
+   auto-mode classifier denied are all outside the sanctioned path; a denial goes to the Owner as it
+   stands.
+
+The desktop app's `start_session` is unavailable while the Owner is connected over Remote
+Control, so the launcher is the route there too.
 
 ### Launch hand-off
 

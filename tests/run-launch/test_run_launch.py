@@ -291,6 +291,128 @@ class DocumentOnlyTests(LauncherCase):
         self.assertIn("smoke/MANUAL-PASS.md", out)
 
 
+class ReplanLaunchTests(LauncherCase):
+    """R6 rows (BEHAVIORS.md): `--planner replan` starts a replan Planner from an ask file the Lead wrote, so a Lead that
+    cannot start a session by hand still has a sanctioned launch for the Owner's decision to change the plan."""
+
+    def setUp(self):
+        LauncherCase.setUp(self)
+        self.given_project()
+        (self.project / "asks").mkdir()
+        self.ask = self.project / "asks" / "clear-fix-replan.md"
+        self.ask.write_text("Owner: add a unit for the /clear fix.\n")
+
+    def replan(self, *flags, ask=None, dry_run=True):
+        done = subprocess.run(
+            [BASH, str(LAUNCHER), "--planner", "replan", "--project", str(self.project), "--ask", str(ask or self.ask),
+             *flags, "--dry-run" if dry_run else "--yes"], env=self.env, capture_output=True)
+        out = (done.stdout + done.stderr).decode(errors="replace")
+        return done.returncode, out.replace("\\", "")
+
+    def started(self):
+        return self.stub_calls.read_text().splitlines() if self.stub_calls.exists() else []
+
+    def test_launcher__a_replan_plan_names_the_session_the_ask_and_the_ledger_and_writes_nothing(self):
+        """R6.1: the Lead reads the plan before `--yes`; the name, the ask file in the fixed prompt and the file the launch line goes to are what it checks."""
+        code, out = self.replan()
+        self.assertEqual(code, 0, out)
+        self.assertIn("planner:   replan — project", out)
+        self.assertIn(f"ask:       {self.ask}", out)
+        self.assertIn("--name planner-project-replan-1", out)
+        self.assertIn(f"/planner replan {self.project} {self.ask}:", out)
+        self.assertIn(f"ledger:    {self.project}/DECISIONS.md (dry run: nothing appended)", out)
+        self.assertFalse((self.project / "DECISIONS.md").exists())
+        self.assertEqual(self.started(), [])
+
+    def test_launcher__a_replan_starts_the_planner_with_no_mcp_and_the_brief_mode_s_grants(self):
+        """R6.2: a replan reads the plan and writes markdown in the project folder, so it gets the document role's write grant and no MCP server, exactly as a brief Planner does; a wider grant would be a widening nobody decided."""
+        code, replan = self.replan()
+        self.assertEqual(code, 0, replan)
+        code, brief = self.doc_plan("--planner", "brief", "--slug", "sample-003-z")
+        self.assertEqual(code, 0, brief)
+        for line in (l for l in replan.splitlines() if l.startswith(("writes:", "denied:"))):
+            self.assertIn(line, brief.splitlines())
+        self.assertIn("--strict-mcp-config --mcp-config {\"mcpServers\":{}}", replan.replace("\"", '"'))
+
+    def test_launcher__a_replan_launch_runs_claude_once_and_logs_the_launch_in_the_projects_decisions(self):
+        """R6.3: the launch line in DECISIONS.md is the only trace the Owner reads that a replan Planner was started, and by which launcher."""
+        code, out = self.replan(dry_run=False)
+        self.assertEqual(code, 0, out)
+        argv = self.started()
+        self.assertEqual(argv[argv.index("--name") + 1], "planner-project-replan-1")
+        self.assertEqual(argv[-1].split(":", 1)[0], f"/planner replan {self.project} {self.ask}")
+        decisions = (self.project / "DECISIONS.md").read_text()
+        self.assertRegex(decisions, r" — planner launched \(replan, planner-project-replan-1, ")
+        self.assertIn(f"via run-launch.sh --planner replan; project {self.project}", decisions)
+
+    def test_launcher__the_second_replan_is_numbered_by_the_launches_the_project_already_logs(self):
+        """R6.4: two replans in one project must not share a session name, or the second is refused as a live duplicate while the first is still open."""
+        self.assertEqual(self.replan(dry_run=False)[0], 0)
+        code, out = self.replan()
+        self.assertEqual(code, 0, out)
+        self.assertIn("--name planner-project-replan-2", out)
+
+    def test_launcher__an_ask_that_is_not_one_markdown_file_directly_in_the_asks_folder_is_refused_and_nothing_starts(self):
+        """R6.5: the ask's path is the only thing from argv that reaches the prompt, so it is held to one plain file in one place; a link or a stray name could point the Planner at, or smuggle words into its prompt from, anywhere."""
+        (self.project / "asks" / "deeper").mkdir()
+        (self.project / "asks" / "a-dir.md").mkdir()
+        (self.project / "asks" / "notes.txt").write_text("x\n")
+        (self.project / "asks" / "with space.md").write_text("x\n")
+        os.link(self.ask, self.project / "asks" / "hard.md")
+        (self.project / "asks" / "soft.md").symlink_to(self.ask)
+        os.mkfifo(self.project / "asks" / "pipe.md")
+        (self.projects_elsewhere() / "other.md").write_text("x\n")
+        places = {"in the project folder": self.project / "PROJECT.md",
+                  "in another folder": self.projects_elsewhere() / "other.md",
+                  "a folder deeper": self.project / "asks" / "deeper" / "x.md",
+                  "with a space": self.project / "asks" / "with space.md",
+                  "not markdown": self.project / "asks" / "notes.txt",
+                  "a directory": self.project / "asks" / "a-dir.md",
+                  "a hard link": self.project / "asks" / "hard.md",
+                  "a symlink": self.project / "asks" / "soft.md",
+                  "a fifo": self.project / "asks" / "pipe.md",
+                  "missing": self.project / "asks" / "missing.md"}
+        (self.project / "asks" / "deeper" / "x.md").write_text("x\n")
+        for what, path in places.items():
+            with self.subTest(what):
+                code, out = self.replan(ask=path, dry_run=False)
+                self.assertEqual(code, 1, out)
+                self.assertIn("--ask", out)
+                self.assertEqual(self.started(), [])
+                self.assertFalse((self.project / "DECISIONS.md").exists())
+
+    def projects_elsewhere(self):
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir(exist_ok=True)
+        return elsewhere
+
+    def test_launcher__a_replan_needs_its_ask_and_the_ask_flag_belongs_to_replan_alone(self):
+        """R6.6: a replan with no ask has nothing to plan from, and an ask handed to another mode would be dropped without a word."""
+        done = subprocess.run([BASH, str(LAUNCHER), "--planner", "replan", "--project", str(self.project), "--dry-run"],
+                              env=self.env, capture_output=True)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("--planner replan needs --ask", (done.stdout + done.stderr).decode())
+        code, out = self.doc_plan("--planner", "brief", "--slug", "sample-003-z", "--ask", str(self.ask))
+        self.assertEqual(code, 1, out)
+        self.assertIn("--ask goes with --planner replan", out)
+        self.given_launch_json(dict(LAUNCH_CONFIG, unit=dict(LAUNCH_CONFIG["unit"], ticket_regex="^ABC-[0-9]+$", ticket_example="ABC-1")))
+        for extra in (("--slug", "sample-003-z"), ("--ticket", "ABC-1"), ("--run-dir", str(self.run_dir))):
+            with self.subTest(extra):
+                code, out = self.replan(*extra)
+                self.assertEqual(code, 1, out)
+                self.assertIn("names its session itself", out)
+
+    def test_launcher__a_replan_under_paste_hands_off_the_line_with_the_ask_and_starts_nothing(self):
+        """R6.7: the Lead's last route when it cannot start a session is the line the Owner pastes; it must carry the same fixed prompt, and the ledger must say nothing started."""
+        self.given_launch_json(dict(LAUNCH_CONFIG, launch="paste"))
+        code, out = self.replan(dry_run=False)
+        self.assertEqual(code, 0, out)
+        self.assertIn("launch is yours", out)
+        self.assertIn(f"/planner replan {self.project} {self.ask}:", out)
+        self.assertEqual(self.started(), [])
+        self.assertIn("hand-off via", (self.project / "DECISIONS.md").read_text())
+
+
 class RefusalTests(LauncherCase):
     def test_launcher__a_stop_file_refuses_the_launch(self):
         """A STOP file is how the Owner halts a Robowright Session; a launch over one spends a

@@ -32,3 +32,9 @@ Landed 2026-10-25: `robowright-resolve.py` reads a project folder through its `r
 folder sits inside another repository's checkout, such as a projects root kept in git, instead of resolving the
 enclosing checkout and refusing for want of a hook for its origin; a checkout's own root still resolves as that
 checkout.
+
+Landed 2026-11-27: `run-launch.sh --planner replan --project <dir> --ask <project>/asks/<file>.md`, the launcher mode
+a Lead uses to start a replan Planner on the Owner's yes, with the brief mode's grants and no MCP server, a fixed prompt
+naming the ask file, a `planner-<project>-replan-<n>` name and a launch line in the project's `DECISIONS.md`; the
+`lead` skill's "Starting a Planner", with the order to follow when a launch is refused; and the planner skill's
+launcher-started replan case.

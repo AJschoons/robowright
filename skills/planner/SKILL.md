@@ -738,11 +738,13 @@ follow-up unit, not a polish item.
 
 A replan changes the plan itself: units added, re-cut, parked, reordered or renumbered, a settled
 decision reopened. One brief being wrong is a rebrief; a new goal is a new project (Phase 1).
-**Only the Owner starts one.** The Lead may recommend a replan in its decision review and never
-runs one. The Owner starts it per the profile's **Launch** section, in the project folder, named
-`planner-replan-<slug>`, on `models.planner`, with `/planner replan <project> <ask>`. It is
-interactive: the Owner stays in the chat until the record is written. Everything it writes lives
-in the project folder; branches, worktrees and briefs are other sessions' work.
+**The Owner's yes starts one.** The Lead recommends a replan in its decision review. Then either the
+Owner starts it per the profile's **Launch** section, in the project folder, named
+`planner-replan-<slug>`, on `models.planner`, with `/planner replan <project> <ask>`, interactive: the
+Owner stays in the chat until the record is written; or the Lead starts it on the Owner's yes with
+`run-launch.sh --planner replan --ask <project>/asks/<slug>-replan.md`, named
+`planner-<project>-replan-<n>`, and the **launcher-started case** below applies. Everything it writes
+lives in the project folder; branches, worktrees and briefs are other sessions' work.
 
 What it does, in order:
 
@@ -785,3 +787,15 @@ What it does, in order:
    replan` and tagged `(Planner)`, `Rejected` included. Tell the Owner the next unit by the new
    stages, print one line for them to send the Lead — `replanned: <REPLAN path>; next brief:
    <unit>` — and end. The next brief comes from `/planner brief`, as always.
+
+**Launcher-started case.** The ask is the file `<project>/asks/<slug>-replan.md`: the Owner's words,
+and each change marked *decided* or *Lead's proposal*. Nobody waits in the chat, so the grilling runs
+from the ask and nothing blocks on an answer:
+
+- a question the ask settles is settled; a change marked *Lead's proposal*, and every question the ask
+  leaves, goes **Still open**, and its units get no Task Breakdown row (step 2);
+- step 5's `ask` items join the Still open list, and the REPLAN document stays `BLOCKED` on them;
+- step 6's end message lists the Still open items first and prints no `replanned:` line while the
+  gate reads `BLOCKED`. The Lead brings the Owner the items and sends their answers back; you write
+  each into the document and run `reviewer-docs` again, as for a brief;
+- an Owner who attaches may answer in the chat, and the grilling goes on as an interactive replan.

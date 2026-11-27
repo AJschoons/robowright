@@ -37,6 +37,23 @@ synthetic fixture's `launch` to the mode its row names.
 | R5.3 | an EPERM under `auto` is a hand-off whose hint names no settings key, Worker site | a launchable session, `launch` `auto`, a stub failing with EPERM | `--yes` | exit 0 ending `launch is yours`; stderr has `hint: this shell could not start a background session; see the machine profile's Launch section, or set "launch": "paste" in <launch.json>`; no `excludedCommands`, no `sandbox`; one `- EPERM; nothing started` line; no `launch: paste` | brief D3: the hint "says the shell could not start a background session and points at the profile → Launch, or at `"launch": "paste"`"; the words are assumed (Q5) |
 | R5.4 | the same, document-only site | a project, `launch` `auto`, the EPERM stub | `--planner brief --slug sample-003-z --yes` | exit 0 ending `launch is yours`; the same hint line; no `excludedCommands`, no `sandbox`; the session ledger has `EPERM; nothing started` and no `launch: paste` | brief D3 (both hint lines change) |
 
+## The replan launch
+
+`--planner replan` through the stub. The expected values come from an observed gap (a Lead with no
+sanctioned route to start a replan Planner) and the brief written for it: a fixed prompt
+naming an ask file, the brief mode's grants and no MCP server, a ledger line in the project's `DECISIONS.md`,
+a `--dry-run` that writes nothing, and the ask held to one plain file in one place.
+
+| # | Rule | Given | When | Then | Expected value from |
+|---|---|---|---|---|---|
+| R6.1 | the plan names the session, the ask and the ledger, and writes nothing | a project with `asks/clear-fix-replan.md` | `--planner replan --ask <file> --dry-run` | exit 0; `ask:       <file>`; `--name planner-project-replan-1`; the prompt opens `/planner replan <project> <file>:`; `ledger:    <project>/DECISIONS.md (dry run: nothing appended)`; no `DECISIONS.md`; the stub never called | the brief: "a fixed prompt naming the ask file, a `planner-<project>-replan-<n>` name, a ledger line in `DECISIONS.md`, `--dry-run` support" |
+| R6.2 | a replan has the brief mode's write grant and no MCP server | the same | `--planner replan` and `--planner brief` dry runs | the replan's `writes:` and `denied:` lines are lines of the brief's plan; `--strict-mcp-config --mcp-config {"mcpServers":{}}` | the brief: "the same grants and MCP-less setup as `brief`" |
+| R6.3 | a launch runs `claude` once and logs it | the same | `--yes` | the stub's `--name` is `planner-project-replan-1`; its prompt opens as R6.1; `DECISIONS.md` holds `planner launched (replan, planner-project-replan-1, ` and `via run-launch.sh --planner replan; project <project>` | the brief: "a ledger line in the project's `DECISIONS.md`" |
+| R6.4 | the second replan is numbered by the launches logged | one `--yes` replan launch | `--dry-run` | `--name planner-project-replan-2` | the brief's `-<n>` name |
+| R6.5 | an ask that is not one markdown file directly in `asks/` is refused | an ask in the project folder, in another folder, a folder deeper, with a space, not `.md`, a directory, a hard link, a symlink, a fifo, missing | `--yes` | exit 1 naming `--ask`; the stub never called; no `DECISIONS.md` | the brief: "the ask as a file in the project, never free text"; `--briefing`'s rule (DL-9) |
+| R6.6 | a replan needs its ask; `--ask` belongs to replan; a replan names its own session | a project; a ticket shape | `--planner replan` with no `--ask`; `--planner brief --ask`; `--planner replan` with `--slug`, `--ticket`, `--run-dir` | exit 1: `needs --ask`; `--ask goes with --planner replan`; `names its session itself` for each | the brief's `--planner replan --project <dir> --ask <file>` shape |
+| R6.7 | under `paste` a replan is handed off, not started | `launch` `paste` | `--yes` | exit 0 ending `launch is yours`; the paste line carries `/planner replan <project> <ask>:`; the stub never called; `hand-off via` in `DECISIONS.md` | the launch mode (R5.2, R5.4) |
+
 Assumed, with the default taken:
 
 - Q5 — the hint's words: the line above, on stderr where the old hint went.

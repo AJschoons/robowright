@@ -30,6 +30,8 @@ well-formed `repos` nothing is granted.
     role_grants.py worktree <session_dir> hint       the line that makes it by hand, from the repository's shape
     role_grants.py shaped <worktree> <session_dir>   the trusted repository whose shape's root the worktree is directly in;
                                                      exit 3 when it is in no declared root and no entry is refused
+    role_grants.py ask <project> <ask>               a replan Planner's ask: the path back once it is a regular file
+                                                     with one link, directly in <project>/asks/ and named <segment>.md
     role_grants.py direct <project> <repo> <slug> <base> <briefing> plan|make|grants|path
                                                      the same for a direct build, which has no run.json, from argv held
                                                      to the same checks; `grants` prints document's fragment once the
@@ -1115,6 +1117,21 @@ def made_worktree(session_dir: str, make: bool) -> str:
     return make_worktree(repo, root, args, line)
 
 
+def project_file(flag: str, path: str, folder: str) -> str:
+    """`path` once it is a regular file with one link, named by a path segment ending .md, directly in `folder`: the prompt
+    that names it holds nothing else."""
+    path = unlinked(f"{flag} file", path)
+    if os.path.dirname(path) != folder or not BRIEFING.fullmatch(os.path.basename(path)):
+        raise Refused(f"{flag} {path} is not a file named <letters, digits, '.', '_', '-'>.md directly in {folder}")
+    try:
+        found = os.lstat(path)
+    except owner_git.PATH_ERRORS as error:
+        raise Refused(f"{flag} {path} cannot be read ({error})") from None
+    if not stat.S_ISREG(found.st_mode) or found.st_nlink != 1:
+        raise Refused(f"{flag} {path} is not a regular file with one link")
+    return path
+
+
 def direct_briefing(config: dict, project: str, briefing: str) -> str:
     """The briefing once it is a regular file with one link, named by a path segment ending .md, directly in
     <project>/briefings/ of a folder directly in the projects root: the prompt that names it holds nothing else."""
@@ -1127,17 +1144,17 @@ def direct_briefing(config: dict, project: str, briefing: str) -> str:
     if (os.path.dirname(project) != projects or not SEGMENT.fullmatch(os.path.basename(project))
             or not os.path.isdir(project) or identity(project) == sessions):
         raise Refused(f"--project {project} is not a project folder directly in the projects root {projects}")
-    briefing = unlinked("--briefing file", briefing)
-    if os.path.dirname(briefing) != f"{project}/briefings" or not BRIEFING.fullmatch(os.path.basename(briefing)):
-        raise Refused(f"--briefing {briefing} is not a file named <letters, digits, '.', '_', '-'>.md directly in "
-                      f"{project}/briefings")
-    try:
-        found = os.lstat(briefing)
-    except owner_git.PATH_ERRORS as error:
-        raise Refused(f"--briefing {briefing} cannot be read ({error})") from None
-    if not stat.S_ISREG(found.st_mode) or found.st_nlink != 1:
-        raise Refused(f"--briefing {briefing} is not a regular file with one link")
-    return briefing
+    return project_file("--briefing", briefing, f"{project}/briefings")
+
+
+def replan_ask(project: str, ask: str) -> str:
+    """The ask of `--planner replan` once it is a regular file with one link, named by a path segment ending .md, directly
+    in <project>/asks/ of a project folder that names one path segment: the Lead writes it, and its path is all the fixed
+    prompt carries."""
+    project = unlinked("--project folder", project)
+    if not SEGMENT.fullmatch(os.path.basename(project)) or not os.path.isdir(project):
+        raise Refused(f"--project {project} is not a folder named by one path segment of letters, digits, '.', '_' and '-'")
+    return project_file("--ask", ask, f"{project}/asks")
 
 
 def direct_worktree(project: str, repo: str, slug: str, base: str, briefing: str) -> tuple:
@@ -1203,12 +1220,14 @@ def main(args) -> int:
             owner_git.emit(sys.stdout, worktree_hint(args[1]) + "\n")
         elif len(args) == 3 and args[0] == "shaped":
             owner_git.emit(sys.stdout, shaped(args[1], args[2]) + "\n")
+        elif len(args) == 3 and args[0] == "ask":
+            owner_git.emit(sys.stdout, replan_ask(args[1], args[2]) + "\n")
         elif len(args) == 7 and args[0] == "direct" and args[6] in ("plan", "make", "grants", "path"):
             owner_git.emit(sys.stdout, direct(args[1:]) + "\n")
         else:
             print("usage: role_grants.py worker <session_dir> <worktree> | document [<cwd>] | checkouts <session_dir> | "
                   "worktree <session_dir> plan|make|hint | shaped <worktree> <session_dir> (exit 3: in no root) | "
-                  "direct <project> <repo> <slug> <base> <briefing> plan|make|grants|path", file=sys.stderr)
+                  "ask <project> <ask> | direct <project> <repo> <slug> <base> <briefing> plan|make|grants|path", file=sys.stderr)
             return 1
     except InNoRoot as refusal:
         owner_git.emit(sys.stderr, f"refused: {owner_git.shown(str(refusal))}\n")

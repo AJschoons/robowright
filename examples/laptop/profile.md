@@ -50,6 +50,7 @@ Nothing else starts a Worker here, so the Owner's `settings.json` adds the optio
 | Stop a live session | `claude stop <id>`, the eight-character id `claude agents --json` prints. The out-of-band stop a Worker honours is `<session_dir>/STOP` |
 | Start a Planner or the Lead by hand | `role-start planner [project]` · `role-start lead [project]` — model, effort and name from `launch.json` → `roles`; with a project, the model from its `robowright.json` → `models` |
 | Start a Planner for a brief | `run-launch.sh --planner brief --project <project dir> --slug <slug> --dry-run`, then `--yes` |
+| Start a Planner to replan | `run-launch.sh --planner replan --project <project dir> --ask <project dir>/asks/<slug>-replan.md --dry-run`, then `--yes` |
 | Start an Explainer | `run-launch.sh --explainer guide --project <project dir> --run-dir <session_dir> --yes` |
 | Start a direct build | `run-launch.sh --direct --project <project dir> --slug <unit> --repo ~/Code/sample --base <full commit id> --briefing <project dir>/briefings/<unit>.md --dry-run`, then `--yes` — it makes the worktree and starts `build-<unit>` in it |
 
