@@ -3167,6 +3167,33 @@ class IntegrationTests(SessionCase):
                 self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
                 self.assertIn("lock", done.stdout + done.stderr)
 
+    def test_launcher__a_lock_another_session_holds_refuses_the_launch_and_names_the_holder(self):
+        """One holder at a time: a launch that went ahead would put two sessions on one simulator, and a refusal that named no holder leaves the Owner nothing to wait on (plugins/ios.md §6)."""
+        session, _, env = self.given_worker_launchable(locks=["fixture-build"])
+        holder = self.given_lock_held_elsewhere(session, "fixture-build")
+
+        done = self.launch_worker(session, env, "--dry-run")
+
+        out = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, out)
+        self.assertIn(f"the fixture-build lock ({session.parent.resolve()}/.fixture-build-lock) is held by {holder.resolve()}", out)
+
+    def test_launcher__a_rotation_is_not_refused_for_a_lock_its_own_session_holds(self):
+        """A rotating session keeps its locks, so the rotated session's launch finds its own directory in owner; refused there, every rotation of a session that names a lock would stall (plugins/ios.md §6)."""
+        session, worktree, env = self.given_launcher_fixture()
+        self.given_implementing(worktree=str(worktree.resolve()), locks=["fixture-build"])
+        self.given_unit_closed("U1")
+        self.must("request-rotate")
+        lock = session.parent / ".fixture-build-lock"
+        lock.mkdir()
+        (lock / "owner").write_text(f"{session.resolve()}\n")
+
+        done = self.launch_worker(session, env, "--rotate", "--dry-run")
+
+        out = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 0, out)
+        self.assertNotIn("one holder at a time", out)
+
     def test_launcher__a_pin_appends_one_ledger_entry_headed_pinned_after_hand_off(self):
         """The ledger is how the Lead and the Owner learn a hand-off was finished; without the entry a pinned hand-off reads as one still waiting on the paste (D2)."""
         session, worktree, env, _ = self.given_handed_off()
@@ -4797,6 +4824,17 @@ class ParkTests(SessionCase):
         lock = self.given_lock("fixture-mine", self.owned_here())
         self.park()
         self.assertEqual((lock.exists(), self.released()), (False, ["fixture-mine"]))
+
+    def test_request_rotate__leaves_the_sessions_own_lock_held(self):
+        """A rotation is not a release: freed at the unit boundary, the lock goes to whichever launch comes first, and the rotated session waits behind it (plugins/ios.md §6)."""
+        self.given_implementing(locks=["fixture-mine"])
+        self.given_unit_closed("U1")
+        lock = self.given_lock("fixture-mine", self.owned_here())
+
+        self.must("request-rotate")
+
+        self.assertEqual(self.run_json()["rotate"]["next_unit"], "U2")
+        self.assertEqual((lock / "owner").read_text(), self.owned_here())
 
     def test_park__still_releases_its_own_lock_beside_a_null_locks_entry(self):
         """A null beside a lock this session owns does not stop the release, and parked.released stays a list of the names freed — a refusal would strand park, and a bad entry in released would break its shape (review F5, D6)."""

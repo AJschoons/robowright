@@ -118,7 +118,7 @@ Only the first ~5k tokens of this file survive compaction. These eight rules are
 5. **Isolation.** One dedicated worktree, one device lease held as the project hook defines it
    (→ Device), one build-output path, all recorded in `run.json`. Take every lock `run.json.locks`
    lists — the names the unit's platform plugin §6 defines — before the first build, and release
-   each at handoff — including when the Robowright Session stops early or fails. Remove each
+   each at finish and on every stop; keep each across a rotation. Remove each
    `deps/<session>` checkout (Phase 0 step 7a) at the same points, never with `--force`; never
    edit, build or commit inside one. Touch only branches this Robowright Session
    created: the session's branch, and `<branch>-u<N>` for unit N of a stack.
@@ -465,7 +465,8 @@ single change.
    apply `state request-rotate` (it names the next unit) and **end
    the turn** — the Stop hook releases on that field, and the Lead (or the Owner) starts a
    fresh session per the profile → Launch, whose preflight resumes
-   from `FIRST ACTION`. A rotation restarts at the fixed context floor; compaction lands
+   from `FIRST ACTION`. Every lock `run.json.locks` lists stays held across the rotation: do
+   not release it; the fresh session's take finds it already held. A rotation restarts at the fixed context floor; compaction lands
    above it and is lossy. Only when the brief set it false: continue to the next unit; the
    launcher's compaction override keeps the window small and the PreCompact hook carries
    `FIRST ACTION` across.

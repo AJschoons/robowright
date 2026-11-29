@@ -223,8 +223,9 @@ refuses to start a second holder.
   - **Stale holder** — `done`, `parked`, `stopped:<code>` or `invalid:<why>`, or no row at all
     (directory gone, `run.json` unreadable) → remove the directory, retake it, and record in
     the ledger whose stale lock was cleared.
-- **Release at handoff**, including an early stop or a failure: `rm -rf <sessions root>/.ios-build-lock`.
-  A lock outliving its session blocks every later iOS session.
+- **Release at finish and on every stop**: `rm -rf <sessions root>/.ios-build-lock`. A rotation is
+  not a release: it waits on no person's answer, so the session keeps the lock, and the rotated
+  session finds it already held. A lock outliving its session blocks every later iOS session.
 - A repository that isolates builds by DerivedData path and leases simulators from a pool may
   name no lock; its hook says so, and its briefs carry `"locks": []`.
 

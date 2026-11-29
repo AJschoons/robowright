@@ -11,7 +11,7 @@ Treat every claim you can cheaply re-check as a claim.
 | Worktree | `<worktree path>` on `<branch>` |
 | Base | `<sha>` — confirm with `git merge-base --is-ancestor` |
 | HEAD | `<sha>` |
-| Device | `<device id>` — **this lease belongs to the session that wrote this; a new session gets its own.** Locks, one per name in `run.json.locks` (none when it is empty): `<name>` · held / released |
+| Device | `<device id>` — **this lease belongs to the session that wrote this; a new session gets its own.** Locks, one per name in `run.json.locks` (none when it is empty): `<name>` · held / released — held when a rotation follows this handoff |
 | Last gate | U2 · the counts, verdict, and exit lines, quoted from the project hook's reader |
 | Published | Nothing published · or the strategy that ran and what the project hook → Publishing produced, with paths or links |
 | Stop reason | None · or `one-way-door: <detail>` |

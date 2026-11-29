@@ -591,7 +591,7 @@ stateDiagram-v2
     state "stale" as stale
     [*] --> free
     free --> held : A claimant's mkdir without -p succeeds, owner written
-    held --> free : Released at handoff, including an early stop or a failure
+    held --> free : Released at finish or a stop, never at a rotation
     held --> stale : The holder died
     held --> free : Released at park - the Owner parked the session owner names
     stale --> free : Released at park - the Owner parked the session owner names
@@ -608,7 +608,7 @@ stateDiagram-v2
 | From | On | To |
 |---|---|---|
 | free | A claimant's mkdir without -p succeeds, owner written | held |
-| held | Released at handoff, including an early stop or a failure | free |
+| held | Released at finish or a stop, never at a rotation | free |
 | held | The holder died | stale |
 | held, stale | Released at park: the Owner parked the session owner names | free |
 | stale | The next claimant clears it and records whose it was | held |

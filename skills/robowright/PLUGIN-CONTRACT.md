@@ -50,7 +50,7 @@ omitted, and the numbering never shifts.
    the device or the toolchain: its **name** (lowercase letters, digits, hyphens; a brief that
    needs it adds the name to `run.json.locks`, and a launcher maps each name to
    `<sessions root>/.<name>-lock`), what it protects, the atomic take, how to tell a live holder
-   from a stale one, and the exact release point — at handoff and on an early stop. Two
+   from a stale one, and the exact release points — finish and a stop; a rotation keeps the lock. Two
    mechanisms are in use and either may be named: an atomic `mkdir` of the lock directory, and
    a pid recorded in it and checked with `kill -0`. iOS's, as its plugin states it:
    `**Name: \`ios-build\`.** A brief whose units build for iOS on a pinned device carries

@@ -147,7 +147,8 @@ stateDiagram-v2
 `working` stands for the briefed, intake, implementing, awaiting-rotation and end-of-stack
 phases, which `STATES.md` "Robowright Session lifecycle" draws with their events.
 
-Locks are taken and released by the Worker, per the hook's Device section. The launcher only
+Locks are taken and released by the Worker, per the hook's Device section, and kept across a
+rotation. The launcher only
 refuses a second holder. `park` is the one piece of code that removes a lock: it removes each
 lock under the sessions root (`launch.json`'s `sessions_root`) whose `owner` names the parked
 session, and records the names in `run.json.parked.released`.

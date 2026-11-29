@@ -335,7 +335,7 @@
       ],
       "transitions": [
         { "event": "a claimant's mkdir without -p succeeds, owner written", "from": ["free"], "to": "held" },
-        { "event": "released at handoff, including an early stop or a failure", "from": ["held"], "to": "free" },
+        { "event": "released at finish or a stop, never at a rotation", "from": ["held"], "to": "free" },
         { "event": "the holder died", "from": ["held"], "to": "stale" },
         { "event": "released at park: the Owner parked the session owner names", "from": ["held", "stale"], "to": "free" },
         { "event": "the next claimant clears it and records whose it was", "from": ["stale"], "to": "held" },

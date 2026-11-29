@@ -143,7 +143,8 @@ omitted, and the numbering never shifts.
    - **Any machine-wide build lock** — its **name** (lowercase letters, digits, hyphens; a
      brief that needs it adds the name to `run.json.locks`, and a launcher maps each
      name to `<sessions root>/.<name>-lock`), what it protects, the atomic take, how to tell a live
-     holder from a stale one, and the exact point it is released. A lock that outlives its
+     holder from a stale one, and the exact point it is released: finish or a stop, never a
+     rotation. A lock that outlives its
      session blocks every later session, so the release point is named explicitly or it is not
      a lock.
 8. **Regression sweep** — how a base build and a tip build are compared on one device: the
