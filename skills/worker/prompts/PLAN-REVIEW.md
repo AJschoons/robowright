@@ -66,7 +66,9 @@ backticks and `*` stripped, so this block comes before any other `Verdict:` line
 1. `## Intent check` — one row per plan item the brief served: plan · delivered · drift. Cite
    the review, the handback section or the `reviewer-map` row for each.
 2. `## Asks` — one row per `HANDBACK.md` §4 row (an `Assumed` entry to ratify or reverse) and
-   §6 item: ref · ask · recommendation · reason in one clause. Every row has a recommendation.
+   §6 item: ref · ask · recommendation · reason in one clause. Every row has a recommendation; a
+   row that names a unit names it by its name, then its id, `Save notes as you type (U12)`
+   (`robowright` → Contracts every role keeps, 11).
 3. `## Polish` — only under `polish`: numbered, at most three, each with the file, the edit in
    one or two sentences, and the check that proves it (a grep, a test, a command and its
    expected output).

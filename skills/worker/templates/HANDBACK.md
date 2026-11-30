@@ -3,7 +3,8 @@
 Written at Phase 4 for the Lead (and the next brief's Planner), not for the next Robowright Session.
 `HANDOFF.md` says where this one stands; this says what the *plan* has to change because it ran. Every
 claim carries a `file:line` at the tip, a SHA, or an evidence path. Under two pages, §10 aside. Name every unit
-as `U12 (note-autosave)` (`robowright` → Contracts every role keeps, 11): the Lead and the Explainer
+by its unit label, `Save notes as you type (U12)`, and the project the first time by its project label,
+`Sample notes app (sample)` (`robowright` → Contracts every role keeps, 11): the Lead and the Explainer
 carry these rows to the Owner.
 
 ## 1. Read this first

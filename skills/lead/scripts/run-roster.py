@@ -552,8 +552,14 @@ def split_row(line):
     return [c.strip().replace("\\|", "|") for c in UNESCAPED_PIPE.split(inner)]
 
 
+def clean_name(text):
+    """A unit name as it prints: `CONTROL_BYTES` dropped, each whitespace run one space, the ends trimmed."""
+    return " ".join(CONTROL_BYTES.sub("", text).split())
+
+
 def plan_rows(text, project):
-    """Each Task Breakdown row with an id: (`#`, the Unit cell's ticket, its short name, Summary, Status)."""
+    """Each Task Breakdown row with an id: (`#`, the Unit cell's ticket, its short name, Summary, Status, Name).
+    Under a `Name` header, a row whose cell count differs from the header's keeps only its `#` and Unit cells."""
     columns, rows = None, []
     for line in task_breakdown(text).splitlines():
         if not line.strip().startswith("|"):
@@ -569,7 +575,10 @@ def plan_rows(text, project):
         ticket = (ticked.group(1) if ticked else get("unit")).strip()
         full = re.match(rf"^{re.escape(project)}-\w{{3}}-(.+)$", ticket)
         name = full.group(1) if full else re.sub(r"^(…|\.\.\.)-", "", ticket)
-        rows.append((get("#"), ticket, name, get("summary"), get("status")))
+        if "name" in columns and len(cells) != len(columns):
+            rows.append((get("#"), ticket, name, "", "", ""))
+            continue
+        rows.append((get("#"), ticket, name, get("summary"), get("status"), clean_name(get("name"))))
     return rows
 
 
@@ -616,7 +625,7 @@ def is_archived_project(project, root, seen):
 
 
 def plan_label(run_dir, run):
-    """`U12 (note-autosave)`, contract 11's form, for the plan row this session belongs to; None when none maps."""
+    """`Save notes as you type (U12)`, contract 11's form, for the plan row this session belongs to; None when none maps."""
     slug = os.path.basename(run_dir)
     project = filed_project(run_dir, run)
     root = plan_root(run_dir)
@@ -634,11 +643,13 @@ def plan_label(run_dir, run):
            or next((r for r in rows if rest == r[2] or (number and number.group(1) in owned_numbers(r[4]))), None))
     if row is None:
         return None
-    uid, ticket, name, summary, _ = row
-    if TRACKER_KEY.fullmatch(ticket):
-        name = " ".join(summary.split()[:SUMMARY_WORDS]).rstrip(".,;:")
-    label = f"{uid} ({name})" if name else uid
-    return truncate(CONTROL_BYTES.sub("", label), LABEL_WIDTH)
+    uid, ticket, name, summary, _, given = row
+    if given:
+        name = given
+    elif TRACKER_KEY.fullmatch(ticket):
+        name = " ".join(clean_name(summary).split()[:SUMMARY_WORDS]).rstrip(".,;:")
+    name, uid = clean_name(name), CONTROL_BYTES.sub("", uid)
+    return f"{truncate(name, LABEL_WIDTH)} ({uid})" if name else uid
 
 
 def render(rows, lead_rows, tail=False):

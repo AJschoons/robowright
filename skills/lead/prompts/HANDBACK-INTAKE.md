@@ -42,7 +42,8 @@ Write <session_dir>/INTAKE.md with exactly these sections, under one page each:
 7. **Follow-ups** — Parked items and pre-existing bugs, as candidate follow-up items: one line,
    the file, and `unrelated` or `structural` per the sizing-the-move rule.
 8. **Asks** — anything above that is the Owner's process, preference, or product call.
-   Questions, not assertions.
+   Questions, not assertions. Name a unit in an ask by its name, then its id,
+   `Save notes as you type (U12)` (`robowright` → Contracts every role keeps, 11).
 
 Then one line: READY, or BLOCKED with the asks that gate the next brief. Read-only on every
 file except INTAKE.md.

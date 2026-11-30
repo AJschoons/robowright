@@ -47,8 +47,9 @@ section, each ending when its one document is written. Output paths come from th
    its line; the owner brief never asks the Owner to write answers anywhere. The questions are how an owner keeps their mind sharp;
    answering is theirs to do in their head or not at all.
 
-Every unit either document names is `U12 (note-autosave)` (`robowright` → Contracts every role
-keeps, 11).
+Every unit either document names is a unit label, `Save notes as you type (U12)`, and the project
+is first named by its project label, `Sample notes app (sample)` (`robowright` → Contracts every
+role keeps, 11).
 
 Then `reviewer-docs` (doc-gate) on the document, and end. You decide nothing, so you log
 nothing in `DECISIONS.md`; a call you could not make from the record is a line in the

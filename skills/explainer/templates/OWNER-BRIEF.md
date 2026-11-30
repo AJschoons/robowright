@@ -1,4 +1,4 @@
-# Owner brief — <unit> <title>
+# Owner brief — <unit name> (<unit id>)
 
 Written <date> by `explainer-<slug>` from the Robowright Session record, never the diff. Every
 row cites the file it came from. **Cap:** <1,000 | 400> words (<size> in `PROJECT.md` § Task

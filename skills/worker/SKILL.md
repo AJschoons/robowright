@@ -644,8 +644,8 @@ and the `deps/` removal below.)
   because this ran — names changed in review, decisions answered or reversed, structural
   facts the brief did not anticipate, what is still owed. The `lead` skill's intake
   reads it before the next brief is written. Its §10 lists every note of every gate review.
-  It reaches the Owner, so every unit it names is
-  `U12 (note-autosave)` (`robowright` → Contracts every role keeps, 11).
+  It reaches the Owner, so every unit it names is a unit label,
+  `Save notes as you type (U12)` (`robowright` → Contracts every role keeps, 11).
 - Decision log entry in the decision-reporting shape the Owner's own rules give, when the machine has them, including `Rejected`.
 - If the project keeps `learnings/`, one file per non-obvious lesson, same conversation.
 

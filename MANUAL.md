@@ -106,6 +106,7 @@ and runs the Planner on Opus. The launcher's `--model` and `--effort` beat it fo
 
 | Key | Sets |
 |---|---|
+| `name` | The project's plain-English name. The dashboard prints it as `Sample notes app (sample)` on the index and the project heading, and alone elsewhere on the pages; browser notifications keep the folder. Absent or not a string, it prints the folder |
 | `delegation` | Who answers a stop below the Owner-only floor: `owner`, `lead` or `planner` (the default) |
 | `models` | The model for each role |
 | `plan_review` | Where the Planner's intent review runs: `finish` (the default), `per-unit` or `off` |

@@ -38,3 +38,13 @@ a Lead uses to start a replan Planner on the Owner's yes, with the brief mode's 
 naming the ask file, a `planner-<project>-replan-<n>` name and a launch line in the project's `DECISIONS.md`; the
 `lead` skill's "Starting a Planner", with the order to follow when a launch is refused; and the planner skill's
 launcher-started replan case.
+
+Landed 2026-11-29: a unit is named to the Owner by its plain name, then its id, `Save notes as you type (U12)`, and a
+project by its name, then its folder, `Sample notes app (sample)` (`robowright` → Contracts every role keeps, 11). The
+name comes from a new `Name` column in the Task Breakdown, which the Planner fills with the row, and the project's
+from an optional `name` in its `robowright.json`. A unit with no name falls back to the slug's tail; where the Unit
+cell is a tracker key, to the key in the dashboard and the first three words of its Summary in the roster. A project
+with no name falls back to the bare folder. The roster prints the unit label, in its table and in `--json`'s
+`plan_unit`; the dashboard prints unit and project labels, and its Detailed TODO parser takes `**<name> (U12)**`
+beside the old form. Paths, branches, commands, `run.json`, JSON keys and the dashboard's `/attention.json` keep the
+id, the slug and the folder.

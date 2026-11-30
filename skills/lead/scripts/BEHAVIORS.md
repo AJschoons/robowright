@@ -82,7 +82,7 @@ session; project `sample` planning `| U9 | \`export-csv\` | Exports notes as CSV
 
 | # | Area | Given | When | Then | Source | Test |
 |---|---|---|---|---|---|---|
-| 065-N1 | no ticket, bare slug | the fixture | `render()` | the units cell reads `U9 (export-csv) · 3/5` | the U65 note: a ticket-less session shows in each reader as its unit id, the directory name; the launcher's fallback | `test_render__labels_a_session_with_no_ticket_by_its_directory_name` |
+| 065-N1 | no ticket, bare slug | the fixture | `render()` | the units cell reads `export-csv (U9) · 3/5` (rewritten in 070: contract 11 changed to name first, id in parentheses; this row read `U9 (export-csv) · 3/5` before) | the U65 note: a ticket-less session shows in each reader as its unit id, the directory name; the launcher's fallback; 070 D1, D4 for the order | `test_render__labels_a_session_with_no_ticket_by_its_directory_name` |
 
 Red before the code: N1 (`'3/5' != 'U9 (export-csv) · 3/5'`). A dir in the `<project>-NNN-<rest>` form would match
 through the name rules already, so the row uses a bare slug.
@@ -181,3 +181,55 @@ subprocess with a scratch `$HOME` and an empty registry, the session written by 
 
 LR1, LR2 and LR9 are red before the flag exists. LR3–LR8 hold before it too (the roster sets no such flag and prints
 nothing from `rotate`); each owes its kill first.
+
+## 070 · a unit is named by its plain name, then its id (2026-11-29)
+
+From U1 of the plain-names brief. Contract 11 changed: a unit is named to the Owner as `<unit name> (<unit id>)`,
+`Save notes as you type (U12)`, where the name is the new `Name` cell of the Task Breakdown row, between `Unit` and
+`Summary`. With no `Name` column or a blank cell, the roster falls back to the name it derived before, in the new order:
+the slug tail, `note-autosave (U12)`; for a tracker-key `Unit` cell the first three words of `Summary`; with neither,
+the bare id. The name gets 40 characters and the id is never cut. The name is cleaned before it prints (the
+`CONTROL_BYTES` set dropped, each whitespace run one space, the ends trimmed). The slug tail stays the key that maps
+a session to its row (D17).
+
+The four tests that pinned the old form (039-N1, 039-N3, 065-N1, 039-N4) were rewritten to the new form in the spec
+commit because contract 11 changed. Their old Thens are kept as history in the rows below and in 065's table above.
+The template's ten-cell header is pinned in `tests/dash/test_dash.py` → `ProjectTemplate` (070-T1, 070-T2).
+
+Fixture: project `sample` under a scratch projects root; 3 of 5 brief units done; a busy live session. "Named plan"
+means a header `| # | Unit | Name | Summary | Description | Size | Status |`, and "plain plan" the same without `Name`.
+The session is `sample-012-note-autosave` (ticket the same) unless the row says otherwise, and `sample-007-totals`
+with ticket `ENG-7` for a tracker-key row.
+
+| # | Area | Given | When | Then | Expected value from | Test |
+|---|---|---|---|---|---|---|
+| 070-R1 | named | named plan; `U11 \| sample-011-sort-notes \| Sort notes by date`, `U12 \| sample-012-note-autosave \| Save notes as you type`; session `sample-012-note-autosave` | `render()` | units cell `Save notes as you type (U12) · 3/5` | brief U1 R1; D1: "A unit label is `<unit name> (<unit id>)`"; contract 11: "Name a unit to the Owner by its name, then its id" | `test_render__names_the_unit_by_its_name_cell_then_its_id__when_the_row_has_a_name` |
+| 070-D17 | mapping key | named plan; `U12 \| …-note-autosave \| Save notes as you type`, which only the slug tail maps | `render()` | units cell `Save notes as you type (U12) · 3/5` | D17: "The slug tail stays the key that maps a session to its plan row … The `Name` cell goes in a new key and a new tuple field"; brief check 1: "a session whose slug tail matches a row that has a `Name` still gets that row's label". The `…-<tail>` Unit form is the existing short-name rule (pre-change behavior at 66cd305, `robowright-dash.py` `unit_name` doc) | `test_render__keeps_the_rows_name__when_the_session_maps_by_its_slug_tail` |
+| 070-R2 | slug-tail fallback | plain plan (no `Name` column); `U11`, `U12 \| sample-012-note-autosave` | `render()` | units cell `note-autosave (U12) · 3/5` | brief U1 R2; D4: "The roster: the slug tail, `note-autosave (U12)`". Replaces 039-N1 (`U12 (note-autosave) · 3/5`): contract 11 changed | `test_render__names_the_sessions_plan_unit_then_the_briefs_progress` (039-N1, rewritten) |
+| 070-R3a | slug-tail fallback | named plan; U12's Name cell empty | `render()` | units cell `note-autosave (U12) · 3/5` | brief U1 R3; D4: "or an empty `Name` cell, each reader falls back" | `test_render__falls_back_to_the_slug_tail__when_the_name_cell_is_empty` |
+| 070-R3b | slug-tail fallback | named plan; U12's Name cell only spaces | `render()` | units cell `note-autosave (U12) · 3/5` | brief U1 R3: "this row's cell empty or only spaces" | `test_render__falls_back_to_the_slug_tail__when_the_name_cell_holds_only_spaces` |
+| 070-R4 | Summary fallback | plain plan; `U7 \| ENG-7 \| Totals the sample's spend per unit.`; ticket `ENG-7` | `render()` | units cell `Totals the sample's (U7) · 3/5` | brief U1 R4; D4: "for a tracker-key `Unit` cell the first three words of `Summary`"; contract 11 same. Replaces 039-N3 (`U7 (Totals the sample's) · 3/5`): contract 11 changed | `test_render__names_a_tracker_key_unit_by_words_from_its_summary` (039-N3, rewritten) |
+| 070-R4b | Summary fallback | named plan; `U7 \| ENG-7 \| (empty) \| Totals the sample's spend per unit.` | `render()` | units cell `Totals the sample's (U7) · 3/5` | D4: "With no `Name` column, or an empty `Name` cell … for a tracker-key `Unit` cell the first three words of `Summary`" (collision of R3 and R4) | `test_render__names_a_tracker_key_unit_by_words_from_its_summary__when_its_name_cell_is_empty` |
+| 070-R5 | named | named plan; `U7 \| ENG-7 \| Total spend per unit \| Totals the sample's spend per unit.` | `render()` | units cell `Total spend per unit (U7) · 3/5` | brief U1 R5; D4: the Summary words are a fallback only "With no `Name` column, or an empty `Name` cell" | `test_render__names_a_tracker_key_unit_by_its_name_cell__not_its_summary` |
+| 070-R6 | slug-tail fallback | plain plan; `U9 \| export-csv`; bare-slug dir `export-csv`, no ticket, project `sample` | `render()` | units cell `export-csv (U9) · 3/5` | brief U1 R6. Replaces 065-N1 (`U9 (export-csv) · 3/5`): contract 11 changed | `test_render__labels_a_session_with_no_ticket_by_its_directory_name` (065-N1, rewritten) |
+| 070-R7 | unmapped | named plan whose only row is `U11 \| sample-011-sort-notes \| Sort notes by date`; session `sample-012-note-autosave` | `render()` | units cell `3/5` | brief U1 R7: "no plan row maps the session → `3/5`". 039-N2 (no project folder at all) stays as written | `test_render__prints_only_the_progress__when_no_row_of_a_named_plan_maps_the_session` |
+| 070-R8a | width | named plan; Name `Save notes as you type and sync them all` (40 characters) | `render()` | units cell `Save notes as you type and sync them all (U12) · 3/5` | brief U1 R8: "A Name of exactly 40 prints uncut"; D8: "a name of 40 prints whole" | `test_render__prints_a_name_of_forty_characters_whole` |
+| 070-R8b | width | named plan; Name `Save notes as you type and sync them soon` (41 characters) | `render()` | units cell `Save notes as you type and sync them so… (U12) · 3/5` | brief U1 R8: "its first 39, `…`, then ` (U12)` whole"; D8 | `test_render__cuts_a_name_of_forty_one_characters_to_thirty_nine_and_an_ellipsis__keeping_the_id_whole` |
+| 070-R8c | width, cleaning | named plan; Name `Save notes` BEL ` as you type and sync them all` (41 with the BEL, 40 without) | `render()` | units cell `Save notes as you type and sync them all (U12) · 3/5` | D15: "A name is cleaned … before it prints"; D8: "a name of 40 prints whole". **Assumed (Q1)**: cleaned first, then measured | `test_render__measures_the_name_after_dropping_its_control_bytes` |
+| 070-R8d | width | plain plan; session and row `sample-012-save-notes-as-you-type-and-sync-them-soon` (slug tail 41 characters) | `render()` | units cell `save-notes-as-you-type-and-sync-them-so… (U12) · 3/5` | contract 11: "A label cut for width loses characters from the name, never the id"; D8. **Assumed (Q2)**: a fallback standing in the name gets the same 40 | `test_render__cuts_a_long_slug_tail_fallback_before_its_id__keeping_the_id_whole` |
+| 070-R9a | cleaning | named plan; Name `Save` ESC `[2J notes as` BEL ` you type` | `render()` | units cell `Save[2J notes as you type (U12) · 3/5` | brief U1 R9: "those bytes dropped"; D15: "the bytes of the roster's `CONTROL_BYTES` set dropped" (ESC and BEL are in it; `[2J` is printable and stays) | `test_render__drops_control_bytes_from_the_name` |
+| 070-R9b | cleaning | named plan; Name BEL ESC DEL only | `render()` | units cell `note-autosave (U12) · 3/5` | brief U1 R9: "a Name that is empty after the drop falls back as R3" | `test_render__falls_back_to_the_slug_tail__when_the_name_is_only_control_bytes` |
+| 070-R9c | cleaning | plain plan; `U7 \| ENG-7 \| Totals` ESC `[2J the` BEL ` sample's spend.` | `render()` | units cell `Totals[2J the sample's (U7) · 3/5` | D15 for the bytes, D4 for the fallback, D1 for the order. Replaces 039-N4 (`U7 (Totals[2J the sample's) · 3/5`): contract 11 changed | `test_render__prints_no_control_byte_from_the_plan__in_the_unit_label` (039-N4, rewritten) |
+| 070-R10a | cell count | named plan; old row `U12 \| sample-012-note-autosave \| Saves the note as you type. \| …`, one cell short | `render()` | units cell `note-autosave (U12) · 3/5` | brief U1 R10: "only the row's `#` and `Unit` cells are read: the slug tail as R2 … Never the `Name` or `Summary` position's text" | `test_render__reads_only_the_id_and_unit_cells__when_a_row_lacks_the_name_cell` |
+| 070-R10b | cell count | named plan; row `U12 \| sample-012-note-autosave \| Save notes as you type \| … \| extra`, one cell over | `render()` | units cell `note-autosave (U12) · 3/5` | brief U1 R10: "a row whose cell count differs from the header's" (differs either way) | `test_render__reads_only_the_id_and_unit_cells__when_a_row_has_a_cell_too_many` |
+| 070-R10c / R11b | cell count, bare id | named plan; old row `U7 \| ENG-7 \| Totals the sample's spend per unit. \| …`, one cell short; ticket `ENG-7` | `render()` | units cell `U7 · 3/5` | brief U1 R10: "for a tracker-key row R11"; R11: "a tracker-key row under R10 → the bare id, `U7 · 3/5`" | `test_render__prints_the_bare_id__when_a_tracker_key_row_lacks_the_name_cell` |
+| 070-R11a | bare id | named plan; `U7 \| ENG-7 \| (empty) \| (empty) \| …` | `render()` | units cell `U7 · 3/5` | brief U1 R11: "a tracker-key row with an empty `Summary` → the bare id, `U7 · 3/5`"; D4: "with neither, the bare id" | `test_render__prints_the_bare_id__when_a_tracker_key_row_has_no_name_and_no_summary` |
+| 070-R12a | cleaning | named plan; Name `Save notes` TAB `as you type` | `render()` | units cell `Save notes as you type (U12) · 3/5` | brief U1 R12: "one space in its place"; D15: "each run of whitespace turned into one space" | `test_render__turns_a_tab_inside_the_name_into_one_space` |
+| 070-R12b | cleaning | named plan; Name `Save   notes as  you type` | `render()` | units cell `Save notes as you type (U12) · 3/5` | brief U1 R12; D15 | `test_render__turns_a_run_of_spaces_inside_the_name_into_one_space` |
+| 070-D7 | `--json` | named plan; `U12 \| sample-012-note-autosave \| Save notes as you type` | `describe()` (the `--json` row) | `plan_unit` is `Save notes as you type (U12)` | D7: "The roster's `--json` row keeps its `plan_unit` key …; its value is the same label the table prints, so it changes with D1" | `test_describe__gives_the_json_row_the_label_the_table_prints` |
+
+Assumed rows: R8c (Q1, the name is cleaned before it is measured) and R8d (Q2, a fallback in the name's place gets
+the same 40 characters). Neither is settled word for word: D8 and D15 do not say which comes first, and D8 speaks of
+"the name".
+Not pinned: a row whose cell count differs under a header with no `Name` column keeps today's reading (D4: "Plans
+written before this change keep working"); R10 is stated only for a `Name` header.

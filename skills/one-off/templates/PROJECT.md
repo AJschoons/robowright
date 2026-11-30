@@ -20,11 +20,11 @@ The work order's Language section, copied.
 
 ## Task Breakdown
 
-> The `Unit` cell is the unit's `run.json.ticket`. `Summary` is one or two plain sentences on what the unit does, never its status; the dashboard shows it as the unit's purpose line, and the owner brief's word cap is read from `Size`.
+> The `Unit` cell is the unit's `run.json.ticket`. `Name` is what the unit does in at most six words and 40 characters, sentence case, no period, no slug or id; every role names the unit to the Owner as `<Name> (U1)` (`robowright` → Contracts every role keeps, 11). `Summary` is one or two plain sentences on what the unit does, never its status; the dashboard shows it as the unit's purpose line, and the owner brief's word cap is read from `Size`.
 
-| # | Unit | Summary | Tracker | Description | Exploration Doc | Size | Complexity | Status |
-|---|------|---------|---------|-------------|-----------------|------|------------|--------|
-| U1 | `<ticket>` | <One or two sentences: what this unit does> | — | <The work order's Approach, one line> | The work order | <XS / S / M> | <Low / Medium / High> | Not Started |
+| # | Unit | Name | Summary | Tracker | Description | Exploration Doc | Size | Complexity | Status |
+|---|------|------|---------|---------|-------------|-----------------|------|------------|--------|
+| U1 | `<ticket>` | <Two to six words: what this chunk does> | <One or two sentences: what this unit does> | — | <The work order's Approach, one line> | The work order | <XS / S / M> | <Low / Medium / High> | Not Started |
 
 ## Resolved Decisions
 

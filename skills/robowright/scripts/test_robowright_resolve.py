@@ -187,6 +187,16 @@ class RobowrightResolve(unittest.TestCase):
         folder = self.given_project_folder({"repos": [{"name": "app", "path": "~/Dev/app", "origin": APP_ORIGIN}]})
         self.assert_chain(self.resolve(folder), self.profile, hook, ios)
 
+    def test_prints_the_same_checkout_chain__when_the_project_folders_robowright_json_also_names_the_project(self):
+        """/// 070-G1 a project folder whose robowright.json carries a top-level `name` beside B3's one `repos` entry prints B3's chain — a strict-keys check would refuse the file, and the Planner starting in a named project gets nothing. Declared guard: holds with `name` present (plain-names brief, U2 check 4)"""
+        repo = self.given_repo()
+        hook = self.given_in_repo_hook(repo, self.hook_text(*TABLE_HEAD, APP_ORIGIN_ROW, "",
+                                                            "**Clients**", "", "- **iOS** — `platform: ios`"))
+        ios = self.given_plugin("ios")
+        folder = self.given_project_folder({"name": "Sample notes app",
+                                            "repos": [{"name": "app", "path": "~/Dev/app", "origin": APP_ORIGIN}]})
+        self.assert_chain(self.resolve(folder), self.profile, hook, ios)
+
     def test_treats_a_robowright_json_at_a_checkouts_root_as_the_checkout(self):
         """/// B4 a checkout's own root resolves as that checkout even beside a robowright.json — a Worker's chain silently switches to a project's repos"""
         repo = self.given_repo()

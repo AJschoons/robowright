@@ -10,6 +10,7 @@ every run gets a scratch $HOME, and ROBOWRIGHT_SESSIONS_ROOT, ROBOWRIGHT_PROJECT
 and CLAUDE_USAGE_DIR are stripped unless a test sets them. Tests that need git build a scratch repo under the scratch dir, never the clone.
 """
 
+import ast
 import html
 import json
 import os
@@ -2539,21 +2540,22 @@ class ProjectTemplate(unittest.TestCase):
         return [row for row in rows if not set("".join(row)) <= set("-: ")]
 
     def test_has_the_d6_header__in_the_task_breakdown(self):
-        """U2-R6.1 — the template's header is D6's — new projects are planned without a Summary column."""
+        """U2-R6.1, 070-T1 — the template's header is D6's with 070 D2's `Name` column between `Unit` and `Summary` — new projects are planned without a Summary column, or without the name contract 11 prints."""
         header = self.task_breakdown_rows()[0]
 
-        self.assertEqual(header, ["#", "Unit", "Summary", "Tracker", "Description", "Exploration Doc", "Size",
+        self.assertEqual(header, ["#", "Unit", "Name", "Summary", "Tracker", "Description", "Exploration Doc", "Size",
                                   "Complexity", "Status"])
 
     def test_gives_every_example_row_a_summary_cell__in_the_task_breakdown(self):
-        """U2-R6.2 — every example row has the header's cell count and a filled Summary cell — a Planner copying an example writes a short row.
+        """U2-R6.2, 070-T2 — every example row has the header's ten cells, a filled Name cell and a filled Summary cell one place later — a Planner copying an example writes a short row, or a row with no name (070 D2, brief U1 check 3).
 
-        Declared guard: it protects the template from an example row that lacks its Summary cell."""
+        Declared guard: it protects the template from an example row that lacks its Name or Summary cell."""
         body = self.task_breakdown_rows()[1:]
 
         self.assertNotEqual(body, [])
-        self.assertEqual([(row[0], len(row)) for row in body if len(row) != 9], [])
+        self.assertEqual([(row[0], len(row)) for row in body if len(row) != 10], [])
         self.assertEqual([row[0] for row in body if not row[2]], [])
+        self.assertEqual([row[0] for row in body if not row[3]], [])
 
 
 # ---------------------------------------------------------------- 023-U1 · a busy session on a finished unit: the follow-up pass
@@ -4253,6 +4255,12 @@ def clamped_lines(fragment):
             for title, text in re.findall(r'<div class="desc clamp2" title="([^"]*)">([^<]*)</div>', fragment)]
 
 
+def units_lines(fragment):
+    """Every unclamped line listing built units in `fragment` as (text, title)."""
+    return [(html.unescape(text), html.unescape(title))
+            for title, text in re.findall(r'<div class="desc units" title="([^"]*)">([^<]*)</div>', fragment)]
+
+
 def card_html(page_text, slug):
     """`slug`'s session card as written, up to the next card."""
     start = page_text.index(f'id="s-{slug}"')
@@ -5804,7 +5812,7 @@ class CardGlyph(CardScratch):
                 self.assert_carded(slug, role, page)
 
     def test_puts_the_glyph_first_in_the_summary__then_the_dot_slug_state_and_time_unchanged(self):
-        """031-P1.2, as U33 re-cut it — the working card's summary is the glyph, then the slug span, then the dot inside the state, then the time — the glyph lands after the slug, or a second marker returns to the left edge (DESIGN-U33 §4.5 `render_session`, §4.7 rule 4)."""
+        """031-P1.2 — the working card's summary is the glyph, then the slug span, then the dot inside the state, then the time, then the unit label U1 claims it by — the glyph lands after the slug, or a second marker returns to the left edge (DESIGN-U33 §4.5 `render_session`, §4.7 rule 4; 070 D10)."""
         self.given_session()
 
         self.when_written()
@@ -5813,7 +5821,8 @@ class CardGlyph(CardScratch):
         rest = CARD_GLYPH.sub("", summary, count=1)
         self.assertTrue(CARD_GLYPH.match(summary), summary[:80])
         self.assertRegex(rest, r'^<span class="slug mono" title="sample-001-first">001-first</span>'
-                               r'<span class="st"><i class="dot run"></i>Working</span><span class="ago">[^<]*</span>$')
+                               r'<span class="st"><i class="dot run"></i>Working</span><span class="ago">[^<]*</span>'
+                               r'<span class="unit-line">first \(U1\)</span>$')
 
     def test_draws_no_glyph_on_waiting_done_or_error_cards__nor_on_awaiting_acceptance(self):
         """031-P2.1 — a parked, a done and an unreadable session's cards carry no `.gl` and no `g`, and the Awaiting acceptance alert none — a figure claims someone is on site who is not."""
@@ -6533,7 +6542,7 @@ class ContentPass(GlyphScratch):
     # 033-B12..B20 · after review 1
 
     def test_keeps_the_awaiting_acceptance_rows_state_word_short__its_units_on_a_clamped_line_with_all_of_them_in_the_title(self):
-        """033-B12 — an Awaiting acceptance row's state word is the built count; the units it lists are one clamped line whose `title` holds every one — four long unit names in the nowrap state word squeeze the row's name to nothing and run off its edge (review 1 F1)."""
+        """033-B12 — an Awaiting acceptance row's state word is the built count; the units it lists, each as its label `<name> (U<n>)`, are one line cut only between labels, then `…`, whose `title` holds every one — four long unit names in the nowrap state word squeeze the row's name to nothing and run off its edge (review 1 F1; contract 11; D8)."""
         names = [f"{word}-{LONG_UNIT_TAIL}" for word in ("alpha", "bravo", "charlie", "delta")]
         self.given_plan(OLD_HEADER, *(f"| U{n} | `{name}` | ENG-{n} | {DESCRIPTION} | docs/u{n}.md | S | low | in progress |"
                                       for n, name in enumerate(names, 1)))
@@ -6546,9 +6555,17 @@ class ContentPass(GlyphScratch):
         self.when_written()
 
         row = index_row(self.index, "sample.html#plan")
-        listed = ", ".join(f"U{n} {name}" for n, name in enumerate(names, 1))
+        labels = [f"{name} (U{n})" for n, name in enumerate(names, 1)]
         self.assertEqual(spans_of(row, "st"), ["4 built"])
-        self.assertEqual(clamped_lines(row), [(listed, listed)])
+        lines = units_lines(row)
+        self.assertEqual(len(lines), 1, row)
+        text, title = lines[0]
+        pieces = text.split(", ")
+        self.assertEqual(pieces[-1], "…")
+        self.assertGreater(len(pieces), 1, text)
+        self.assertEqual(pieces[:-1], labels[:len(pieces) - 1])
+        self.assertEqual(title, ", ".join(labels))
+        self.assertEqual(clamped_lines(row), [])
 
     def test_keeps_a_stopped_rows_state_word_to_its_code__an_idle_rebrief_planner_on_its_clamped_line(self):
         """033-B13 — a stopped row with an idle rebrief Planner reads `Stopped · <code>` in its state word and the Planner on the clamped line before the detail; the state word may shrink — sixty characters of nowrap state push the name off a phone (review 1 F1)."""
@@ -8308,6 +8325,702 @@ class AcceptRecordOwnEvidence(DashScratch):
         self.given_second_trusted_repo_holding_the_branch()
 
         self.assert_unit_reads("with the Lead")
+
+
+# ================================================================ 070 · a unit and a project named in plain words
+# Rows `070-…` in BEHAVIORS.md, written before the code from U2 of the plain-names brief (N1–N9, S1–S3, P1–P8). A unit
+# label is `<unit name> (<unit id>)`; a project label is `<project name> (<project folder>)`.
+
+NAMED_HEADER = "| # | Unit | Name | Summary | Description | Size | Status |"
+PLAIN_HEADER = "| # | Unit | Summary | Description | Size | Status |"
+AUTOSAVE = "sample-012-note-autosave"
+AUTOSAVE_NAME = "Save notes as you type"
+AUTOSAVE_LABEL = "Save notes as you type (U12)"
+SORT_NOTES = "sample-011-sort-notes"
+SORT_NAME = "Sort notes by date"
+PROJECT_NAME = "Sample notes app"
+PROJECT_LABEL = "Sample notes app (sample)"
+ESC, BEL, DEL = "\x1b", "\x07", "\x7f"
+
+
+def named_row(uid, unit, name, status="in progress"):
+    """A row under NAMED_HEADER: `uid`, the Unit cell `unit` in backticks, the Name cell `name`; the rest incidental."""
+    return f"| {uid} | `{unit}` | {name} | Keeps the sample's notes. | Notes behind a flag | S | {status} |"
+
+
+def plain_row(uid, unit, status="in progress"):
+    """A row under PLAIN_HEADER, which has no Name column."""
+    return f"| {uid} | `{unit}` | Keeps the sample's notes. | Notes behind a flag | S | {status} |"
+
+
+def plan_names(page_text):
+    """Each plan row on a project page as (the id column's text, the row's name), unescaped, in page order."""
+    plan = page_text.split('<h2 id="plan">', 1)[-1].split("<h2 ", 1)[0]
+    return [(html.unescape(uid).strip(), words(name)) for uid, name in
+            re.findall(r'<span class="id mono">([^<]*)</span>\s*<div class="main">\s*<div class="name">(.*?)</div>', plan, re.S)]
+
+
+def tips(page_text):
+    """Every progress-segment tooltip on a page (`data-tip`), unescaped."""
+    return [html.unescape(tip) for tip in re.findall(r'data-tip="([^"]*)"', page_text)]
+
+
+def tag_texts(page, tag):
+    """The visible text of every `tag` element on a Page."""
+    return [page.joined(el["pieces"]) for el in page.elements if el["tag"] == tag]
+
+
+def dash_constant(name):
+    """A module constant of robowright-dash.py, read from its source: the width P5 names is the implementer's to pick."""
+    for node in ast.parse(DASH.read_text()).body:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+        if node_value := getattr(node, "value", None):
+            if any(isinstance(t, ast.Name) and t.id == name for t in targets):
+                return ast.literal_eval(node_value)
+    raise AssertionError(f"robowright-dash.py has no module constant {name}")
+
+
+class PlainNames(GlyphScratch):
+    """launch.json naming both roots. Each test writes project `sample` (its plan, and its robowright.json when the
+    test names the project), its sessions, and runs `--once` once."""
+
+    # ------------------------------------------------------------ given
+
+    def given_plan(self, header, *rows, todo=""):
+        """`sample`'s PROJECT.md: a Task Breakdown of `header` and `rows`, and a Detailed TODO of `todo` when given."""
+        folder = self.projects / "sample"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "PROJECT.md").write_text(project_md(header, *rows) + (f"\n## Detailed TODO\n\n{todo}" if todo else ""))
+        return folder
+
+    def given_project_name(self, value):
+        """`sample`'s robowright.json holding only `name`: `value`, any JSON value."""
+        folder = self.projects / "sample"
+        folder.mkdir(parents=True, exist_ok=True)
+        self.given_settings(folder, "robowright.json", {"name": value})
+        return folder
+
+    def given_built(self, slug):
+        """`slug` finished and through intake in a worktree no main holds: the unit it builds awaits acceptance."""
+        worktree = self.base / "worktrees" / slug
+        worktree.mkdir(parents=True)
+        return self.given_session(slug=slug, phase="done", intake=True, units=[{"id": "U1", "status": "done"}],
+                                  worktree=str(worktree))
+
+    # ------------------------------------------------------------ then
+
+    def project_page(self):
+        return (self.out / "sample.html").read_text()
+
+    def heading(self):
+        """The project page's <h1> texts."""
+        return tag_texts(Page(self.out / "sample.html"), "h1")
+
+
+# ---------------------------------------------------------------- 070-N1..N9 · unit names
+
+
+class UnitNames(PlainNames):
+
+    # 070-N1, N2 · the plan table
+
+    def test_shows_the_name_cell_as_the_plan_rows_name__its_id_in_the_id_column(self):
+        """070-N1 — a row `U12`, Name `Save notes as you type` shows `U12` in the plan table's id column and the Name as the row's name — the Owner reads a slug tail where the plan gives a plain name (brief U2 N1; D10)."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, AUTOSAVE_NAME))
+
+        self.when_written()
+
+        self.assertEqual(plan_names(self.project_page()), [("U12", AUTOSAVE_NAME)])
+
+    def test_shows_the_slug_tail_as_the_plan_rows_name__when_the_plan_has_no_name_column(self):
+        """070-N2.1 — with no Name column the row's name is its slug tail `note-autosave` — a plan written before the Name column loses its row names (brief U2 N2; D4)."""
+        self.given_plan(PLAIN_HEADER, plain_row("U12", AUTOSAVE))
+
+        self.when_written()
+
+        self.assertEqual(plan_names(self.project_page()), [("U12", "note-autosave")])
+
+    def test_shows_the_slug_tail_as_the_plan_rows_name__when_its_name_cell_is_empty(self):
+        """070-N2.2 — an empty Name cell falls back to the slug tail `note-autosave` — the row prints blank, and the Owner cannot tell it needs a name (brief U2 N2; D4: "or an empty `Name` cell")."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, ""))
+
+        self.when_written()
+
+        self.assertEqual(plan_names(self.project_page()), [("U12", "note-autosave")])
+
+    # 070-N3 · the progress track's tooltip
+
+    def test_labels_the_units_progress_segment_name_first__with_its_state(self):
+        """070-N3.1 — the progress track's tooltip for a complete U12 named `Save notes as you type` reads `Save notes as you type (U12) · Complete` — a tooltip names the unit by id and slug, not as the Owner reads it (brief U2 N3; D10: "tooltips that name a plan unit use the unit label")."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, AUTOSAVE_NAME, status="Done"))
+
+        self.when_written()
+
+        self.assertIn(f"{AUTOSAVE_LABEL} · Complete", tips(self.project_page()))
+
+    def test_labels_the_units_progress_segment_by_its_slug_tail_then_its_id__when_the_row_has_no_name(self):
+        """070-N3.2 — with no Name column the tooltip reads `note-autosave (U12) · Complete`: the fallback in the label's order — an unnamed row prints its id first beside named ones (D4: "so `ENG-7 (U7)` in running text"; D1; D10)."""
+        self.given_plan(PLAIN_HEADER, plain_row("U12", AUTOSAVE, status="Done"))
+
+        self.when_written()
+
+        self.assertIn("note-autosave (U12) · Complete", tips(self.project_page()))
+
+    # 070-N4 · units awaiting acceptance
+
+    def test_lists_built_units_by_their_labels__comma_separated_on_the_index_and_the_project_page(self):
+        """070-N4 — two built units, U1 `Save notes as you type` and U2 `Sort notes by date`, read `Save notes as you type (U1), Sort notes by date (U2)` in the index's and the project page's visible text, and the old `U1 first` nowhere — the Owner accepts units he can only identify by slug (brief U2 N4; D1)."""
+        self.given_plan(NAMED_HEADER, named_row("U1", SLUG, AUTOSAVE_NAME), named_row("U2", SECOND, SORT_NAME))
+        self.given_built(SLUG)
+        self.given_built(SECOND)
+
+        self.when_written()
+
+        listed = "Save notes as you type (U1), Sort notes by date (U2)"
+        index, project = Page(self.out / "index.html").text(), Page(self.out / "sample.html").text()
+        self.assertIn(listed, index)
+        self.assertIn(listed, project)
+        self.assertNotIn("U1 first", index + project)
+
+    def test_cuts_a_long_awaiting_acceptance_list_between_labels__never_inside_one__with_every_label_in_its_title(self):
+        """070-N4.2 — six built units whose labels run past the project page's Awaiting acceptance line show only whole labels there, then `…`, and the line's title holds all six — a cut inside the last label drops its `(<id>)` (D8: "A label cut for width loses characters from the name, never from the id"; gate U2 F1)."""
+        names = ["Save each note as you type it", "Sort the notes list by date", "Search notes by their title",
+                 "Pin a note to the top", "Share a note by its link", "Archive notes older than a year"]
+        slugs = [f"sample-00{n}-unit{n}" for n in range(1, 7)]
+        self.given_plan(NAMED_HEADER, *(named_row(f"U{n}", slug, name) for n, (slug, name) in enumerate(zip(slugs, names), start=1)))
+        for slug in slugs:
+            self.given_built(slug)
+
+        self.when_written()
+
+        labels = [f"{name} (U{n})" for n, name in enumerate(names, start=1)]
+        alert = re.search(r'<a class="alert awaiting".*?</a>', self.project_page(), re.S)
+        self.assertIsNotNone(alert, "no Awaiting acceptance alert")
+        why = re.search(r'<div class="why"(?: title="([^"]*)")?>([^<]*)</div>', alert.group(0))
+        self.assertIsNotNone(why, alert.group(0))
+        pieces = html.unescape(why.group(2)).split(", ")
+        self.assertEqual(pieces[-1], "…")
+        self.assertGreater(len(pieces), 1, why.group(2))
+        self.assertEqual(pieces[:-1], labels[:len(pieces) - 1])
+        self.assertEqual(html.unescape(why.group(1) or ""), ", ".join(labels))
+
+    def test_lists_a_long_awaiting_acceptance_row_on_the_index_cut_between_labels__on_no_clamped_line(self):
+        """070-N4.3 — the same six built units on the index's Awaiting acceptance row show whole labels, then `…`, on a line no CSS clamp cuts, and its title holds all six — a two-line clamp on a phone cuts inside a label and hides its id (D8; gate U2 attempt 2 F2)."""
+        names = ["Save each note as you type it", "Sort the notes list by date", "Search notes by their title",
+                 "Pin a note to the top", "Share a note by its link", "Archive notes older than a year"]
+        slugs = [f"sample-00{n}-unit{n}" for n in range(1, 7)]
+        self.given_plan(NAMED_HEADER, *(named_row(f"U{n}", slug, name) for n, (slug, name) in enumerate(zip(slugs, names), start=1)))
+        for slug in slugs:
+            self.given_built(slug)
+
+        self.when_written()
+
+        labels = [f"{name} (U{n})" for n, name in enumerate(names, start=1)]
+        row = index_row(self.index, "sample.html#plan")
+        lines = units_lines(row)
+        self.assertEqual(len(lines), 1, row)
+        text, title = lines[0]
+        pieces = text.split(", ")
+        self.assertEqual(pieces[-1], "…")
+        self.assertGreater(len(pieces), 1, text)
+        self.assertEqual(pieces[:-1], labels[:len(pieces) - 1])
+        self.assertEqual(title, ", ".join(labels))
+        self.assertEqual(clamped_lines(row), [])
+
+    def test_cuts_one_built_units_overlong_name_on_the_awaiting_acceptance_line__keeping_its_id_whole(self):
+        """070-N4.4 — one built unit whose name alone runs past the Awaiting acceptance line (180 characters) shows the name's start, `…`, then ` (U1)` whole on the project page and the index, never a bare `…`; with a second unit after it the line ends `(U1), …` — a cut that keeps no whole label hides every id (D8: "A label cut for width loses characters from the name, never from the id"; end-of-stack F1)."""
+        long_name = "Save " + "every note " * 20 + "as you type"
+        self.given_plan(NAMED_HEADER, named_row("U1", SLUG, long_name), named_row("U2", SECOND, SORT_NAME))
+        self.given_built(SLUG)
+        self.given_built(SECOND)
+
+        self.when_written()
+
+        alert = re.search(r'<a class="alert awaiting".*?</a>', self.project_page(), re.S)
+        self.assertIsNotNone(alert, "no Awaiting acceptance alert")
+        why = re.search(r'<div class="why"(?: title="([^"]*)")?>([^<]*)</div>', alert.group(0))
+        self.assertIsNotNone(why, alert.group(0))
+        text = html.unescape(why.group(2))
+        self.assertTrue(text.startswith("Save every note"), text)
+        self.assertTrue(text.endswith("… (U1), …"), text)
+        self.assertLessEqual(len(text), 180, text)
+        lines = units_lines(index_row(self.index, "sample.html#plan"))
+        self.assertEqual(len(lines), 1, lines)
+        self.assertEqual(lines[0][0], text)
+
+    # 070-N5, N6 · a session's card and attention row
+
+    def test_puts_the_unit_label_on_a_claimed_sessions_card__beside_its_slug(self):
+        """070-N5.1 — a stopped `sample-012-note-autosave` that row U12 claims carries `Save notes as you type (U12)` on its card, and its slug `012-note-autosave` stays there — the card names the session's unit only by slug, or loses the slug `claude attach` takes (brief U2 N5; D10: "A session's slug stays visible on its card")."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, AUTOSAVE_NAME))
+        self.given_stopped(AUTOSAVE)
+
+        self.when_written()
+
+        card = Page(self.out / "sample.html").card(AUTOSAVE)
+        self.assertIn(AUTOSAVE_LABEL, card)
+        self.assertIn("012-note-autosave", card)
+
+    def test_puts_the_unit_label_in_a_claimed_sessions_attention_row(self):
+        """070-N5.2 — the index's Needs attention row for that stopped session shows `Save notes as you type (U12)` — the Owner reads what needs him by slug alone (brief U2 N5)."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, AUTOSAVE_NAME))
+        self.given_stopped(AUTOSAVE)
+
+        self.when_written()
+
+        self.assertIn(AUTOSAVE_LABEL, words(index_row(self.index, session_href(AUTOSAVE))))
+
+    def test_puts_a_claimed_sessions_unit_label_on_a_line_of_its_own__under_the_rows_head_and_its_slug(self):
+        """070-N5.3 — in that attention row the label is a line of its own after the head, and the head keeps `012-note-autosave` as its one name and no label — a label inside the nowrap head takes the slug's width and its ellipsis hides `(U12)` on a phone (D8, D10; gate U2 attempt 2 F1)."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, AUTOSAVE_NAME))
+        self.given_stopped(AUTOSAVE)
+
+        self.when_written()
+
+        row = index_row(self.index, session_href(AUTOSAVE))
+        head = re.search(r'<div class="head">(.*?)</div>', row, re.S).group(1)
+        self.assertEqual(spans_of(head, "name"), ["012-note-autosave"])
+        self.assertNotIn(AUTOSAVE_NAME, html.unescape(head))
+        self.assertIn(f'<div class="desc unit-line">{html.escape(AUTOSAVE_LABEL)}</div>', row)
+
+    def test_puts_a_claimed_sessions_unit_label_in_its_cards_summary__on_a_row_of_its_own_no_css_cuts(self):
+        """070-N5.4 — the card's <summary> ends with `<span class="unit-line">Save notes as you type (U12)</span>`, after the slug and the state, the card body holds no second copy, and the CSS sets that span across the summary's grid with no clamp, ellipsis, nowrap or hidden overflow — a collapsed card shows only the slug, or a phone cuts `(U12)` (D8, D10)."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, AUTOSAVE_NAME))
+        self.given_stopped(AUTOSAVE)
+
+        self.when_written()
+
+        page = (self.out / "sample.html").read_text()
+        card = re.search(rf'<details\b[^>]*\bid="{re.escape(anchor_of(AUTOSAVE))}"[^>]*><summary>(.*?)</summary>(.*?)</details>',
+                         page, re.S)
+        self.assertIsNotNone(card, "no card")
+        summary, body = card.group(1), card.group(2)
+        label = f'<span class="unit-line">{html.escape(AUTOSAVE_LABEL)}</span>'
+        self.assertTrue(summary.endswith(label), summary[-160:])
+        self.assertLess(summary.index('class="slug mono"'), summary.index(label))
+        self.assertNotIn(AUTOSAVE_NAME, html.unescape(body))
+        rules = [body_ for selectors, body_ in css_rules(page) if ".sess>summary>.unit-line" in selectors]
+        self.assertEqual([declared(r, "grid-column") for r in rules], ["1/-1"])
+        cuts = [(sel, body_) for selectors, body_ in css_rules(page) for sel in selectors if "unit-line" in sel
+                if declared(body_, "overflow") == "hidden" or declared(body_, "text-overflow")
+                or declared(body_, "white-space") == "nowrap" or declared(body_, "-webkit-line-clamp")]
+        self.assertEqual(cuts, [])
+
+    def test_shows_an_unclaimed_session_by_its_slug_tail__with_no_units_label(self):
+        """070-N6 — a stopped `sample-012-note-autosave` that no row claims (the plan's one row is U11 `Sort notes by date`) is named `012-note-autosave` in its attention row, and neither that row nor its card names U11 — a session borrows another unit's label (brief U2 N6: "its slug tail, as today")."""
+        self.given_plan(NAMED_HEADER, named_row("U11", SORT_NOTES, SORT_NAME))
+        self.given_stopped(AUTOSAVE)
+
+        self.when_written()
+
+        row = index_row(self.index, session_href(AUTOSAVE))
+        self.assertEqual(spans_of(row, "name"), ["012-note-autosave"])
+        self.assertNotIn("(U11)", words(row))
+        self.assertNotIn("(U11)", Page(self.out / "sample.html").card(AUTOSAVE))
+
+    # 070-N7 · a Name is cleaned before it prints
+
+    def test_drops_control_bytes_from_the_name(self):
+        """070-N7.1 — Name `Save` ESC `[2J notes as` BEL ` you type` shows as `Save[2J notes as you type` — a plan's control byte reaches the Owner's page (brief U2 N7; D15: the `CONTROL_BYTES` set dropped; `[2J` is printable and stays)."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, f"Save{ESC}[2J notes as{BEL} you type"))
+
+        self.when_written()
+
+        self.assertEqual(plan_names(self.project_page()), [("U12", "Save[2J notes as you type")])
+
+    def test_turns_a_tab_inside_the_name_into_one_space(self):
+        """070-N7.2 — Name `Save notes` TAB `as you type` shows as `Save notes as you type` — the two readers print the same name differently (brief U2 N7; D15: "each run of whitespace turned into one space")."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, "Save notes\tas you type"))
+
+        self.when_written()
+
+        self.assertEqual(plan_names(self.project_page()), [("U12", AUTOSAVE_NAME)])
+
+    def test_turns_a_run_of_spaces_inside_the_name_into_one_space(self):
+        """070-N7.3 — Name `Save   notes as  you type` shows as `Save notes as you type` — the label differs from the roster's (brief U2 N7; D15)."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, "Save   notes as  you type"))
+
+        self.when_written()
+
+        self.assertEqual(plan_names(self.project_page()), [("U12", AUTOSAVE_NAME)])
+
+    def test_falls_back_to_the_slug_tail__when_the_name_is_only_control_bytes(self):
+        """070-N7.4 — a Name of BEL, ESC and DEL alone is empty once cleaned and shows the slug tail `note-autosave` — the row prints blank (brief U2 N7: "empty after cleaning reads as N2")."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, f"{BEL}{ESC}{DEL}"))
+
+        self.when_written()
+
+        self.assertEqual(plan_names(self.project_page()), [("U12", "note-autosave")])
+
+    # 070-N8 · the slug tail still maps a session to its row
+
+    def test_still_claims_a_session_by_its_slug_tail__when_the_row_has_a_name(self):
+        """070-N8 — row U12 with Unit cell `note-autosave` and a Name still claims `sample-012-note-autosave` by its slug tail: no "Not claimed" note, and its card carries the label — the Name replaces the mapping key and every session of a named row comes unclaimed (brief U2 N8; D17)."""
+        self.given_plan(NAMED_HEADER, named_row("U12", "note-autosave", AUTOSAVE_NAME))
+        self.given_stopped(AUTOSAVE)
+
+        self.when_written()
+
+        page = Page(self.out / "sample.html")
+        self.assertNotIn(NOT_CLAIMED, page.text())
+        self.assertIn(AUTOSAVE_LABEL, page.card(AUTOSAVE))
+
+    # 070-N9 · a row whose cell count differs from the header's
+
+    def test_ignores_the_name_position__when_a_row_lacks_the_name_cell(self):
+        """070-N9.1 — under a Name header, an old row one cell short (its Summary in the Name position) shows the slug tail `note-autosave` and its row error — the Summary's text prints as the unit's name (brief U2 N9; the row error the dashboard flags)."""
+        self.given_plan(NAMED_HEADER, f"| U12 | `{AUTOSAVE}` | Saves each note as it is typed. | Notes behind a flag | S | in progress |")
+
+        self.when_written()
+
+        self.assertEqual(plan_names(self.project_page()), [("U12", "note-autosave")])
+        self.assertEqual(Page(self.out / "sample.html").texts("row-error"), ["PROJECT.md row has 6 cells, the header has 7"])
+
+    def test_ignores_the_name_position__when_a_row_has_a_cell_too_many(self):
+        """070-N9.2 — under a Name header, a row one cell over shows the slug tail `note-autosave` and its row error, not the text in the Name position — a shifted row's cell trusted as the name (brief U2 N9: "a row whose cell count differs")."""
+        self.given_plan(NAMED_HEADER, f"| U12 | `{AUTOSAVE}` | {AUTOSAVE_NAME} | Keeps the sample's notes. | Notes behind a flag | S | in progress | extra |")
+
+        self.when_written()
+
+        self.assertEqual(plan_names(self.project_page()), [("U12", "note-autosave")])
+        self.assertEqual(Page(self.out / "sample.html").texts("row-error"), ["PROJECT.md row has 8 cells, the header has 7"])
+
+    # 070-NE · a unit name is escaped where it lands
+
+    def test_writes_a_name_holding_markup_as_text__on_every_page(self):
+        """070-NE — Name `<x data-injected="u"> & "notes"`, on a claimed stopped session's row, is text on both pages: no `x` element, no `data-injected` attribute, and the plan row reads the name as written — a plan's Name runs markup on the dashboard (dashboard.md: "Escape every dynamic value for where it lands"; brief invariant: "A unit name and a project name are dynamic values")."""
+        hostile = '<x data-injected="u"> & "notes"'
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, hostile))
+        self.given_stopped(AUTOSAVE)
+
+        self.when_written()
+
+        for page_file in (self.out / "index.html", self.out / "sample.html"):
+            tags = Tags(page_file.read_text())
+            self.assertNotIn("x", [tag for tag, _ in tags.tags], page_file.name)
+            self.assertNotIn(INJECTED, tags.attribute_names(), page_file.name)
+        self.assertEqual(plan_names(self.project_page()), [("U12", hostile)])
+
+    # 070-TS · the plain-text render
+
+    def test_names_the_unit_by_its_name_cell__in_the_detailed_text_summary(self):
+        """070-TS — `robowright-dash.py sample` prints U12's line with `Save notes as you type` where it printed the slug tail — the terminal view keeps the slug the plan table dropped (D10 for the plan table, carried to its text form; assumed Q6)."""
+        self.given_plan(NAMED_HEADER, named_row("U12", AUTOSAVE, AUTOSAVE_NAME))
+
+        result = self.run_dash("sample")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        line = unit_line(text_of(result.stdout), "U12")
+        self.assertIn(AUTOSAVE_NAME, line)
+        self.assertNotIn("note-autosave", line)
+
+
+# ---------------------------------------------------------------- 070-S1..S4 · the Detailed TODO reads a label's closing id
+
+
+class UnitNameStages(PlainNames):
+    """`sample`'s plan: U11 `Sort notes by date`, then U12 `Save notes as you type`, under NAMED_HEADER."""
+
+    def given_todo(self, todo):
+        self.given_plan(NAMED_HEADER, named_row("U11", SORT_NOTES, SORT_NAME), named_row("U12", AUTOSAVE, AUTOSAVE_NAME),
+                        todo=todo)
+
+    def test_sequences_a_unit_by_the_closing_id_of_its_label__in_the_order_written(self):
+        """070-S1 — `**Save notes as you type (U12)**` then `**Sort notes by date (U11)**` under `### Stage 1 — Foundation` put U12 then U11 in Stage 1 — every label-form plan leaves its units unsequenced (brief U2 S1; D13)."""
+        self.given_todo("### Stage 1 — Foundation\n\n1. **Save notes as you type (U12)** — autosave first\n"
+                        "2. **Sort notes by date (U11)** — then sorting\n")
+
+        self.when_written()
+
+        self.assertEqual(plan_stages(self.project_page()), [("Stage 1", "Foundation", ["U12", "U11"])])
+
+    def test_still_sequences_an_item_in_the_id_first_form(self):
+        """070-S2 — `**U12 (note-autosave)**` then `**U11**`, today's forms, still put U12 then U11 in Stage 1 — every plan written before the label form loses its sequence (brief U2 S2; D13: "A bold item in today's form, id first, still parses as it does today")."""
+        self.given_todo("### Stage 1 — Foundation\n\n1. **U12 (note-autosave)** — autosave first\n2. **U11** — then sorting\n")
+
+        self.when_written()
+
+        self.assertEqual(plan_stages(self.project_page()), [("Stage 1", "Foundation", ["U12", "U11"])])
+
+    def test_sequences_no_unit__by_bold_text_with_no_closing_id_and_no_id_first(self):
+        """070-S3 — `**Keep the old export path (one release)**`, whose parentheses hold no id and whose first word is none, sequences nothing: both units stay unsequenced — a note in bold, or any closing parenthesis, pulls a unit into a stage (brief U2 S3)."""
+        self.given_todo("### Stage 1 — Foundation\n\n1. **Keep the old export path (one release)** — a note, not a unit\n")
+
+        self.when_written()
+
+        self.assertEqual(plan_stages(self.project_page()), [("unsequenced", "", ["U11", "U12"])])
+
+    def test_sequences_only_the_closing_id__when_the_labels_first_word_is_another_units_id(self):
+        """070-S4 — `**U11 sorting, then autosave (U12)**` under Stage 1 and `**Sort notes by date (U11)**` under Stage 2 put U12 in Stage 1 and U11 in Stage 2 — a name's first word sequences another unit (brief hotspot: "D13's closing-`(<id>)` rule must not make a name's first word match an id"; assumed Q4)."""
+        self.given_todo("### Stage 1 — Foundation\n\n1. **U11 sorting, then autosave (U12)**\n\n"
+                        "### Stage 2 — Polish\n\n1. **Sort notes by date (U11)**\n")
+
+        self.when_written()
+
+        self.assertEqual(plan_stages(self.project_page()),
+                         [("Stage 1", "Foundation", ["U12"]), ("Stage 2", "Polish", ["U11"])])
+
+
+# ---------------------------------------------------------------- 070-P1..P8 · project names
+
+
+class ProjectNames(PlainNames):
+    """Project `sample` (one row, U1 `first`), its robowright.json written by each test."""
+
+    # 070-P1 · the label on the two index forms and the heading
+
+    def test_labels_a_quiet_project_on_the_index__name_then_folder(self):
+        """070-P1.1 — `name` `Sample notes app` on folder `sample` with no session reads `Sample notes app (sample)` as its Quiet row's name — the Owner finds his project by folder name only (brief U2 P1; contract 11)."""
+        self.given_project()
+        self.given_project_name(PROJECT_NAME)
+
+        self.when_written()
+
+        self.assertEqual(Page(self.out / "index.html").texts("name"), [PROJECT_LABEL])
+
+    def test_labels_a_live_project_on_its_index_card__name_then_folder(self):
+        """070-P1.2 — the same project with a working session reads `Sample notes app (sample)` on its live card — the live form keeps the folder alone (brief U2 P1: "on both index forms")."""
+        self.given_project()
+        self.given_project_name(PROJECT_NAME)
+        self.given_session()
+
+        self.when_written()
+
+        self.assertEqual(Page(self.out / "index.html").texts("proj-name"), [PROJECT_LABEL])
+
+    def test_labels_the_project_page_heading__name_then_folder(self):
+        """070-P1.3 — the project page's heading reads `Sample notes app (sample)` — the page the Owner opens names the project by folder (brief U2 P1)."""
+        self.given_project()
+        self.given_project_name(PROJECT_NAME)
+
+        self.when_written()
+
+        self.assertEqual(self.heading(), [PROJECT_LABEL])
+
+    # 070-P2, P3 · no name, or a name of the wrong shape
+
+    def test_shows_the_folder_alone__when_robowright_json_has_no_name(self):
+        """070-P2 — a robowright.json without `name` shows `sample` as the Quiet row's name and the heading — a project with no name prints an empty label or `None (sample)` (brief U2 P2; D5: "Absent … the project prints as its bare folder name")."""
+        folder = self.given_project()
+        self.given_settings(folder, "robowright.json", {"owner_brief": False})
+
+        self.when_written()
+
+        self.assertEqual(Page(self.out / "index.html").texts("name"), ["sample"])
+        self.assertEqual(self.heading(), ["sample"])
+
+    def test_shows_the_folder_alone_and_no_error__when_the_name_has_the_wrong_shape(self):
+        """070-P3 — `name` a number, a list, an object, `true`, `null`, `""` or only spaces shows `sample` as the Quiet row's name and the heading, exit 0 and no traceback — a hand-edited robowright.json blanks the index or crashes it (brief U2 P3; D5: "of the wrong shape, the project prints as its bare folder name")."""
+        self.given_project()
+        for value in (42, [PROJECT_NAME], {"text": PROJECT_NAME}, True, None, "", "   "):
+            with self.subTest(value=value):
+                shutil.rmtree(self.out, ignore_errors=True)
+                self.given_project_name(value)
+
+                self.when_written()
+
+                self.assertEqual(Page(self.out / "index.html").texts("name"), ["sample"])
+                self.assertEqual(self.heading(), ["sample"])
+
+    # 070-P4 · a name is cleaned before it prints
+
+    def test_drops_control_bytes_from_the_project_name(self):
+        """070-P4.1 — `name` `Sample` ESC `[2J notes` BEL ` app` heads the page as `Sample[2J notes app (sample)` — a session-writable file puts a control byte on the Owner's page (brief U2 P4; D15)."""
+        self.given_project()
+        self.given_project_name(f"Sample{ESC}[2J notes{BEL} app")
+
+        self.when_written()
+
+        self.assertEqual(self.heading(), ["Sample[2J notes app (sample)"])
+
+    def test_turns_a_tab_inside_the_project_name_into_one_space(self):
+        """070-P4.2 — `name` `Sample` TAB `notes app` heads the page as `Sample notes app (sample)` — the name prints unlike the same name elsewhere (brief U2 P4; D15)."""
+        self.given_project()
+        self.given_project_name("Sample\tnotes app")
+
+        self.when_written()
+
+        self.assertEqual(self.heading(), [PROJECT_LABEL])
+
+    def test_collapses_runs_of_spaces_and_trims_the_project_name(self):
+        """070-P4.3 — `name` `  Sample   notes  app ` heads the page as `Sample notes app (sample)` — the label carries stray spaces (brief U2 P4; D15: "each run of whitespace turned into one space, then the ends trimmed")."""
+        self.given_project()
+        self.given_project_name("  Sample   notes  app ")
+
+        self.when_written()
+
+        self.assertEqual(self.heading(), [PROJECT_LABEL])
+
+    def test_shows_the_folder_alone__when_the_project_name_is_only_control_bytes(self):
+        """070-P4.4 — `name` of BEL, ESC and DEL alone is empty once cleaned and heads the page `sample` — the label prints as ` (sample)` (brief U2 P4: "empty after cleaning reads as P3")."""
+        self.given_project()
+        self.given_project_name(f"{BEL}{ESC}{DEL}")
+
+        self.when_written()
+
+        self.assertEqual(self.heading(), ["sample"])
+
+    # 070-P5 · a name past the check's width
+
+    def test_prints_a_project_name_of_exactly_the_width_whole(self):
+        """070-P5.1 — a name exactly PROJECT_NAME_WIDTH characters long heads the page whole, the folder after it — the cut takes a character from a name that fits (brief U2 P5: "tests the boundary both sides"). The name has no space, so no cut point sits beside one."""
+        width = dash_constant("PROJECT_NAME_WIDTH")
+        name = "Sample" + "s" * (width - len("Sample"))
+        self.given_project()
+        self.given_project_name(name)
+
+        self.when_written()
+
+        self.assertEqual(self.heading(), [f"{name} (sample)"])
+
+    def test_cuts_a_project_name_one_past_the_width__ending_in_an_ellipsis_with_the_folder_whole(self):
+        """070-P5.2 — a name one character past PROJECT_NAME_WIDTH heads the page as its first width−1 characters, `…`, then ` (sample)` whole — a long name pushes the folder off the heading, or is cut inside the folder (brief U2 P5: "the name cut, ending `…`, the folder in parentheses whole"; assumed Q2: cut as D8 cuts, to width−1 and `…`)."""
+        width = dash_constant("PROJECT_NAME_WIDTH")
+        name = "Sample" + "s" * (width + 1 - len("Sample"))
+        self.given_project()
+        self.given_project_name(name)
+
+        self.when_written()
+
+        self.assertEqual(self.heading(), [f"{name[:width - 1]}… (sample)"])
+
+    def test_measures_the_project_name_after_cleaning_it(self):
+        """070-P5.3 — a name one past PROJECT_NAME_WIDTH only by a BEL inside it heads the page whole once the BEL is dropped — a dropped byte still costs the name a character (assumed Q3, as U1's spec settled it for the roster: cleaned first, then measured)."""
+        width = dash_constant("PROJECT_NAME_WIDTH")
+        kept = "s" * (width - len("Sample"))
+        self.given_project()
+        self.given_project_name(f"Sample{BEL}{kept}")
+
+        self.when_written()
+
+        self.assertEqual(self.heading(), [f"Sample{kept} (sample)"])
+
+    # 070-P6 · a name is escaped where it lands
+
+    def test_writes_a_project_name_holding_markup_as_text__on_every_page(self):
+        """070-P6 — `name` `<x data-injected="p"> & "co"`, on a project with a stopped session, is text on every page: no `x` element, no `data-injected` attribute, and the heading reads the name as written — a session-writable robowright.json runs markup on the dashboard (brief U2 P6; dashboard.md: "Escape every dynamic value for where it lands")."""
+        hostile = '<x data-injected="p"> & "co"'
+        self.given_project()
+        self.given_project_name(hostile)
+        self.given_stopped()
+
+        self.when_written()
+
+        for page_file in (self.out / "index.html", self.out / "sample.html"):
+            tags = Tags(page_file.read_text())
+            self.assertNotIn("x", [tag for tag, _ in tags.tags], page_file.name)
+            self.assertNotIn(INJECTED, tags.attribute_names(), page_file.name)
+        self.assertEqual(self.heading(), [f"{hostile} (sample)"])
+
+    # 070-P7 · machine-read places keep the folder
+
+    def test_links_names_and_anchors_a_named_project_by_its_folder(self):
+        """070-P7.1 — a named project is still written to `sample.html`, linked from the index as `sample.html` and `sample.html#s-sample-001-first`, its card's id `s-sample-001-first`, and no link carries the name — every bookmark and notification link breaks (brief U2 P7; D7; D16)."""
+        self.given_project()
+        self.given_project_name(PROJECT_NAME)
+        self.given_stopped()
+
+        self.when_written()
+
+        self.assertEqual(sorted(p.name for p in self.out.glob("*.html")), ["index.html", "sample.html"])
+        hrefs = Tags(self.index).hrefs()
+        self.assertLessEqual({"sample.html", f"sample.html#s-{SLUG}"}, hrefs)
+        self.assertEqual([href for href in hrefs if "notes" in unquote(href)], [])
+        self.assertIn(f'id="s-{SLUG}"', self.project_page())
+
+    # 070-P8 · everywhere else, the name alone
+
+    def given_named_project_on_site(self):
+        """`sample` named PROJECT_NAME: SLUG built (U1 awaiting acceptance), SECOND stopped, `sample-003-third` working."""
+        self.given_project()
+        self.given_project_name(PROJECT_NAME)
+        self.given_finished_session(worktree=str(self.given_worktree_not_in_main()))
+        self.given_stopped(SECOND)
+        self.given_session(slug="sample-003-third")
+
+    def test_names_the_project_alone__over_its_needs_attention_and_in_flight_rows(self):
+        """070-P8.1 — the index's Needs attention and In flight lists head the project's rows `Sample notes app`, the name alone — the lists print the folder, or repeat the full label the cards already carry (brief U2 P8: "the attention rows' project text … the running-sessions list")."""
+        self.given_named_project_on_site()
+
+        self.when_written()
+
+        self.assertEqual(Page(self.out / "index.html").texts("subhead"), [PROJECT_NAME, PROJECT_NAME])
+
+    def test_names_the_project_alone__in_the_project_pages_title_and_crumbs(self):
+        """070-P8.2 — the project page's <title> and its crumb read `Sample notes app` — the browser tab names the project by folder (brief U2 P8: "the page title and crumbs")."""
+        self.given_named_project_on_site()
+
+        self.when_written()
+
+        page = Page(self.out / "sample.html")
+        self.assertEqual(tag_texts(page, "title"), [PROJECT_NAME])
+        self.assertEqual(page.texts("here"), [PROJECT_NAME])
+
+    def test_names_the_project_alone__on_the_awaiting_acceptance_line(self):
+        """070-P8.3 — the project page's Awaiting acceptance alert reads `Sample notes app · 1 unit built, not in main yet` — the alert names the project by folder (brief U2 P8: "the awaiting-acceptance line")."""
+        self.given_named_project_on_site()
+
+        self.when_written()
+
+        alert = re.search(r'<a class="alert awaiting".*?</a>', self.project_page(), re.S)
+        self.assertIsNotNone(alert, "no Awaiting acceptance alert")
+        self.assertEqual(spans_of(alert.group(0), "muted"), [f"{PROJECT_NAME} · 1 unit built, not in main yet"])
+
+    def test_names_the_project_alone__under_each_on_site_figure(self):
+        """070-P8.4 — the index's On site card names the project `Sample notes app` under each of its two figures — the crew card is the one index mention still printing the folder (brief U2 P8: "every other visible mention of a named project"; assumed Q5)."""
+        self.given_named_project_on_site()
+
+        self.when_written()
+
+        self.assertEqual(Page(self.out / "index.html").texts("where"), [PROJECT_NAME, PROJECT_NAME])
+
+    def test_names_the_project_alone__in_the_text_summary(self):
+        """070-P8.5 — `robowright-dash.py` with no argument heads the project's line `Sample notes app: ` — the terminal view names the project by folder (brief U2 P8: "the plain-text render")."""
+        self.given_project()
+        self.given_project_name(PROJECT_NAME)
+
+        result = self.run_dash()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(text_of(result.stdout), r"(?m)^Sample notes app: ")
+
+
+# ---------------------------------------------------------------- 070-P7.2 · /attention.json keeps its values
+
+
+class NamesJson(PlainNames):
+    """Project `sample`: U1 and U2 built, U3's session stopped; the dashboard served on a free port."""
+
+    serve = Hostile.serve
+
+    def given_world(self, is_named):
+        """The plan's three rows with Name cells and `sample` named PROJECT_NAME when `is_named`; the same rows under
+        PLAIN_HEADER and a robowright.json of `{}` when not."""
+        third = "sample-003-third"
+        if is_named:
+            self.given_plan(NAMED_HEADER, named_row("U1", SLUG, AUTOSAVE_NAME), named_row("U2", SECOND, SORT_NAME),
+                            named_row("U3", third, "Export notes as text"))
+            self.given_project_name(PROJECT_NAME)
+        else:
+            folder = self.given_plan(PLAIN_HEADER, plain_row("U1", SLUG), plain_row("U2", SECOND), plain_row("U3", third))
+            self.given_settings(folder, "robowright.json", {})
+
+    def test_serves_attention_json_byte_for_byte_as_for_the_same_world_unnamed(self):
+        """070-P7.2 — /attention.json for two built units, a stopped claimed session and a named project, every row with a Name, is to the byte what it is once the names are taken out — a label in `what`, `title` or `project` re-fires every open notification (brief U2 P7, N4, N5; D14). Declared guard: it holds with and without names."""
+        self.given_world(is_named=True)
+        self.given_built(SLUG)
+        self.given_built(SECOND)
+        self.given_stopped("sample-003-third")
+        port, get = self.serve()
+
+        named = get("/attention.json", f"127.0.0.1:{port}")
+        self.given_world(is_named=False)
+        unnamed = get("/attention.json", f"127.0.0.1:{port}")
+
+        self.assertEqual(named[0], 200)
+        self.assertIn('"title": "Awaiting acceptance"', named[1])
+        self.assertIn('"title": "003-third"', named[1])
+        self.assertEqual(named, unnamed)
 
 
 if __name__ == "__main__":

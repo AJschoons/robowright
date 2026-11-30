@@ -1,5 +1,6 @@
 {
   "project": "<project>",
+  "name": "<plain-English project name>",
   "repos": [{"name": "<slug>", "path": "~/Dev/<repo>", "origin": "<origin url, or null for a repo with its own .claude/robowright/project.md>"}],
   "set_at": "<YYYY-MM-DD>",
   "delegation": "planner",

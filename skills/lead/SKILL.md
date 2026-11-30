@@ -207,12 +207,13 @@ send their answers back with `SendMessage`; the next brief waits for the `replan
 **An Owner's ask that is not in the plan.** When the Owner asks for work no unit covers, and
 it re-cuts no planned unit, route it to a Planner; the Lead writes no briefing. Trace the
 cause, then write `<project>/briefings/<unit>-diagnosis.md`: the cause at `file:line`, the live
-evidence you read, the Owner's words quoted, and the next free unit number in the Task Breakdown,
-which `<unit>` carries. Start a brief-only Planner with `run-launch.sh --planner brief --project
-<project dir> --slug <unit>` (and `--ticket <key>` where `launch.json` names a `unit.ticket_regex`
-and the work has a tracker key; omitted for tracker-less work, whose session dir is
-`<sessions_root>/<unit>/`) and launch what it hands back, as step 8 of `done` says. The ask counts as
-the Owner's start: no replan. When the Planner wrote a direct-build briefing, the launcher still
+evidence you read, the Owner's words quoted, the next free unit number in the Task Breakdown,
+which `<unit>` carries, and a proposed unit name for its `Name` cell, in the Owner's words where
+they gave any (`robowright` → Contracts every role keeps, 11). Start a brief-only Planner with
+`run-launch.sh --planner brief --project <project dir> --slug <unit>` (and `--ticket <key>` where
+`launch.json` names a `unit.ticket_regex` and the work has a tracker key; omitted for tracker-less
+work, whose session dir is `<sessions_root>/<unit>/`) and launch what it hands back, as step 8 of
+`done` says. The ask counts as the Owner's start: no replan. When the Planner wrote a direct-build briefing, the launcher still
 made `<sessions_root>/<unit>/` (`<ticket>-<unit>` with a ticket form) and wrote its launch line
 to the `LEDGER.md` there.
 The roster lists no folder without a `run.json`, so name that folder to the Owner for teardown
@@ -705,7 +706,9 @@ The decision-reporting shape the Owner's own rules give, when the machine has th
 leads, one line per Robowright Session, then the calls. A stop is a `**Decisions**` item with the
 options and your recommendation; a stall is `**Open:**`. Rejected routes go to `DECISIONS.md`,
 not chat. A tick where nothing moved says so in one line. Every unit a report, a decision review
-or a launch hand-off names is `U12 (note-autosave)` (`robowright` → Contracts every role keeps, 11).
+or a launch hand-off names is a unit label, `Save notes as you type (U12)`, and the first mention
+of a project is its project label, `Sample notes app (sample)` (`robowright` → Contracts every role
+keeps, 11).
 
 ## Session shape
 

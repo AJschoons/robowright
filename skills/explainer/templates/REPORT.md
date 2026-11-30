@@ -1,4 +1,4 @@
-# <Project name> — project report
+# <project name> (<project folder>), or the bare folder with no name — project report
 
 <date> · <tracker item, if there is one> · written by `explainer-<project>` from the project record
 

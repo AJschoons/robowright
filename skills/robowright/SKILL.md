@@ -292,11 +292,19 @@ Every arrow is a file. No arrow is a conversation.
     Launch section, not a habit and not last week's machine; the launch mode, which decides
     whether the launcher starts it or hands off a line, is `launch.json`'s `launch` key. Read
     both before launching, not after.
-11. **Name a unit to the Owner by its id and its name: `U12 (note-autosave)`.** The id is the
-    `#` cell of its `PROJECT.md` Task Breakdown row. The name is the short name its slug ends in
-    (`sample-012-note-autosave`), or, where the `Unit` cell is a tracker key, two or three words
-    from its `Summary`. It goes in parentheses after the id — in chat, in a report, and in every
-    document the Owner reads. A bare `U12` makes the Owner look the number up.
+11. **Name a unit to the Owner by its name, then its id: `Save notes as you type (U12)`,** its
+    unit label. The name is the `Name` cell of its `PROJECT.md` Task Breakdown row, which the
+    Planner writes with the row: what the unit does, in the Owner's own words where there are
+    any, at most six words and 40 characters, sentence case, no closing period, no slug, no id. The id is the row's `#`
+    cell. With no `Name` cell, or an empty one, the name falls back to the short name the slug
+    ends in (`note-autosave (U12)`). Where the `Unit` cell is a tracker key, the roster prints the
+    first three words of its `Summary`, or the bare id when it has none, and the dashboard prints
+    the key itself, `ENG-7 (U7)`. Name a project by its `robowright.json` `name`, then its folder:
+    `Sample notes app (sample)`, its project label, the first time a message or document names
+    it, the name alone after that, the bare folder when it has no `name`. This goes in chat, in a
+    report, and in every document the Owner reads; a bare `U12` makes the Owner look the number
+    up. A label cut for width loses characters from the name, never the id. Paths, branches, commands,
+    `run.json` and JSON keys keep the id, the slug and the folder.
 
 ## Naming
 

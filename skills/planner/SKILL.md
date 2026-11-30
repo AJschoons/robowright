@@ -159,7 +159,10 @@ Every arrow in that diagram is also a **re-sync point** (standing principle 3) �
 
 **Inputs to elicit from the Owner** (ask explicitly at the start):
 
-- Project name
+- **Project name** — propose a plain-English `name` for the project, in the Owner's words where they
+  gave any; take the Owner's answer and write it into `robowright.json` with Robowright settings
+  (below). Every role then names the project by it, then its folder (`robowright` → Contracts every
+  role keeps, 11)
 - Time box, if the project has one
 - Designs
 - Prior conversations and threads
@@ -249,7 +252,7 @@ Each question still open gets this pattern:
 - For Future Agents (the onboarding + planning prompts)
 - Workflow rules
 - Status & Progress (one paragraph + deviation list)
-- Task Breakdown table with **Summary**, **Size** and **Complexity** columns — fill `Summary` as each row is created, per the template's note; the dashboard shows it as the unit's purpose line
+- Task Breakdown table with **Name**, **Summary**, **Size** and **Complexity** columns — fill `Name` and `Summary` as each row is created, per the template's note. `Name` is the unit's plain name that every role prints before its id (`robowright` → Contracts every role keeps, 11); the dashboard shows `Summary` as the unit's purpose line
 - Detailed TODO (Stage 1-N sequencing)
 - Cadence, when the project has a time box to lay out
 - Known Issues / Deliberate Scope Cuts
@@ -460,7 +463,10 @@ written in Phase 1 from the Owner's answers and copied into every brief's `run.j
 resolver reads them for the reading chain, and a brief's `repo` row names one by the checkout folder
 name: the basename of that entry's `path` after symlinks resolve. That is not its `name`. A given `origin` is
 checked against the checkout's remote; it may be `null` or omitted only where the repository has
-its own hook. Two settings live in it:
+its own hook. Beside `repos` it carries `name`, the project's plain-English name, which the Owner
+answers in Phase 1; keep it to 40 characters, past which the dashboard cuts it with `…`. The
+dashboard prints the project as `<name> (<folder>)` on its index and the project page's heading,
+the name alone elsewhere, and the bare folder when `name` is absent, not a string, or blank. Two settings live in it:
 
 **Delegation level** — who answers a Robowright Session's stop. The Owner-only floor is fixed (profile →
 **Owner-only floor**); the level decides what happens below it.
@@ -559,9 +565,9 @@ The Lead asks for this after a finished Robowright Session's intake has correcte
 
 > `/planner brief <unit>`: write BRIEF.md and run.json into `<session_dir>`, or the direct-build briefing, from the corrected plan; the newest intake is `<session_dir>/INTAKE.md`. Doc-gate what you wrote, log the decision, print the launch line in dry-run form, end.
 
-What it does, in order: read `PROJECT.md` (Status & Progress, Resolved Decisions, Deviations, Gotchas), the unit's exploration doc, and the previous Robowright Session's `INTAKE.md` §6 "What the next brief inherits"; re-verify every file, symbol, and line the exploration doc cites against the current base — and, for a unit with a behavior table, every row's citation: a row whose code changed since extraction is re-traced and re-refuted now, and a changed or new `suspect` goes back to the Owner before the brief is written; write `BRIEF.md` from `~/.claude/skills/worker/templates/BRIEF.md` and `run.json` from `templates/run.json` — `repo` (the checkout folder name of one `robowright.json.repos` entry, checked against that list before anything is written; no match → end and say so, never guess a repo), `client` (the row of that repo's hook §1 client table the unit builds, or `none`) and `run.json.platform` (that client's `platform:`, or `null` with no client), Language (the terms this brief uses, copied from PROJECT.md — a Worker cannot see a private glossary), units, acceptance checks, the decision-authority section (the floor from `robowright.json.owner_only` plus this unit's own doors), invariants and hotspots for the Reviewer, landmines, `model`, `delegation` and `robowright` (copied from `robowright.json`, tightened if the unit warrants), `rotate_sessions`, `publish` (the strategy the project hook → Publishing names), `depends_on` (`[]`, or the verified entries the next paragraph describes — a failed check ends the session here), and the budget fields the profile's **Budget** section names, proposed from comparable Robowright Sessions' `run.json.cost`; run `doc-gate` on the brief (`reviewer-docs`) until a fresh pass returns `READY` (→ A brief's doc-gate); append the `DECISIONS.md` entry; print the launch line for the Lead, or none on a `BLOCKED` brief (→ A brief's doc-gate); end. It does not launch, watch, or edit `PROJECT.md` beyond the Task Breakdown row. That row got its `Summary` when it was created (Phase 3 or a replan); this session leaves it as written, except the row it adds for a unit with none (below).
+What it does, in order: read `PROJECT.md` (Status & Progress, Resolved Decisions, Deviations, Gotchas), the unit's exploration doc, and the previous Robowright Session's `INTAKE.md` §6 "What the next brief inherits"; re-verify every file, symbol, and line the exploration doc cites against the current base — and, for a unit with a behavior table, every row's citation: a row whose code changed since extraction is re-traced and re-refuted now, and a changed or new `suspect` goes back to the Owner before the brief is written; write `BRIEF.md` from `~/.claude/skills/worker/templates/BRIEF.md` and `run.json` from `templates/run.json` — `repo` (the checkout folder name of one `robowright.json.repos` entry, checked against that list before anything is written; no match → end and say so, never guess a repo), `client` (the row of that repo's hook §1 client table the unit builds, or `none`) and `run.json.platform` (that client's `platform:`, or `null` with no client), Language (the terms this brief uses, copied from PROJECT.md — a Worker cannot see a private glossary), units, acceptance checks, the decision-authority section (the floor from `robowright.json.owner_only` plus this unit's own doors), invariants and hotspots for the Reviewer, landmines, `model`, `delegation` and `robowright` (copied from `robowright.json`, tightened if the unit warrants), `rotate_sessions`, `publish` (the strategy the project hook → Publishing names), `depends_on` (`[]`, or the verified entries the next paragraph describes — a failed check ends the session here), and the budget fields the profile's **Budget** section names, proposed from comparable Robowright Sessions' `run.json.cost`; run `doc-gate` on the brief (`reviewer-docs`) until a fresh pass returns `READY` (→ A brief's doc-gate); append the `DECISIONS.md` entry; print the launch line for the Lead, or none on a `BLOCKED` brief (→ A brief's doc-gate); end. It does not launch, watch, or edit `PROJECT.md` beyond the Task Breakdown row. That row got its `Name` and `Summary` when it was created (Phase 3 or a replan); this session leaves them as written, except the row it adds for a unit with none (below).
 
-**A unit with no Task Breakdown row** is accepted only when `<project>/briefings/<unit>-diagnosis.md` exists: the Lead's note for an Owner's ask that is not in the plan (`lead` → "An Owner's ask that is not in the plan"). Read it in place of the exploration doc, re-verify every `file:line` it cites against the current base, and add the unit's Task Breakdown row, with its `Summary`, from it. No row and no note: end and say so.
+**A unit with no Task Breakdown row** is accepted only when `<project>/briefings/<unit>-diagnosis.md` exists: the Lead's note for an Owner's ask that is not in the plan (`lead` → "An Owner's ask that is not in the plan"). Read it in place of the exploration doc, re-verify every `file:line` it cites against the current base, and add the unit's Task Breakdown row, with its `Name` (the one the note proposes) and its `Summary`, from it. No row and no note: end and say so.
 
 **A unit sized `S` or below**, in the plan or not, gets the direct-build briefing instead of `BRIEF.md` and `run.json`: write it to `<project>/briefings/<unit>.md` from the Phase 6 template ("Size `S` or below"), run the doc-gate on it as on a brief, and print its `run-launch.sh --direct … --dry-run` line in place of the `--run-dir` one. The launcher has already made `<session_dir>` with only a `LEDGER.md` in it; leave it.
 
@@ -773,7 +779,7 @@ What it does, in order:
    scope sketch for a larger one, which owes an exploration doc (Phase 5) before its brief, the
    REPLAN document saying which session writes it; **Parked**.
 4. Correct `PROJECT.md`, re-reading it immediately before the write (the Lead writes it too): the
-   new Task Breakdown rows, each with its `Summary` cell and linking the REPLAN document until
+   new Task Breakdown rows, each with its `Name` and `Summary` cells and linking the REPLAN document until
    its exploration doc exists;
    the renumbered rows, with the slug and exploration doc of any unit whose slug carries its
    number renamed to match; a parked unit's row kept, its status `Parked`, pointing at the

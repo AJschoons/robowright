@@ -1013,3 +1013,54 @@ after each (`git status --short` empty).
 
 WSDM-M is the finish review's polish round, outside the unit's four: WSD29 was written after the code, so its red
 is this mutation.
+
+## A unit and a project named in plain words (070 U2)
+
+Thirty of the new tests were red before the code, each on its Then. Fifteen were green at red and owed a kill: N2.1,
+N2.2, N6, N7.4, N9.1, N9.2, S2, S3, P2, P3, P4.4, P7.1, P7.2, G1 and G2. G1 and G2 are declared guards in other suites
+(a later strict-keys check refusing a `robowright.json` that carries `name`) and are not mutated here. Three rounds over
+the four new classes (42 tests), four mutations a round at most, kill sets disjoint and predicted in writing before
+each run; `tools/robowright-dash.py` restored after each (`git status --short` empty).
+
+| # | Round | Mutation | Predicted | Observed | Verdict |
+|---|---|---|---|---|---|
+| 070M-1 | 1 | the name's fallback is the whole ticket, not the slug tail | N2.1, N2.2, N3.2, N7.4, N9.1, N9.2 | the same | KILLED |
+| 070M-2 | 1 | `closing_id` takes any closing token, an id or not | S2 | S2 | KILLED |
+| 070M-3 | 1 | bold text that matches no unit sequences the first unit | S3 | S3 | KILLED |
+| 070M-4 | 1 | `clean_name` prints any non-null value as a string | P3 (42, list, object, `true`) | the same four subtests | KILLED |
+| 070M-5 | 2 | an absent `name` reads as `Unnamed` | P2 | P2 | KILLED |
+| 070M-6 | 2 | `clean_name` drops no `CONTROL_BYTES` | N7.1, N7.4, P4.1, P4.4, P5.3 | the same | KILLED |
+| 070M-7 | 2 | an unclaimed attention row takes the first unit's label | N6 | N6 | KILLED |
+| 070M-8 | 2 | the live card links the project by its title | P7.1 | P7.1 | KILLED |
+| 070M-9 | 3 | a row of the wrong cell count reads its Name position | N9.1, N9.2 | N9.1, N9.2 | KILLED |
+| 070M-10 | 3 | the Awaiting acceptance row's `what` carries the labels | P7.2 | P7.2 | KILLED |
+
+Every prediction matched. N2.2 was predicted red by the spec and was green: the dashboard already printed the slug
+tail for an empty Name cell, so 070M-1 is its kill.
+
+070-N4.2 is the regression test for gate U2 F1 (the Awaiting acceptance line cut inside a label). Its baseline is
+the unfixed tree at bf28e7a: `AssertionError: 'Archive notes…' != '…'`, `FAILED (failures=1)`.
+
+070-N4.3, 070-N5.3 and the re-cut 033-B12 are the regression tests for gate U2 attempt 2's F1 and F2 (a CSS ellipsis
+and a two-line clamp hiding a label's id on a phone). Their baseline is the unfixed tree at 811d01e: N4.3 and B12
+`AssertionError: 0 != 1` (no unclamped units line), N5.3 `'Save notes as you type' unexpectedly found in` the row's
+head; `FAILED (failures=3)`. N4.2 and N4.3 also assert that at least one label is kept, so `…` alone fails them.
+
+The Lead's option B (the unit label in the session card's summary) adds 070-N5.4 and re-cuts 031-P1.2. Both were red
+at 5036519 on their Thens (`summary.endswith(label)` false; P1.2's regex not matching a summary with no label),
+`FAILED (failures=2)`. Round 4, run over `CardGlyph`, `CardGlyphHostile` and `UnitNames`:
+
+| # | round | mutation | predicted | reddened | result |
+|---|---|---|---|---|---|
+| 070M-11 | 4 | `white-space:nowrap` on `.sess>summary>.unit-line` | N5.4 | N5.4 | KILLED |
+| 070M-12 | 4 | `grid-column:1/-1` dropped from that rule | N5.4 | N5.4 | KILLED |
+| 070M-13 | 4 | the label before the state in the summary | P1.2, N5.4 | P1.2, N5.4 | KILLED |
+
+
+070-N4.4 is the regression test for end-of-stack F1 (a first built label too long to fit whole left the Awaiting
+acceptance line a bare `…`, every id hidden). Its baseline is the unfixed tree: `AssertionError: False is not true : …`,
+`FAILED (failures=1)`. Run over `UnitNames`:
+
+| # | round | mutation | predicted | reddened | result |
+|---|---|---|---|---|---|
+| 070M-14 | end-of-stack | `whole_labels` drops the `, …` after a cut first label | N4.4 | N4.4 | KILLED |

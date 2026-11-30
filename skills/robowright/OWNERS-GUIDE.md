@@ -241,7 +241,10 @@ same message that starts any background session.
 `python3 <clone>/tools/robowright-dash.py` prints a summary of every project; add a project name for
 its units, `--serve PORT` for a page per project, or `--once DIR` to write the pages. Run from the
 clone (`tools/` is not linked), it reads each `PROJECT.md` Task Breakdown (a unit's purpose line is
-its `Summary` cell, else its `Description`), each session's `run.json`, `events.jsonl`, `LEDGER.md`
+its `Summary` cell, else its `Description`; its name is its `Name` cell, else its slug tail, printed
+`Save notes as you type (U12)` in running text), each project's `robowright.json` `name` (printed
+`Sample notes app (sample)` on the index and the project heading, and alone elsewhere on the pages;
+browser notifications and a project with no name show the folder), each session's `run.json`, `events.jsonl`, `LEDGER.md`
 and `HANDOFF.md`, and `records.jsonl` for spend. A session is filed under its `run.json.project`,
 else the project its directory name captures. A finished card adds its newest plan-review verdict
 and its owner brief's **Decide now** asks, the brief read from `launch.json`'s `review_guide_dir`

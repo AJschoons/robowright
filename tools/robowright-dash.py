@@ -54,6 +54,10 @@ NOT_STARTED_TONES = ("todo", "briefed", "parked", "settled")
 LEAD_STAGE_PHRASE = {"intake": "waiting on the Lead's intake", "review guide": "waiting on the Lead's owner brief",
                      "check": "waiting on the Lead's check", "owner brief": "the Lead's owner brief in progress"}
 STUCK_MINUTES = 30
+# Characters of a project name the dashboard prints before `…`; in a label the folder follows whole.
+PROJECT_NAME_WIDTH = 40
+# The roster's CONTROL_BYTES (run-roster.py): every C0 control but tab and line feed, and DEL.
+CONTROL_BYTES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 ACTIVITY_SCAN_MAX_FILES = 20000
 # How far back main's history is searched for a squash that carries a session's exact tree.
 MAIN_TREES_SCANNED = 200
@@ -868,6 +872,29 @@ def unit_name(cell: str, project: str) -> str:
     return full.group(1) if full else re.sub(r"^(…|\.\.\.)-", "", name)
 
 
+def clean_name(value) -> str:
+    """A unit's Name cell or a project's `name` as it prints: `CONTROL_BYTES` dropped, each whitespace run one space,
+    the ends trimmed, as run-roster.py's `clean_name`; "" for anything but a string."""
+    return " ".join(CONTROL_BYTES.sub("", value).split()) if isinstance(value, str) else ""
+
+
+def unit_label(unit: dict) -> str:
+    """A plan unit as running text names it: its name, then its id."""
+    return f'{unit["named"]} ({plain(unit["id"])})'
+
+
+def project_name(settings) -> str:
+    """robowright.json's `name`, cleaned and cut to PROJECT_NAME_WIDTH; "" when absent, not a string, or empty once cleaned."""
+    name = clean_name(settings.get("name")) if isinstance(settings, dict) else ""
+    return name if len(name) <= PROJECT_NAME_WIDTH else name[:PROJECT_NAME_WIDTH - 1] + "…"
+
+
+def closing_id(bold: str, ids: set) -> str:
+    """The id a Detailed TODO label closes on, `**Save notes as you type (U12)**`; "" when its last parentheses hold no id."""
+    match = re.search(r"\(([^()\s]+)\)\s*$", bold)
+    return match.group(1) if match and match.group(1) in ids else ""
+
+
 def plan_units(project_md: str, project: str) -> list:
     table = section(project_md, "Task Breakdown")
     if table is None:
@@ -886,11 +913,14 @@ def plan_units(project_md: str, project: str) -> list:
         uid = get("#")
         if not uid:
             continue
+        # `name` stays the slug tail that maps a session to this row; `named` is what a person reads.
         unit = {"id": uid, "row": len(units), "name": unit_name(get("unit"), project), "ticket": unit_cell(get("unit")),
                 "desc": get("description"), "repo": get("repo"),
                 "purpose": get("summary") or get("description"),
                 "size": get("size"), "complexity": get("complexity"), "plan_status": get("status"), "row_error": ""}
-        if len(cells) != len(columns):
+        is_shifted = len(cells) != len(columns)
+        unit["named"] = ("" if is_shifted else clean_name(get("name"))) or unit["name"]
+        if is_shifted:
             # Every cell after the break is shifted, so none of them is trusted.
             unit.update(size="", complexity="", plan_status="",
                         row_error=f"PROJECT.md row has {len(cells)} cells, the header has {len(columns)}")
@@ -904,7 +934,8 @@ def plan_units(project_md: str, project: str) -> list:
         if line.startswith("### "):
             stage = line[4:].strip()
         for bold in re.findall(r"\*\*([^*]+?)\*\*", line):
-            token = bold.split()[0].rstrip(".:") if bold.split() else ""
+            closing = closing_id(bold, ids)
+            token = closing or (bold.split()[0].rstrip(".:") if bold.split() else "")
             matched = [u for u in units if u["id"] == token] or (
                 [u for u in units if u["id"].startswith(token)] if token and token not in ids else [])
             for u in matched:
@@ -1092,6 +1123,7 @@ def load_project(folder: Path, all_sessions: list, in_main: set, ledger: list | 
         u["sessions"] = own
         for s in own:
             s["purpose"] = plain(u["purpose"])
+            s["unit_label"] = unit_label(u)
         unit_progress(u, own, in_main)
         points_each = weight(u) / max(len(own), 1)
         for s in own:
@@ -1104,8 +1136,10 @@ def load_project(folder: Path, all_sessions: list, in_main: set, ledger: list | 
     rate = sum(hours_per_point) / len(hours_per_point) if hours_per_point else None
     touched = [s["touched"] for s in sessions if s.get("touched")]
     mtime = datetime.fromtimestamp((folder / "PROJECT.md").stat().st_mtime, tz=timezone.utc)
+    shown = project_name(project_settings(folder))
     return {
-        "name": name, "folder": str(folder), "archived": is_archived, "units": units, "sessions": by_recency(sessions),
+        # `name` is the folder, which links, anchors and /attention.json take; `title` and `label` are what a person reads.
+        "name": name, "title": shown or name, "label": f"{shown} ({name})" if shown else name, "folder": str(folder), "archived": is_archived, "units": units, "sessions": by_recency(sessions),
         "unplanned": [s for s in by_recency(sessions) if s["slug"] not in claimed],
         "percent": 100 * earned / total if total else 0, "complete_percent": 100 * complete_points / total if total else 0,
         "points_total": total, "points_earned": earned, "points_complete": complete_points,
@@ -1150,7 +1184,7 @@ def text_summary(projects: list, orphans: list, detailed: bool) -> str:
         for u in p["units"]:
             counts[u["tone"]] = counts.get(u["tone"], 0) + 1
         tally = ", ".join(f"{counts[t]} {PLAN_LABEL[t]}" for t in LEGEND_ORDER if t in counts) or "no Task Breakdown"
-        name = f"{p['name']} (archived)" if p["archived"] else p["name"]
+        name = f"{p['title']} (archived)" if p["archived"] else p["title"]
         head = f"{name}: {p['percent']:.0f}% built, {p['complete_percent']:.0f}% complete" if p["units"] else name
         lines.append(f"{head} · {tally} · touched {ago(p['touched'])}")
         for s in p["live"]:
@@ -1160,7 +1194,7 @@ def text_summary(projects: list, orphans: list, detailed: bool) -> str:
         if detailed:
             for u in p["units"]:
                 numbers = " ".join(s["number"] for s in u["sessions"] if s["number"])
-                lines.append(f"    {u['id']:<10} {u['name'][:34]:<34} {u['size']:<3} {PLAN_LABEL[u['tone']]}"
+                lines.append(f"    {u['id']:<10} {u['named'][:34]:<34} {u['size']:<3} {PLAN_LABEL[u['tone']]}"
                              f"{' · ' + numbers if numbers else ''}")
                 if u["purpose"]:
                     lines.append(f"               {plain(u['purpose'])}")
@@ -1396,6 +1430,7 @@ body{margin:0;background-color:var(--bg);background-image:linear-gradient(var(--
 a{color:inherit;text-decoration:none}
 .mono,.brand{font-family:ui-monospace,"SF Mono",Menlo,monospace}.mono{font-size:.87em}
 .muted{color:var(--muted)}
+.unit-line{font-weight:500;margin-bottom:2px}
 nav{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--muted);margin-bottom:28px}
 .crumbs{display:flex;align-items:center;gap:8px;min-width:0}
 a.row:hover,.plan-stage .row:hover{background:var(--bg)}
@@ -1493,6 +1528,7 @@ a.member:focus-visible{outline:2px solid var(--run);outline-offset:-2px}
 .sess>summary>.gl{grid-column:1/-1;display:flex;align-items:flex-end;height:30px;--fig-fill:none}
 .slug,.srow .head .name{font-size:14px;font-weight:500}
 .sess>summary .slug{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sess>summary>.unit-line{grid-column:1/-1;margin:0}
 .st{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);white-space:nowrap}
 .sess.attn .st,.st.attn{color:var(--attn-text)}
 #attention .st.attn{color:var(--muted)}
@@ -1741,7 +1777,7 @@ def tip_attrs(text: str) -> str:
 
 def track(units: list, big: bool = False) -> str:
     segs = "".join(f'<i class="seg {STATE[u["tone"]][0]}" style="flex:{weight(u)}" '
-                   f'{tip_attrs(f"{u["id"]} {u["name"]} · {STATE[u["tone"]][1]}")}></i>' for u in units)
+                   f'{tip_attrs(f"{unit_label(u)} · {STATE[u["tone"]][1]}")}></i>' for u in units)
     return f'<div class="track{" big" if big else ""}">{segs}</div>'
 
 
@@ -1796,15 +1832,18 @@ def attention_rows(projects: list, href) -> list:
             if needs_you(s):
                 mark, word, aside, detail = attention_of(s)
                 # `what` keys the notifier's rows (/attention.json), so it keeps the aside; the page shows it on the why line.
-                rows.append({"project": p["name"], "dot": mark, "session": s, "role": figure_role(s), "title": s["slug"].removeprefix(p["name"] + "-"),
+                rows.append({"project": p["name"], "shown": p["title"], "dot": mark, "session": s, "role": figure_role(s),
+                             "title": s["slug"].removeprefix(p["name"] + "-"), "unit": s.get("unit_label", ""), "labels": [],
                              "what": " · ".join(b for b in (word, aside) if b), "word": word,
                              "why": " · ".join(b for b in (aside[:1].upper() + aside[1:], detail) if b),
                              "purpose": s.get("purpose", ""), "href": f'{href(p["name"])}#{anchor(s["slug"])}', "when": ago(s.get("touched"))})
         built = [u for u in p["units"] if u["tone"] == "built"]
         if built:
+            # `what` keeps its id-first form for the notifier's key; the page reads the labels.
             listed = ", ".join(f'{plain(u["id"])} {u["name"]}' for u in built)
-            rows.append({"project": p["name"], "dot": "built", "session": None, "role": None, "title": "Awaiting acceptance",
-                         "what": listed, "word": f"{len(built)} built", "why": listed,
+            rows.append({"project": p["name"], "shown": p["title"], "dot": "built", "session": None, "role": None,
+                         "title": "Awaiting acceptance", "unit": "", "labels": [unit_label(u) for u in built],
+                         "what": listed, "word": f"{len(built)} built", "why": "",
                          "purpose": " · ".join(plain(u["purpose"]) for u in built if u["purpose"]),
                          "href": f'{href(p["name"])}#plan', "when": ""})
     urgency = {"attn": 0, "queued": 1, "built": 2}
@@ -1819,36 +1858,41 @@ def render_attention(rows: list) -> str:
     for r in sorted(rows, key=lambda r: r["project"]):
         if r["project"] != project:
             project = r["project"]
-            parts.append(f'<div class="subhead"><b>{e(project)}</b></div>')
+            parts.append(f'<div class="subhead"><b>{e(r["shown"])}</b></div>')
         when = f'<span class="ago">{e(r["when"])}</span>' if r["when"] else ""
         why = f'<div class="desc clamp2" title="{e(r["why"])}">{e(r["why"])}</div>' if r["why"] else ""
+        # Labels are never cut by CSS: a clamp or an ellipsis would hide the id at a label's end.
+        listed = (f'<div class="desc units" title="{e(", ".join(r["labels"]))}">{e(whole_labels(r["labels"]))}</div>'
+                  if r["labels"] else "")
+        unit = f'<div class="desc unit-line">{e(r["unit"])}</div>' if r["unit"] else ""
         parts.append(f'<a class="row srow" href="{e(r["href"])}"><div class="main">{glyph(r["role"])}<div class="head">'
                      f'<span class="name mono">{e(r["title"])}</span>{state_mark(r["dot"], r["word"])}{when}</div>'
-                     f'{purpose(r["purpose"])}{why}</div></a>')
+                     f'{unit}{purpose(r["purpose"])}{listed}{why}</div></a>')
     return (f'<details class="group" id="attention" open><summary><h2 class="attn-head">Needs attention · {len(rows)}</h2></summary>'
             f'<div class="list">{"".join(parts)}</div></details>')
 
 
 def on_site(attention: list, projects: list, href) -> list:
-    """Every session on site as (project, session, href): the attention rows' sessions in their order, then the
-    running ones newest first across projects."""
-    waiting = [(r["project"], r["session"], r["href"]) for r in attention if r["session"]]
-    home = {id(s): p["name"] for p in projects for s in p["sessions"]}
+    """Every session on site as (project folder, project title, session, href): the attention rows' sessions in their
+    order, then the running ones newest first across projects."""
+    waiting = [(r["project"], r["shown"], r["session"], r["href"]) for r in attention if r["session"]]
+    home = {id(s): p for p in projects for s in p["sessions"]}
     running = by_recency([s for p in projects for s in p["sessions"] if session_bucket(s) == "working"])
-    return waiting + [(home[id(s)], s, f'{href(home[id(s)])}#{anchor(s["slug"])}') for s in running]
+    return waiting + [(home[id(s)]["name"], home[id(s)]["title"], s, f'{href(home[id(s)]["name"])}#{anchor(s["slug"])}')
+                      for s in running]
 
 
-def crew_member(project: str, session: dict, href: str, place: int, shows_project: bool) -> str:
-    """One session on the crew card; `place`, from 1, marks the members a narrower page hides. The project line is left
-    off a project's own page, whose name it is."""
+def crew_member(project: str, shown: str, session: dict, href: str, place: int, shows_project: bool) -> str:
+    """One session on the crew card; `place`, from 1, marks the members a narrower page hides. The project line,
+    `shown`, is left off a project's own page, whose name it is."""
     role = figure_role(session)
     who, what = session["slug"].removeprefix(project + "-"), doing(session)
     marks = " ".join(cls for cls, is_marked in (("owner", role == "owner"), ("h3", place > CREW_CAPS[2]),
                                                ("h4", place > CREW_CAPS[1])) if is_marked)
     li = f'<li class="{marks}">' if marks else "<li>"
-    return (f'{li}<a class="member" href="{e(href)}" title="{e(f"{project} · {who} · {what}")}">'
+    return (f'{li}<a class="member" href="{e(href)}" title="{e(f"{shown} · {who} · {what}")}">'
             f'<span class="stage">{CREW_FIGURES[role]}</span><span class="labels"><span class="who">{e(who)}</span>'
-            f'<span class="what">{e(what)}</span>{where_line(project, shows_project)}</span></a></li>')
+            f'<span class="what">{e(what)}</span>{where_line(shown, shows_project)}</span></a></li>')
 
 
 def where_line(project: str, shows_project: bool) -> str:
@@ -1875,9 +1919,9 @@ def render_crew(crew: list, shows_project: bool) -> str:
         return ('<section class="site" aria-labelledby="site-h"><h2 id="site-h">On site</h2><div class="crew-card quiet">'
                 f'<ul class="crew"><li><div class="member"><span class="stage">{DOZING_WORKER}</span><span class="labels">'
                 '<span class="what">Quiet site. Nothing is running.</span></span></div></li></ul></div></section>')
-    members = [crew_member(project, s, link, place, shows_project)
-               for place, (project, s, link) in enumerate(crew[:CREW_CAPS[0]], start=1)]
-    is_running = any(session_bucket(s) == "working" for _, s, _ in crew)
+    members = [crew_member(project, shown, s, link, place, shows_project)
+               for place, (project, shown, s, link) in enumerate(crew[:CREW_CAPS[0]], start=1)]
+    is_running = any(session_bucket(s) == "working" for _, _, s, _ in crew)
     ghosts = [crew_ghost(len(crew) - cap, cap, is_running, shows_project) for cap in CREW_CAPS if len(crew) > cap]
     return (f'<section class="site" aria-labelledby="site-h"><h2 id="site-h">On site · {len(crew)}</h2>'
             f'<div class="crew-card"><ul class="crew">{"".join(members + ghosts)}</ul></div></section>')
@@ -2063,14 +2107,14 @@ def flight_row(session: dict, prefix: str, href: str) -> str:
 
 def render_in_flight(projects: list, href) -> str:
     """Every running session across projects: where it is in its brief, its wall budget, and its latest move."""
-    running = [(p["name"], s) for p in projects for s in p["sessions"] if session_bucket(s) == "working"]
+    running = [(p["name"], p["title"], s) for p in projects for s in p["sessions"] if session_bucket(s) == "working"]
     if not running:
         return f'<h2>In flight</h2><div class="note">{dot("idle")} Nothing is running right now.</div>'
     parts, project = [], None
-    for name, s in running:
+    for name, shown, s in running:
         if name != project:
             project = name
-            parts.append(f'<div class="subhead"><b>{e(name)}</b></div>')
+            parts.append(f'<div class="subhead"><b>{e(shown)}</b></div>')
         parts.append(flight_row(s, name + "-", f'{href(name)}#{anchor(s["slug"])}'))
     return (f'<details class="group" id="flight" open><summary><h2>In flight · {len(running)}</h2></summary>'
             f'<div class="list flight">{"".join(parts)}</div></details>')
@@ -2083,7 +2127,7 @@ def quiet_row(project: dict, href: str) -> str:
         desc, pct = f"{complete} of {len(units)} units complete", f'{project["complete_percent"]:.0f}% complete · '
     else:
         desc, pct = f'No plan table · {len(project["sessions"])} sessions', ""
-    return (f'<a class="row" href="{e(href)}">{dot("idle")}<div class="main"><div class="name">{e(project["name"])}{archived_mark(project)}</div>'
+    return (f'<a class="row" href="{e(href)}">{dot("idle")}<div class="main"><div class="name">{e(project["label"])}{archived_mark(project)}</div>'
             f'<div class="desc">{e(desc)}</div></div><span class="state">{pct}{ago(project["touched"])}</span></a>')
 
 
@@ -2092,10 +2136,28 @@ def awaiting_acceptance(project: dict, href: str) -> str:
     built = [u for u in project["units"] if u["tone"] == "built"]
     if not built:
         return ""
-    names = ", ".join(f'{plain(u["id"])} {u["name"]}' for u in built)
+    labels = [unit_label(u) for u in built]
     count = f'{len(built)} unit{"s" if len(built) != 1 else ""} built, not in main yet'
-    return (f'<a class="alert awaiting" href="{e(href)}">{dot("built")}<div><b>Awaiting acceptance</b> <span class="muted">{e(project["name"])} · {count}</span>'
-            f'<div class="why">{e(clip(names))}</div></div></a>')
+    return (f'<a class="alert awaiting" href="{e(href)}">{dot("built")}<div><b>Awaiting acceptance</b> <span class="muted">{e(project["title"])} · {count}</span>'
+            f'<div class="why" title="{e(", ".join(labels))}">{e(whole_labels(labels))}</div></div></a>')
+
+
+def whole_labels(labels: list) -> str:
+    """`labels` joined by commas within DETAIL_CHARS, cut between labels so no id is lost, then `…`; a first label too
+    long to fit whole loses characters from its name, never its ` (<id>)`."""
+    joined = ", ".join(labels)
+    if len(joined) <= DETAIL_CHARS:
+        return joined
+    kept: list = []
+    for label in labels:
+        if len(", ".join(kept + [label, "…"])) > DETAIL_CHARS:
+            break
+        kept.append(label)
+    if not kept:
+        name, _, rest = labels[0].rpartition(" (")
+        tail = f" ({rest}" + (", …" if len(labels) > 1 else "")
+        return name[:max(DETAIL_CHARS - len(tail) - 1, 0)] + "…" + tail
+    return ", ".join(kept + ["…"])
 
 
 def unit_state(u: dict) -> str:
@@ -2141,7 +2203,7 @@ def unit_row(u: dict) -> str:
     line = f'<div class="desc clamp1" title="{e(summary)}">{e(summary)}</div>' if summary and not is_complete else ""
     if u["row_error"]:
         line += f'<div class="desc row-error">{e(u["row_error"])}</div>'
-    face = (f'{dot(cls)}<span class="id mono">{e(plain(u["id"]))}</span><div class="main"><div class="name">{e(u["name"])}</div>{line}</div>'
+    face = (f'{dot(cls)}<span class="id mono">{e(plain(u["id"]))}</span><div class="main"><div class="name">{e(u["named"])}</div>{line}</div>'
             f'{unit_state(u)}<span class="size">{e(plain(u["size"]))}</span>')
     lede = summary if is_complete or len(summary) > SUMMARY_FACE_CHARS else ""
     inside = "".join(f'<p class="{kind}">{label}{e(text)}</p>' for kind, label, text in
@@ -2322,8 +2384,9 @@ def render_session(session: dict, prefix: str = "") -> str:
     # An error card sits under Needs attention but stays bare: its body is the error alone.
     is_on_site = session_bucket(session) in ("attention", "working") and "error" not in session
     gl = glyph(figure_role(session)) if is_on_site else ""
+    unit = f'<span class="unit-line">{e(session["unit_label"])}</span>' if session.get("unit_label") else ""
     summary = (f'<summary>{gl}<span class="slug mono" title="{e(session["slug"])}">{e(session["slug"].removeprefix(prefix))}</span>'
-               f'{state_end(session)}</summary>')
+               f'{state_end(session)}{unit}</summary>')
     if "error" in session:
         return (f'<details class="sess attn" id="{sid}" open>{summary}<div class="body"><div class="callout">'
                 f'{e(session["error"])}</div><div class="path mono">{e(session["dir"])}</div></div></details>')
@@ -2356,12 +2419,12 @@ def project_crew(project: dict) -> str:
 def render_project_page(project: dict, index_href: str) -> str:
     units = project["units"]
     if units:
-        hero = (f'<section class="hero"><div class="hero-head"><h1>{e(project["name"])}{archived_mark(project)}</h1>'
+        hero = (f'<section class="hero"><div class="hero-head"><h1>{e(project["label"])}{archived_mark(project)}</h1>'
                 f'<div class="pct">{project["complete_percent"]:.0f}%<small>complete</small></div></div>{track(units, big=True)}{tally(units)}'
                 f'{hero_facts(project)}</section>')
         plan = render_plan(project)
     else:
-        hero = (f'<section class="hero"><h1>{e(project["name"])}{archived_mark(project)}</h1><p>PROJECT.md has no Task Breakdown table, so only sessions are shown.</p>'
+        hero = (f'<section class="hero"><h1>{e(project["label"])}{archived_mark(project)}</h1><p>PROJECT.md has no Task Breakdown table, so only sessions are shown.</p>'
                 f'{hero_facts(project)}</section>')
         plan = ""
     unplanned = ""
@@ -2384,8 +2447,8 @@ def render_project_page(project: dict, index_href: str) -> str:
         done_html = (f'<details class="group" id="done"{is_open}><summary><h2>Done · {count}</h2></summary>'
                      f'<div class="list">{cards["done"]}</div></details>')
     no_ledger = "" if project["has_ledger"] else '<div class="note">Spend · no ledger: no accounting root, or no records.jsonl under it</div>'
-    crumbs = f'<a class="brand" href="{e(index_href)}">{MARK}robowright</a><span>/</span><span class="here">{e(project["name"])}</span>'
-    return page(project["name"], crumbs, f"{hero}{plan_usage_line()}{no_ledger}{project_crew(project)}{attention_html}{working_html}{waiting_html}{plan}{unplanned}{done_html}", f' · {e(project["folder"])}{trust_note()}')
+    crumbs = f'<a class="brand" href="{e(index_href)}">{MARK}robowright</a><span>/</span><span class="here">{e(project["title"])}</span>'
+    return page(project["title"], crumbs, f"{hero}{plan_usage_line()}{no_ledger}{project_crew(project)}{attention_html}{working_html}{waiting_html}{plan}{unplanned}{done_html}", f' · {e(project["folder"])}{trust_note()}')
 
 
 def render_empty() -> str:
@@ -2419,7 +2482,7 @@ def render_index(projects: list, orphans: list, href) -> str:
         waiting_on_you = attention_rows([p], href)
         flag = (f'<span class="flag">{dot(waiting_on_you[0]["dot"])}{len(waiting_on_you)} need{"s" if len(waiting_on_you) == 1 else ""} attention</span>'
                 if waiting_on_you else "")
-        cards.append(f'<a class="proj" href="{e(href(p["name"]))}"><div class="proj-head"><span class="proj-name">{e(p["name"])}{archived_mark(p)}</span>{pct}</div>'
+        cards.append(f'<a class="proj" href="{e(href(p["name"]))}"><div class="proj-head"><span class="proj-name">{e(p["label"])}{archived_mark(p)}</span>{pct}</div>'
                      f'{body}<div class="tally" style="margin-top:6px">{flag}<span>Updated {ago(p["touched"])}</span></div></a>')
     if cards:
         listing = f'<h2>Live projects · {len(cards)}</h2><div class="projects">{"".join(cards)}</div>'

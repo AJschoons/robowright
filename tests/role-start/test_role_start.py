@@ -94,6 +94,17 @@ class RoleStart(unittest.TestCase):
         self.assertEqual(self.flag(call["argv"], "--name"), "lead-sample")
         self.assertEqual(Path(call["cwd"]).resolve(), folder.resolve())
 
+    def test_project_settings_that_also_name_the_project_pick_the_same_model_name_and_cwd(self):
+        """/// 070-G2 a robowright.json that also carries a top-level `name` starts the role as the same file without it: its model, the session named for the folder, rooted in it — a strict-keys check would refuse the file and no role starts in a named project. Declared guard: holds with `name` present (plain-names brief, U2 check 4)"""
+        self.given_launch_config(ROLES)
+        folder = self.given_project("sample", {"name": "Sample notes app", "models": {"lead": "sonnet"}})
+        result = self.run_script("lead", "sample")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        call = self.call()
+        self.assertEqual(self.flag(call["argv"], "--model"), "sonnet")
+        self.assertEqual(self.flag(call["argv"], "--name"), "lead-sample")
+        self.assertEqual(Path(call["cwd"]).resolve(), folder.resolve())
+
     def test_settings_without_the_role_keep_the_default_and_say_so(self):
         """/// a robowright.json missing the role falls back loudly — a silent fallback nobody notices"""
         self.given_launch_config(ROLES)

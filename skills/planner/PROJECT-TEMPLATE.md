@@ -86,37 +86,39 @@ Rules for how implementation plans should be structured and executed on this pro
 >
 > The `Unit` cell is the unit id: `run.json.ticket`, or the session directory's name where there is none. That is the slug, or the tracker key on an install whose `launch.json` sets `unit.ticket_regex`.
 >
+> The Planner fills `Name` when the row is created — what the chunk does in at most six words and 40 characters, sentence case, no period, no slug or id — and every role names the unit to the Owner as `<Name> (<#>)` (`robowright` → Contracts every role keeps, 11).
+>
 > The Planner fills `Summary` when the row is created — one or two plain sentences on what the chunk does, never its status — and the dashboard shows it as the unit's purpose line, falling back to `Description` when it is empty.
 
-| # | Unit | Summary | Tracker | Description | Exploration Doc | Size | Complexity | Status |
-|---|------|---------|---------|-------------|-----------------|------|------------|--------|
-| U0 | `<unit>` | [One or two sentences: what this chunk does] | [link] | [Description] | (flag scaffolding) | XS | Low | [Done / In Progress / In Review / Not Started] |
-| U1 | `<unit>` | [One or two sentences: what this chunk does] | [link] | [Description] | [`<unit>.md`](./Agent%20Explorations/<unit>.md) | S | Low | [status] |
-| U2 | `<unit>` | [One or two sentences: what this chunk does] | [link] | [Description] | [`<unit>.md`](./Agent%20Explorations/<unit>.md) | M | Medium | [status] |
-| U3 | `<unit>` | [One or two sentences: what this chunk does] | [link] | [Description] | [`<unit>.md`](./Agent%20Explorations/<unit>.md) | L | High | [status] |
-| UN | `<unit>` | [One or two sentences: what this chunk does] | [link] | [Description] | [`<unit>.md`](./Agent%20Explorations/<unit>.md) | M | Medium | [status] |
-| Design + QA | `<unit>` | Design + QA polish and bugs surfaced in review. | [link] | Design + QA feedback (placeholder — tracks polish/bugs surfaced in review) | (placeholder) | S | Low | Not started |
-| Cleanup | `<unit>` | Removes the flag and the legacy paths after rollout. | [link] | [Post-rollout cleanup — flag removal, dead-code deletes, delegate rewire] | (cleanup of flag + legacy paths) | L | Medium | Not started — post-launch |
+| # | Unit | Name | Summary | Tracker | Description | Exploration Doc | Size | Complexity | Status |
+|---|------|------|---------|---------|-------------|-----------------|------|------------|--------|
+| U0 | `<unit>` | [Two to six words: what this chunk does] | [One or two sentences: what this chunk does] | [link] | [Description] | (flag scaffolding) | XS | Low | [Done / In Progress / In Review / Not Started] |
+| U1 | `<unit>` | [Two to six words: what this chunk does] | [One or two sentences: what this chunk does] | [link] | [Description] | [`<unit>.md`](./Agent%20Explorations/<unit>.md) | S | Low | [status] |
+| U2 | `<unit>` | [Two to six words: what this chunk does] | [One or two sentences: what this chunk does] | [link] | [Description] | [`<unit>.md`](./Agent%20Explorations/<unit>.md) | M | Medium | [status] |
+| U3 | `<unit>` | [Two to six words: what this chunk does] | [One or two sentences: what this chunk does] | [link] | [Description] | [`<unit>.md`](./Agent%20Explorations/<unit>.md) | L | High | [status] |
+| UN | `<unit>` | [Two to six words: what this chunk does] | [One or two sentences: what this chunk does] | [link] | [Description] | [`<unit>.md`](./Agent%20Explorations/<unit>.md) | M | Medium | [status] |
+| Design + QA | `<unit>` | Design and QA polish | Design + QA polish and bugs surfaced in review. | [link] | Design + QA feedback (placeholder — tracks polish/bugs surfaced in review) | (placeholder) | S | Low | Not started |
+| Cleanup | `<unit>` | Remove the flag and old paths | Removes the flag and the legacy paths after rollout. | [link] | [Post-rollout cleanup — flag removal, dead-code deletes, delegate rewire] | (cleanup of flag + legacy paths) | L | Medium | Not started — post-launch |
 
 ---
 
 ## Detailed TODO
 
-Each unit's detailed steps live in the corresponding `Agent Explorations/<unit>.md` file. The exploration docs are the source of truth for implementation-level detail. Below is the sequencing summary: one `### Stage N — <theme>` heading per stage, its units in order, each as `U<n> (<name>)` (`robowright` → Contracts every role keeps, 11).
+Each unit's detailed steps live in the corresponding `Agent Explorations/<unit>.md` file. The exploration docs are the source of truth for implementation-level detail. Below is the sequencing summary: one `### Stage N — <theme>` heading per stage, its units in order, each in bold as its unit label, `**<unit name> (U<n>)**` (`robowright` → Contracts every role keeps, 11): the dashboard sequences a unit by the id in the closing parentheses, so the `(U<n>)` ends the bold text and any `.` or `:` goes after the closing `**`.
 
 ### Stage 1 — Foundation (no user-visible change)
 
-1. **U0 (<name>)** — [description]. [size/complexity. No user-visible change.]
-2. **U1 (<name>)** — [description].
+1. **<unit name> (U0)** — [description]. [size/complexity. No user-visible change.]
+2. **<unit name> (U1)** — [description].
 
 ### Stage 2 — [theme]
 
-3. **U2 (<name>)** — [description].
-4. **U3 (<name>)** — [description].
+3. **<unit name> (U2)** — [description].
+4. **<unit name> (U3)** — [description].
 
 ### Stage 3 — [theme]
 
-5. **U4 (<name>)** — [description].
+5. **<unit name> (U4)** — [description].
 
 ### Stage N — Polish
 

@@ -318,11 +318,14 @@ class RenderTests(RosterCase):
 
 
 class UnitNameTests(RosterCase):
-    """039 · the table names the session's plan unit as contract 11 does, then the brief's progress: `U12 (note-autosave) · 3/5`.
-    The project folder sits under a scratch projects root; the session is mapped to its Task Breakdown row as the
-    dashboard maps it."""
+    """039, 070 · the table names the session's plan unit as contract 11 does, then the brief's progress:
+    `Save notes as you type (U12) · 3/5`: the row's `Name` cell, then its id (070 D1), with the 039 fallbacks in the
+    same order where the plan has no name (070 D4). The project folder sits under a scratch projects root; the session is mapped to its Task
+    Breakdown row as the dashboard maps it."""
 
     THREE_OF_FIVE = [{"id": f"U{n}", "status": "done" if n <= 3 else "todo"} for n in range(1, 6)]
+    PLAIN_HEADER = "| # | Unit | Summary | Description | Size | Status |\n|---|---|---|---|---|---|\n"
+    NAMED_HEADER = "| # | Unit | Name | Summary | Description | Size | Status |\n|---|---|---|---|---|---|---|\n"
 
     def setUp(self):
         super().setUp()
@@ -332,42 +335,161 @@ class UnitNameTests(RosterCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def given_plan(self, *rows):
+    def given_plan(self, *rows, header=PLAIN_HEADER):
+        """Project `sample`'s PROJECT.md: a Task Breakdown under `header` (no `Name` column unless it says so), then `rows`."""
         folder = self.plans / "sample"
         folder.mkdir()
         (folder / "PROJECT.md").write_text(
-            "# Sample\n\n## Task Breakdown\n\n| # | Unit | Summary | Description | Size | Status |\n|---|---|---|---|---|---|\n"
-            + "".join(row + "\n" for row in rows))
+            "# Sample\n\n## Task Breakdown\n\n" + header + "".join(row + "\n" for row in rows))
+
+    def given_named_plan(self, *rows):
+        """As given_plan, under a header with a `Name` column between `Unit` and `Summary` (070 D2)."""
+        self.given_plan(*rows, header=self.NAMED_HEADER)
 
     def units_cell(self, name, **fields):
         row = self.describe(self.given_run(name, units=self.THREE_OF_FIVE, **fields), sessions=self.live("busy"))
         line = next(line for line in self.rendered([row]) if line.startswith(f"| {name} "))
         return line.split("|")[3].strip()
 
+    # ------------------------------------------------------------ the 039 and 065 rows, in contract 11's new form
+
     def test_render__names_the_sessions_plan_unit_then_the_briefs_progress(self):
-        """039-N1 — `sample-012-note-autosave`, row `U12 | sample-012-note-autosave`, 3 of 5 brief units done, prints `U12 (note-autosave) · 3/5` — the brief's own `U4` is not the plan's id, and a bare id makes the Owner look the number up (contract 11; U39 review 1 F2: the Owner chose to fix the roster label now)."""
+        """039-N1, 070-R2 — `sample-012-note-autosave`, row `U12 | sample-012-note-autosave` in a table with no `Name` column, 3 of 5 brief units done, prints `note-autosave (U12) · 3/5` — contract 11: with no `Name` cell the name falls back to the slug tail, name first and the id in parentheses (070 D1, D4); the brief's own `U4` is still not the plan's id."""
         self.given_plan("| U11 | `sample-011-other` | Another unit. | x | S | todo |",
                         "| U12 | `sample-012-note-autosave` | Saves the note as you type. | x | M | in progress |")
-        self.assertEqual(self.units_cell("sample-012-note-autosave"), "U12 (note-autosave) · 3/5")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "note-autosave (U12) · 3/5")
 
     def test_render__prints_only_the_progress__when_no_plan_row_maps_the_session(self):
         """039-N2 — the same session with no project folder under the projects root prints `3/5` and no label — a brief-internal id printed as if it were the plan's would send the Owner to the wrong unit."""
         self.assertEqual(self.units_cell("sample-012-note-autosave"), "3/5")
 
     def test_render__names_a_tracker_key_unit_by_words_from_its_summary(self):
-        """039-N3 — row `U7 | ENG-7 | Totals the sample's spend per unit.`, the session's run.json.ticket `ENG-7`, prints `U7 (Totals the sample's) · 3/5` — contract 11: "where the Unit cell is a tracker key, two or three words from its Summary"."""
+        """039-N3, 070-R4 — row `U7 | ENG-7 | Totals the sample's spend per unit.`, no `Name` column, the session's run.json.ticket `ENG-7`, prints `Totals the sample's (U7) · 3/5` — contract 11: "where the `Unit` cell is a tracker key, the first three words of its `Summary`", then the id (070 D4)."""
         self.given_plan("| U7 | `ENG-7` | Totals the sample's spend per unit. | x | S | in progress |")
-        self.assertEqual(self.units_cell("sample-007-totals", ticket="ENG-7"), "U7 (Totals the sample's) · 3/5")
+        self.assertEqual(self.units_cell("sample-007-totals", ticket="ENG-7"), "Totals the sample's (U7) · 3/5")
 
     def test_render__labels_a_session_with_no_ticket_by_its_directory_name(self):
-        """065-N1 — a bare-slug dir `export-csv` with no ticket, project `sample`, row `U9 | export-csv`, prints `U9 (export-csv) · 3/5` — its unit id is the directory name, as the launcher reads it (the U65 note)."""
+        """065-N1, 070-R6 — a bare-slug dir `export-csv` with no ticket, project `sample`, row `U9 | export-csv`, no name, prints `export-csv (U9) · 3/5` — its unit id is the directory name, as the launcher reads it (the U65 note); name first (070 D1, D4)."""
         self.given_plan("| U9 | `export-csv` | Exports notes as CSV. | x | S | in progress |")
-        self.assertEqual(self.units_cell("export-csv", ticket=None, project="sample"), "U9 (export-csv) · 3/5")
+        self.assertEqual(self.units_cell("export-csv", ticket=None, project="sample"), "export-csv (U9) · 3/5")
 
     def test_render__prints_no_control_byte_from_the_plan__in_the_unit_label(self):
-        """039-N4 — a Summary carrying ESC `[2J` and a BEL prints `U7 (Totals[2J the sample's) · 3/5`, no control byte — PROJECT.md is session-writable, and an escape sequence would reach the Lead's terminal (`session-inputs.md`)."""
+        """039-N4, 070-R9c — a Summary carrying ESC `[2J` and a BEL prints `Totals[2J the sample's (U7) · 3/5`, no control byte — PROJECT.md is session-writable, and an escape sequence would reach the Lead's terminal (`session-inputs.md`); name first (070 D1, D15)."""
         self.given_plan("| U7 | `ENG-7` | Totals\x1b[2J the\x07 sample's spend. | x | S | in progress |")
-        self.assertEqual(self.units_cell("sample-007-totals", ticket="ENG-7"), "U7 (Totals[2J the sample's) · 3/5")
+        self.assertEqual(self.units_cell("sample-007-totals", ticket="ENG-7"), "Totals[2J the sample's (U7) · 3/5")
+
+    # ------------------------------------------------------------ 070 · the Name cell
+
+    def test_render__names_the_unit_by_its_name_cell_then_its_id__when_the_row_has_a_name(self):
+        """070-R1 — row `U12 | sample-012-note-autosave | Save notes as you type`, beside `U11` named `Sort notes by date`, prints `Save notes as you type (U12) · 3/5` — the Owner reads what the unit does, not a slug (070 D1, D2; contract 11)."""
+        self.given_named_plan("| U11 | `sample-011-sort-notes` | Sort notes by date | Sorts the list by date. | x | S | todo |",
+                              "| U12 | `sample-012-note-autosave` | Save notes as you type | Saves the note as you type. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "Save notes as you type (U12) · 3/5")
+
+    def test_render__keeps_the_rows_name__when_the_session_maps_by_its_slug_tail(self):
+        """070-D17 — row `U12 | …-note-autosave | Save notes as you type`, which only the slug tail `note-autosave` maps to the session, prints `Save notes as you type (U12) · 3/5` — the slug tail stays the mapping key; a Name put in its place would unclaim every session of a named row (070 D17)."""
+        self.given_named_plan("| U12 | `…-note-autosave` | Save notes as you type | Saves the note as you type. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "Save notes as you type (U12) · 3/5")
+
+    def test_render__falls_back_to_the_slug_tail__when_the_name_cell_is_empty(self):
+        """070-R3a — a `Name` column, row U12's cell empty, prints `note-autosave (U12) · 3/5` — a plan row nobody named yet reads visibly as a slug, telling the reader it needs a name (070 D4)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` |  | Saves the note as you type. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "note-autosave (U12) · 3/5")
+
+    def test_render__falls_back_to_the_slug_tail__when_the_name_cell_holds_only_spaces(self):
+        """070-R3b — a `Name` column, row U12's cell only spaces, prints `note-autosave (U12) · 3/5` — a blank name would print ` (U12)` with nothing before it (070 D4, brief R3)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` |      | Saves the note as you type. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "note-autosave (U12) · 3/5")
+
+    def test_render__names_a_tracker_key_unit_by_words_from_its_summary__when_its_name_cell_is_empty(self):
+        """070-R4b — a `Name` column, row `U7 | ENG-7 |  | Totals the sample's spend per unit.`, prints `Totals the sample's (U7) · 3/5` — an empty Name cell falls back as a missing column does (070 D4)."""
+        self.given_named_plan("| U7 | `ENG-7` |  | Totals the sample's spend per unit. | x | S | in progress |")
+        self.assertEqual(self.units_cell("sample-007-totals", ticket="ENG-7"), "Totals the sample's (U7) · 3/5")
+
+    def test_render__names_a_tracker_key_unit_by_its_name_cell__not_its_summary(self):
+        """070-R5 — row `U7 | ENG-7 | Total spend per unit | Totals the sample's spend per unit.` prints `Total spend per unit (U7) · 3/5` — the Planner's name wins over words cut from the Summary (070 D1, D2, D4)."""
+        self.given_named_plan("| U7 | `ENG-7` | Total spend per unit | Totals the sample's spend per unit. | x | S | in progress |")
+        self.assertEqual(self.units_cell("sample-007-totals", ticket="ENG-7"), "Total spend per unit (U7) · 3/5")
+
+    def test_render__prints_only_the_progress__when_no_row_of_a_named_plan_maps_the_session(self):
+        """070-R7 — a named plan whose one row is `U11 | sample-011-sort-notes | Sort notes by date`, session `sample-012-note-autosave`, prints `3/5` — another row's name would send the Owner to the wrong unit (brief R7)."""
+        self.given_named_plan("| U11 | `sample-011-sort-notes` | Sort notes by date | Sorts the list by date. | x | S | todo |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "3/5")
+
+    # ------------------------------------------------------------ 070 · width: the name is cut, never the id
+
+    def test_render__prints_a_name_of_forty_characters_whole(self):
+        """070-R8a — Name `Save notes as you type and sync them all` (40 characters) prints `Save notes as you type and sync them all (U12) · 3/5` — the roster gives the name 40 characters, and the id follows whole (070 D8)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` | Save notes as you type and sync them all | Saves the note. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "Save notes as you type and sync them all (U12) · 3/5")
+
+    def test_render__cuts_a_name_of_forty_one_characters_to_thirty_nine_and_an_ellipsis__keeping_the_id_whole(self):
+        """070-R8b — Name `Save notes as you type and sync them soon` (41 characters) prints `Save notes as you type and sync them so… (U12) · 3/5` — a cut loses characters from the name, never the id (070 D8; contract 11)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` | Save notes as you type and sync them soon | Saves the note. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "Save notes as you type and sync them so… (U12) · 3/5")
+
+    def test_render__measures_the_name_after_dropping_its_control_bytes(self):
+        """070-R8c — Name `Save notes<BEL> as you type and sync them all`, 41 characters with the BEL and 40 without, prints `Save notes as you type and sync them all (U12) · 3/5` uncut — the width counts what the reader sees (070 D8, D15) (assumed Q1)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` | Save notes\x07 as you type and sync them all | Saves the note. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "Save notes as you type and sync them all (U12) · 3/5")
+
+    def test_render__cuts_a_long_slug_tail_fallback_before_its_id__keeping_the_id_whole(self):
+        """070-R8d — no `Name` column, session and row `sample-012-save-notes-as-you-type-and-sync-them-soon` (slug tail 41 characters), prints `save-notes-as-you-type-and-sync-them-so… (U12) · 3/5` — the id is never the part cut (contract 11), and a fallback gets the name's 40 characters (070 D8) (assumed Q2)."""
+        self.given_plan("| U12 | `sample-012-save-notes-as-you-type-and-sync-them-soon` | Saves the note. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-save-notes-as-you-type-and-sync-them-soon"),
+                         "save-notes-as-you-type-and-sync-them-so… (U12) · 3/5")
+
+    # ------------------------------------------------------------ 070 · the Name cell is session-writable text
+
+    def test_render__drops_control_bytes_from_the_name(self):
+        """070-R9a — Name `Save` ESC `[2J notes as` BEL ` you type` prints `Save[2J notes as you type (U12) · 3/5`, no control byte — PROJECT.md is session-writable, and an escape sequence would reach the Lead's terminal (070 D15; `session-inputs.md`)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` | Save\x1b[2J notes as\x07 you type | Saves the note. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "Save[2J notes as you type (U12) · 3/5")
+
+    def test_render__falls_back_to_the_slug_tail__when_the_name_is_only_control_bytes(self):
+        """070-R9b — Name BEL ESC DEL, nothing else, prints `note-autosave (U12) · 3/5` — a name empty after the drop reads as no name, not as ` (U12)` (070 D15, brief R9)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` | \x07\x1b\x7f | Saves the note. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "note-autosave (U12) · 3/5")
+
+    def test_render__turns_a_tab_inside_the_name_into_one_space(self):
+        """070-R12a — Name `Save notes<TAB>as you type` prints `Save notes as you type (U12) · 3/5` — a tab would push the table's columns out of line (070 D15)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` | Save notes\tas you type | Saves the note. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "Save notes as you type (U12) · 3/5")
+
+    def test_render__turns_a_run_of_spaces_inside_the_name_into_one_space(self):
+        """070-R12b — Name `Save   notes as  you type` prints `Save notes as you type (U12) · 3/5` — the roster and the dashboard clean a name the same way, so both print the same label (070 D15)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` | Save   notes as  you type | Saves the note. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "Save notes as you type (U12) · 3/5")
+
+    # ------------------------------------------------------------ 070 · a row whose cells do not line up with a Name header
+
+    def test_render__reads_only_the_id_and_unit_cells__when_a_row_lacks_the_name_cell(self):
+        """070-R10a — a `Name` header, an old row `U12 | sample-012-note-autosave | Saves the note as you type. | …` one cell short, prints `note-autosave (U12) · 3/5` — the Summary sits in the Name position, and printing it as the name would mislabel the unit (brief R10)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` | Saves the note as you type. | x | M | in progress |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "note-autosave (U12) · 3/5")
+
+    def test_render__reads_only_the_id_and_unit_cells__when_a_row_has_a_cell_too_many(self):
+        """070-R10b — a `Name` header, row `U12 | sample-012-note-autosave | Save notes as you type | …` one cell over, prints `note-autosave (U12) · 3/5` — once the count differs no cell past `Unit` is trusted, whichever way it is off (brief R10)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` | Save notes as you type | Saves the note. | x | M | in progress | extra |")
+        self.assertEqual(self.units_cell("sample-012-note-autosave"), "note-autosave (U12) · 3/5")
+
+    def test_render__prints_the_bare_id__when_a_tracker_key_row_lacks_the_name_cell(self):
+        """070-R10c, 070-R11b — a `Name` header, an old row `U7 | ENG-7 | Totals the sample's spend per unit. | …` one cell short, prints `U7 · 3/5` — neither the Name nor the Summary position's text is the unit's, and a tracker key has no slug tail (brief R10, R11)."""
+        self.given_named_plan("| U7 | `ENG-7` | Totals the sample's spend per unit. | x | S | in progress |")
+        self.assertEqual(self.units_cell("sample-007-totals", ticket="ENG-7"), "U7 · 3/5")
+
+    def test_render__prints_the_bare_id__when_a_tracker_key_row_has_no_name_and_no_summary(self):
+        """070-R11a — a `Name` header, row `U7 | ENG-7 |  |  | …`, prints `U7 · 3/5` — with no name and no fallback the id alone, as today, never ` (U7)` (070 D4, brief R11)."""
+        self.given_named_plan("| U7 | `ENG-7` |  |  | x | S | in progress |")
+        self.assertEqual(self.units_cell("sample-007-totals", ticket="ENG-7"), "U7 · 3/5")
+
+    # ------------------------------------------------------------ 070 · --json carries the same label
+
+    def test_describe__gives_the_json_row_the_label_the_table_prints(self):
+        """070-D7 — row `U12 | sample-012-note-autosave | Save notes as you type`, the session's described row (the `--json` row) carries `plan_unit` `Save notes as you type (U12)` — the key stays, its value is the table's label (070 D7)."""
+        self.given_named_plan("| U12 | `sample-012-note-autosave` | Save notes as you type | Saves the note. | x | M | in progress |")
+        row = self.describe(self.given_run("sample-012-note-autosave", units=self.THREE_OF_FIVE), sessions=self.live("busy"))
+        self.assertEqual(row["plan_unit"], "Save notes as you type (U12)")
 
 
 class SessionTextFenceTests(RosterCase):

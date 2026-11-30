@@ -79,7 +79,8 @@ If `<projects_root>/<name>/` or `<sessions_root>/<ticket>/` exists, say which an
 `<projects_root>/<name>/` gets:
 
 - `PROJECT.md` from `templates/PROJECT.md`: the work order's Destination and Why as Context, its
-  Language, the one Task Breakdown row (`Unit` the ticket, `Summary`, `Size`, `Complexity`), its
+  Language, the one Task Breakdown row (`Unit` the ticket, `Name` per the template's note,
+  `Summary`, `Size`, `Complexity`), its
   Decisions as Resolved Decisions;
 - `robowright.json` from `templates/robowright.json`, with `models.worker` set by the model rule
   and `repos` naming the checkout the ask is in;
