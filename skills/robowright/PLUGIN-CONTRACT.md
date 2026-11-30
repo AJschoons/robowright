@@ -50,11 +50,13 @@ omitted, and the numbering never shifts.
    the device or the toolchain: its **name** (lowercase letters, digits, hyphens; a brief that
    needs it adds the name to `run.json.locks`, and a launcher maps each name to
    `<sessions root>/.<name>-lock`), what it protects, the atomic take, how to tell a live holder
-   from a stale one, and the exact release points — finish and a stop; a rotation keeps the lock. Two
+   from a stale one, and the exact release points — finish and a stop; a rotation keeps the lock. A
+   plugin names a default, and a project hook may name locks in its place, one per device. Two
    mechanisms are in use and either may be named: an atomic `mkdir` of the lock directory, and
    a pid recorded in it and checked with `kill -0`. iOS's, as its plugin states it:
-   `**Name: \`ios-build\`.** A brief whose units build for iOS on a pinned device carries
-   \`"locks": ["ios-build"]\``.
+   `**Name: \`ios-build\`, unless the project hook names device locks in its place.** A brief
+   whose units build for iOS on a pinned device carries
+   \`"locks": ["ios-build"]\`, or the device locks below.`
 7. **Kind → check table** — the checks a Worker runs for each unit kind beyond build and tests:
    one row each for `tests`, `docs`, `refactor`, `behavior` and `ui`, every row answered or
    `None on this platform.`, each with its command shape and the rule it enforces. A hook row

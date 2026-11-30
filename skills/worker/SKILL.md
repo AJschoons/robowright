@@ -117,7 +117,7 @@ Only the first ~5k tokens of this file survive compaction. These eight rules are
    `worker-spec`, reading the contract alone (unit loop, step 2) — never from you.
 5. **Isolation.** One dedicated worktree, one device lease held as the project hook defines it
    (→ Device), one build-output path, all recorded in `run.json`. Take every lock `run.json.locks`
-   lists — the names the unit's platform plugin §6 defines — before the first build, and release
+   lists — the names the project hook → Device gives, else the unit's platform plugin §6 — before the first build, and release
    each at finish and on every stop; keep each across a rotation. Remove each
    `deps/<session>` checkout (Phase 0 step 7a) at the same points, never with `--force`; never
    edit, build or commit inside one. Touch only branches this Robowright Session
@@ -260,7 +260,7 @@ work around it.
    **its listed fallback**, recorded in the first ledger entry — do not rediscover this
    mid-session. A job whose fallback is also unavailable is a preflight failure.
 7. **Device lease per the project hook** (→ Device): claim it, confirm it is live, record it in
-   `run.json`, and take every lock `run.json.locks` lists (names from the platform plugin §6;
+   `run.json`, and take every lock `run.json.locks` lists (names from the project hook → Device, else the platform plugin §6;
    nothing when the list is empty). A claim that fails is handled the way the hook says; no device and no
    fallback → stop with `verification-failed` and that reason. A hook whose Device section says
    `None in this repository.` skips this step.

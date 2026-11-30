@@ -146,7 +146,8 @@ omitted, and the numbering never shifts.
      holder from a stale one, and the exact point it is released: finish or a stop, never a
      rotation. A lock that outlives its
      session blocks every later session, so the release point is named explicitly or it is not
-     a lock.
+     a lock. A hook may name several locks, one per device, in place of the platform plugin's
+     default, and then says which device each covers.
 8. **Regression sweep** — how a base build and a tip build are compared on one device: the
    walk, the comparison, what blocks and what is advisory, how a deliberate change is
    re-recorded, and the standing rule that an artifact which changed in a way nobody can

@@ -582,7 +582,7 @@ stateDiagram-v2
 
 One holder per lock name at a time on this machine. The launcher only refuses a second holder of any listed name; the Worker takes and releases.
 
-- **Stored in:** &lt;sessions root&gt;/.&lt;name&gt;-lock/owner; the names are run.json.locks[], each defined by a platform plugin's §6
+- **Stored in:** &lt;sessions root&gt;/.&lt;name&gt;-lock/owner; the names are run.json.locks[], each defined by the project hook's Device section, else a platform plugin's §6
 - **Enforcement:** The launcher refuses to start a second holder of any listed name; taking, releasing and clearing a stale lock are the Worker's, per the project hook; `session-state.py park` removes the parked session's own, and `session-state.py release-locks` a waiting rotation's own
 
 ```mermaid

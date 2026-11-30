@@ -120,7 +120,7 @@ None of these is a verdict; each is retried or reported as itself.
 |---|---|
 | The test runner never attached: it ran nothing | Retry once before anything else; a second failure is `infra` (Worker handbook, unit-loop step 4) |
 | A signal kill, or a simulator shut down mid-run — fails exactly like broken code | Control run: the same command on the predecessor head. Red there too → `infra`, not the unit's red |
-| CoreSimulatorService down (every `simctl` call fails, across sessions) — concurrent `simctl` calls cause it | Stop issuing `simctl`; one `simctl` call at a time on the machine. Report `infra` |
+| CoreSimulatorService down (every `simctl` call fails, across sessions) | Stop issuing `simctl`; once it answers again, make this session's own `simctl` calls one at a time. Report `infra` |
 
 ## 4. Device model
 
@@ -162,7 +162,7 @@ An **iOS simulator**, leased by **UDID**.
 
 **The lease.** The session claims one simulator before its first build, records its UDID in
 `device.udid`, and releases it at handoff and on an early stop. The hook names the mechanism —
-a simulator pool's lease, or a pinned device behind the `ios-build` lock (→ 6). A failed claim
+a simulator pool's lease, or a pinned device behind its lock (→ 6). A failed claim
 is a stop with `verification-failed` naming the reason; a session never borrows another
 session's UDID.
 
@@ -197,17 +197,24 @@ including those that never opted in, and they fail to compile.
 
 ## 6. Lock name and liveness rule
 
-**Name: `ios-build`.** A brief whose units build for iOS on a pinned device carries
-`"locks": ["ios-build"]`; the launcher maps that name to `<sessions root>/.ios-build-lock` and
-refuses to start a second holder.
+**Name: `ios-build`, unless the project hook names device locks in its place.** A brief whose
+units build for iOS on a pinned device carries `"locks": ["ios-build"]`, or the device locks
+below. The launcher maps a lock name `<name>` to `<sessions root>/.<name>-lock` and refuses to
+start a second holder of any name the brief lists. In the bullets below, "the lock" is
+`ios-build` or each device lock the brief lists.
 
-- **Protects:** one `xcodebuild` and one simulator at a time on the machine, whether the build is
-  a Bash `xcodebuild` or an MCP build or test call, driven through `simctl`, `axe` or
-  `xcodebuildmcp`. Concurrent builds
-  fight over DerivedData and the simulator; concurrent `simctl` calls take CoreSimulatorService
-  down for every session at once.
-- **Take it before the first iOS build or simulator call of either kind, and again on every resume**, atomically:
-  `mkdir <sessions root>/.ios-build-lock` (no `-p` — its failure *is* the lock being held), then
+- **Protects:** with `ios-build`, one `xcodebuild` and one simulator at a time on the machine,
+  whether the build is a Bash `xcodebuild` or an MCP build or test call, driven through `simctl`,
+  `axe` or `xcodebuildmcp`. Concurrent builds fight over DerivedData and the simulator.
+- **Device locks.** A project hook may name one lock per simulator in place of `ios-build`; a
+  brief then lists the lock of every simulator it drives and does not list `ios-build`. Two
+  sessions on different device locks build from different checkouts, each with its own build
+  folder, and never share a simulator. A hook names device locks only for simulators it has
+  shown can be driven at once, each result equal to a serial run; this plugin promises nothing
+  about how many. Lock names are independent: an `ios-build` holder and a device-lock holder do
+  not exclude each other, so the hook that names device locks says which simulators they cover.
+- **Take each lock the brief lists before the first iOS build or simulator call of either kind, and again on every resume**, atomically:
+  `mkdir <sessions root>/.<name>-lock` (no `-p` — its failure *is* the lock being held), then
   write the session directory as the first line of `owner` inside it. No pid is recorded: the
   launcher reads that line as a path and compares it to the session it is starting
   (`run-launch.sh`, the lock loop).
@@ -223,7 +230,7 @@ refuses to start a second holder.
   - **Stale holder** — `done`, `parked`, `stopped:<code>` or `invalid:<why>`, or no row at all
     (directory gone, `run.json` unreadable) → remove the directory, retake it, and record in
     the ledger whose stale lock was cleared.
-- **Release at finish and on every stop**: `rm -rf <sessions root>/.ios-build-lock`. A rotation is
+- **Release at finish and on every stop**: `rm -rf <sessions root>/.<name>-lock` for each lock whose `owner` is this session's directory, and no other: a session that took one lock and stopped on a live holder of another leaves that holder's lock and releases its own. A rotation is
   not a release: it waits on no person's answer, so the session keeps the lock, and the rotated
   session finds it already held. While a session awaits rotation, the Lead or the Owner can free
   its lock with `session-state.py <session_dir> release-locks`; the rotated session then takes

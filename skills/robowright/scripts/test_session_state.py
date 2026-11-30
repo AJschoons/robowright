@@ -3178,6 +3178,18 @@ class IntegrationTests(SessionCase):
         self.assertEqual(done.returncode, 1, out)
         self.assertIn(f"the fixture-build lock ({session.parent.resolve()}/.fixture-build-lock) is held by {holder.resolve()}", out)
 
+    def test_launcher__a_held_lock_after_a_free_one_refuses_the_launch_and_names_its_holder(self):
+        """A brief on device locks lists one per simulator, and the launcher checks every name: stopping at the first free lock would start a second session on the simulator whose lock is held (plugins/ios.md §6)."""
+        session, _, env = self.given_worker_launchable(locks=["fixture-sim-a", "fixture-sim-b"])
+        holder = self.given_lock_held_elsewhere(session, "fixture-sim-b")
+
+        done = self.launch_worker(session, env, "--dry-run")
+
+        out = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, out)
+        self.assertIn(f"the fixture-sim-b lock ({session.parent.resolve()}/.fixture-sim-b-lock) is held by {holder.resolve()}", out)
+        self.assertNotIn("the fixture-sim-a lock", out)
+
     def test_launcher__a_rotation_is_not_refused_for_a_lock_its_own_session_holds(self):
         """A rotating session keeps its locks, so the rotated session's launch finds its own directory in owner; refused there, every rotation of a session that names a lock would stall (plugins/ios.md §6)."""
         session, worktree, env = self.given_launcher_fixture()

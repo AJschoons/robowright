@@ -24,7 +24,7 @@ against the worktree before acting; corrections go in `LEDGER.md` under `Brief c
 | `max_wall_hours` | `10` |
 | `wall_hours_extension_pct` | `25` — the one extension the Lead may grant on a `budget` stop without the Owner. `0` makes every budget stop the Owner's |
 | `max_gate_attempts` | `3` per unit |
-| `locks` | `[]` — the lock names the plugin §6 of each client the units build for asks the launcher to respect, so the Lead can see before launching that this brief serialises against others. `[]` when no client's plugin names one |
+| `locks` | `[]` — the lock names the launcher is asked to respect, so the Lead can see before launching that this brief serialises against others: those the project hook's Device section gives, else those the plugin §6 of each client the units build for defines. `[]` when neither names one |
 | `depends_on` | `[]` — **Planner-written; the Worker never edits it.** One entry `{session, repo, path, ref, build_output}` per finished Robowright Session, in any repo of the project, whose commit a unit needs: `session` its session-directory name, `repo` a `robowright.json.repos` name and `path` that entry's `path`, `ref` a commit SHA and never a branch, `build_output` copied from its `run.json` (may be `""`). The Worker checks each out read-only at `<session_dir>/deps/<session>` (worker Phase 0 step 7a) |
 | `spend_threshold_usd` | `null` — **only when the profile → Budget is in dollars**: the figure at which its guard warns and writes a ledger line; the Robowright Session continues. `null` otherwise |
 | `spend_cap_usd` | `null` — **only when the profile → Budget is in dollars**: the figure at which its guard writes `STOP` and the Robowright Session ends with `owner-stop`. `null` otherwise |
