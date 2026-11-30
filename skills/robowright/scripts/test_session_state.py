@@ -3194,6 +3194,43 @@ class IntegrationTests(SessionCase):
         self.assertEqual(done.returncode, 0, out)
         self.assertNotIn("one holder at a time", out)
 
+    # ------------------------------------------------------------ a rotation whose locks were released takes them again by the take rule
+
+    def given_rotation_that_released_its_lock(self):
+        """A rotating launcher fixture listing fixture-build, held by this session under the sessions root, then freed by release-locks as the Owner. Returns (session, env)."""
+        session, worktree, env = self.given_launcher_fixture()
+        self.given_implementing(worktree=str(worktree.resolve()), locks=["fixture-build"])
+        self.given_unit_closed("U1")
+        self.must("request-rotate")
+        lock = session.parent / ".fixture-build-lock"
+        lock.mkdir()
+        (lock / "owner").write_text(f"{session.resolve()}\n")
+        released = subprocess.run([sys.executable, str(TOOL), str(session), "release-locks", "--by", "owner", "--reason", "the rotation waits behind the usage ceiling"],
+                                  capture_output=True, text=True, env=env)
+        self.assertEqual(released.returncode, 0, released.stdout + released.stderr)
+        return session, env
+
+    def test_launcher__a_rotation_whose_lock_was_released_is_refused_when_another_session_took_it(self):
+        """After a release, a lock another session took in between refuses --rotate with exit 1 and a line naming the lock and its holder — two sessions would share one device, or the Owner would not know whom the rotation waits on (assumed Q5)."""
+        session, env = self.given_rotation_that_released_its_lock()
+        holder = self.given_lock_held_elsewhere(session, "fixture-build")
+
+        done = self.launch_worker(session, env, "--rotate", "--dry-run")
+
+        out = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, out)
+        self.assertRegex(out, rf"(?m)^.*fixture-build.*{re.escape(str(holder.resolve()))}.*$")
+
+    def test_launcher__a_rotation_whose_lock_was_released_launches_when_the_lock_is_free(self):
+        """After a release with the lock still free, --rotate --dry-run exits 0 and the lock loop does not refuse — the release would strand the rotation it was applied for."""
+        session, env = self.given_rotation_that_released_its_lock()
+
+        done = self.launch_worker(session, env, "--rotate", "--dry-run")
+
+        out = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 0, out)
+        self.assertNotIn("one holder at a time", out)
+
     def test_launcher__a_pin_appends_one_ledger_entry_headed_pinned_after_hand_off(self):
         """The ledger is how the Lead and the Owner learn a hand-off was finished; without the entry a pinned hand-off reads as one still waiting on the paste (D2)."""
         session, worktree, env, _ = self.given_handed_off()
@@ -5090,6 +5127,282 @@ class ParkTests(SessionCase):
         )
         named = [p.split(":")[0] for p in self.state()["problems"]]
         self.assertIn("parked-and-stopped", named)
+
+    # ------------------------------------------------------------ release-locks · a rotation that waits frees its own locks
+
+    RELEASE_REASON = "the rotation waits behind the usage ceiling"
+
+    def given_awaiting_rotation_listing(self, *names, **fields):
+        """Awaiting rotation after U1 of U1–U3, run.json listing `names` as its locks; no lock directory is made here."""
+        self.given_implementing(unit_ids=("U1", "U2", "U3"), locks=list(names), **fields)
+        self.given_unit_closed("U1")
+        self.must("request-rotate")
+
+    def given_rotation_holding_its_lock(self, **fields):
+        """Awaiting rotation, locks = [fixture-mine], and that lock held by this session beside the session dir. Returns the lock dir."""
+        self.given_awaiting_rotation_listing("fixture-mine", **fields)
+        return self.given_lock("fixture-mine", self.owned_here())
+
+    def release(self, by="owner", reason=RELEASE_REASON):
+        """Applies release-locks; returns everything it printed."""
+        code, out, err = self.tool("release-locks", "--by", by, "--reason", reason)
+        self.assertEqual(code, 0, err)
+        return out + err
+
+    def given_released(self):
+        """The rotation holding its lock, then release-locks applied by the Owner. Returns the lock dir."""
+        lock = self.given_rotation_holding_its_lock()
+        self.release()
+        return lock
+
+    def rotate(self):
+        return self.run_json()["rotate"]
+
+    def given_other_session(self):
+        """Another session dir under the same sessions root; returns its owner line."""
+        other = self.root / "robowright-park-fixture-other"
+        other.mkdir()
+        return f"{other}\n"
+
+    # R1 · the Owner frees a waiting rotation's own lock, and the rotation records it
+
+    def test_release_locks__removes_the_rotating_sessions_own_lock_and_records_who_why_when_and_which(self):
+        """release-locks removes the own lock and writes rotate.released = {by, reason, at, locks} — the lock stays held while the rotation waits, or nobody can later say who freed it, why, when or which."""
+        lock = self.given_rotation_holding_its_lock()
+
+        self.release()
+
+        self.assertEqual(
+            (lock.exists(), self.rotate()["released"]),
+            (False, {"by": "owner", "reason": self.RELEASE_REASON, "at": self.events()[-1]["at"], "locks": ["fixture-mine"]}),
+        )
+
+    def test_release_locks__leaves_the_session_awaiting_rotation_with_its_request_unchanged(self):
+        """The session stays awaiting rotation, requested_at and next_unit as they were — the release would end or redirect the rotation it exists to keep waiting."""
+        self.given_rotation_holding_its_lock()
+        requested_at = self.rotate()["requested_at"]
+
+        self.release()
+
+        self.assertEqual((self.state()["state"], self.rotate()["requested_at"], self.rotate()["next_unit"]), ("awaiting-rotation", requested_at, "U2"))
+
+    def test_release_locks__logs_an_event_whose_actor_is_the_decider_with_the_reason_and_the_names_freed(self):
+        """The newest event is release-locks, actor the --by value, carrying the reason and the names freed — the log would say the Worker did it, or lose why and what (assumed Q2)."""
+        self.given_rotation_holding_its_lock()
+
+        self.release()
+
+        event = self.events()[-1]
+        self.assertEqual(
+            (event["event"], event.get("refused", False), event["actor"], event.get("reason"), event.get("locks")),
+            ("release-locks", False, "owner", self.RELEASE_REASON, ["fixture-mine"]),
+        )
+
+    # R2, R3 · the Lead may apply it only where the delegation lets the Lead decide
+
+    def test_release_locks__applies_for_the_lead_when_delegation_is_planner(self):
+        """--by lead applies at delegation planner, recorded as lead in rotate.released and the event — a rotation behind a ceiling would wait for an Owner who is away."""
+        lock = self.given_rotation_holding_its_lock(delegation="planner")
+
+        self.release(by="lead")
+
+        self.assertEqual((lock.exists(), self.rotate()["released"]["by"], self.events()[-1]["actor"]), (False, "lead", "lead"))
+
+    def test_release_locks__applies_for_the_lead_when_delegation_is_lead(self):
+        """--by lead applies at delegation lead too — the Lead could decide stops at that level but not free a waiting rotation's lock."""
+        lock = self.given_rotation_holding_its_lock(delegation="lead")
+
+        self.release(by="lead")
+
+        self.assertEqual((lock.exists(), self.rotate()["released"]["by"]), (False, "lead"))
+
+    def test_release_locks__refused_for_the_lead_when_delegation_is_owner(self):
+        """--by lead at delegation owner is refused decider-allowed, the lock and run.json untouched — the Lead would take a decision the delegation keeps for the Owner."""
+        lock = self.given_rotation_holding_its_lock(delegation="owner")
+
+        self.assert_refused("decider-allowed", "release-locks", "--by", "lead", "--reason", self.RELEASE_REASON)
+
+        self.assertEqual((lock / "owner").read_text(), self.owned_here())
+
+    # R4 · only the session's own locks are freed
+
+    def test_release_locks__frees_only_the_own_lock_and_leaves_another_sessions(self):
+        """With one own lock and one another session holds, only the own one is removed and listed — the release would free a device another session is building on."""
+        theirs_owner = self.given_other_session()
+        self.given_awaiting_rotation_listing("fixture-mine", "fixture-theirs")
+        mine = self.given_lock("fixture-mine", self.owned_here())
+        theirs = self.given_lock("fixture-theirs", theirs_owner)
+
+        self.release()
+
+        self.assertEqual(
+            (mine.exists(), (theirs / "owner").read_text(), self.rotate()["released"]["locks"]),
+            (False, theirs_owner, ["fixture-mine"]),
+        )
+
+    def test_release_locks__names_a_lock_another_session_holds_as_left_in_place(self):
+        """The output names the other session's lock as left in place — the Lead would read the release as freeing every lock the brief names (assumed Q3)."""
+        theirs_owner = self.given_other_session()
+        self.given_awaiting_rotation_listing("fixture-mine", "fixture-theirs")
+        self.given_lock("fixture-mine", self.owned_here())
+        self.given_lock("fixture-theirs", theirs_owner)
+
+        out = self.release()
+
+        self.assertRegex(out, r"(?m)^.*fixture-theirs.*left in place.*$")
+
+    # R5 · refused when the session holds no lock
+
+    def test_release_locks__refused_when_the_one_listed_lock_is_another_sessions(self):
+        """The only listed lock held by another session is refused holds-a-lock, that lock and run.json untouched — an applied release that freed nothing would overwrite an earlier release's record."""
+        theirs_owner = self.given_other_session()
+        self.given_awaiting_rotation_listing("fixture-theirs")
+        theirs = self.given_lock("fixture-theirs", theirs_owner)
+
+        self.assert_refused("holds-a-lock", "release-locks", "--by", "owner", "--reason", self.RELEASE_REASON)
+
+        self.assertEqual((theirs / "owner").read_text(), theirs_owner)
+
+    def test_release_locks__refused_when_the_one_listed_lock_is_absent(self):
+        """A listed lock with no directory is refused holds-a-lock and no directory is made — the record would claim a release that freed nothing."""
+        self.given_awaiting_rotation_listing("fixture-absent")
+
+        self.assert_refused("holds-a-lock", "release-locks", "--by", "owner", "--reason", self.RELEASE_REASON)
+
+        self.assertFalse((self.root / ".fixture-absent-lock").exists())
+
+    def test_release_locks__refused_for_a_lock_this_session_holds_that_locks_does_not_list(self):
+        """A lock dir owned here that locks does not list is not an own lock: refused holds-a-lock and left — the release would free a lock the brief never named."""
+        self.given_awaiting_rotation_listing("fixture-absent")
+        unlisted = self.given_lock("fixture-unlisted", self.owned_here())
+
+        self.assert_refused("holds-a-lock", "release-locks", "--by", "owner", "--reason", self.RELEASE_REASON)
+
+        self.assertEqual((unlisted / "owner").read_text(), self.owned_here())
+
+    # R6 · legal from awaiting-rotation only
+
+    def test_release_locks__refused_from_every_state_but_awaiting_rotation(self):
+        """From briefed, intake, implementing, end-of-stack, stopped, done or parked the release is refused from-state and the held lock stays — a working session would lose the device it is building on (assumed Q4 for parked)."""
+        holding = {"locks": ["fixture-mine"]}
+        states = {
+            "briefed": lambda: self.given_session(**holding),
+            "intake": lambda: (self.given_session(**holding), self.must("preflight-pass")),
+            "implementing": lambda: self.given_implementing(**holding),
+            "end-of-stack": lambda: self.given_end_of_stack(**holding),
+            "stopped": lambda: self.given_stopped_mid_unit(**holding),
+            "done": lambda: self.given_done(**holding),
+            "parked": lambda: (self.given_done(**holding), self.park()),
+        }
+        for state, given in states.items():
+            with self.subTest(state):
+                self.tearDown()
+                self.setUp()
+                given()
+                lock = self.given_lock("fixture-mine", self.owned_here())
+                self.assertEqual(self.state()["state"], state)
+
+                self.assert_refused("from-state", "release-locks", "--by", "owner", "--reason", self.RELEASE_REASON)
+
+                self.assertEqual((lock / "owner").read_text(), self.owned_here())
+
+    # R7 · a reason is required
+
+    def test_release_locks__refused_without_a_reason(self):
+        """No --reason is refused release-reason-given, the lock untouched — the record would say who freed the lock but never why (assumed Q1)."""
+        lock = self.given_rotation_holding_its_lock()
+
+        self.assert_refused("release-reason-given", "release-locks", "--by", "owner")
+
+        self.assertTrue(lock.is_dir())
+
+    def test_release_locks__refused_with_an_empty_reason(self):
+        """An empty --reason is refused like a missing one, the lock untouched — "" would pass for a reason (assumed Q1)."""
+        lock = self.given_rotation_holding_its_lock()
+
+        self.assert_refused("release-reason-given", "release-locks", "--by", "owner", "--reason", "")
+
+        self.assertTrue(lock.is_dir())
+
+    # R8 · the rotation goes on as before, and the record lasts until the next rotation
+
+    def test_release_locks__leaves_a_legal_stored_state_that_check_reports_as_awaiting_rotation(self):
+        """check exits 0 on awaiting-rotation with no problem line — the launcher and the roster would read the released session as invalid."""
+        self.given_released()
+
+        code, out, err = self.tool("check")
+
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("state: awaiting-rotation", out)
+        self.assertNotIn("INVALID", out)
+
+    def test_release_locks__leaves_the_rotation_launchable(self):
+        """check-op rotate exits 0 after the release — the rotated session could never start, and the release would strand the rotation it was for."""
+        self.given_released()
+
+        code, out, err = self.tool("check-op", "rotate")
+
+        self.assertEqual(code, 0, out + err)
+
+    def test_release_locks__record_survives_rotation_resumed(self):
+        """rotation-resumed applies, the state is implementing, and rotate.released is still the release's record — who freed the lock and why would vanish the moment the rotated session starts."""
+        self.given_released()
+        released = self.rotate()["released"]
+
+        self.must("rotation-resumed")
+
+        self.assertEqual((self.state()["state"], self.rotate()["released"]), ("implementing", released))
+
+    def test_release_locks__the_next_request_rotate_writes_a_rotate_with_no_release(self):
+        """After the resumed session closes U2, request-rotate writes a rotate with no released key — the next rotation would read as already released while it holds its lock."""
+        self.given_released()
+        self.must("rotation-resumed")
+        self.given_unit_closed("U2")
+
+        self.must("request-rotate")
+
+        self.assertEqual((self.rotate()["next_unit"], "released" in self.rotate()), ("U3", False))
+
+    # R9 · a second release frees nothing and is refused
+
+    def test_release_locks__a_second_release_is_refused_and_keeps_the_first_record(self):
+        """A second release-locks is refused holds-a-lock and rotate.released stays the first release's — the record of who freed the lock would be overwritten by a release that freed nothing."""
+        self.given_released()
+        first = self.rotate()["released"]
+
+        self.assert_refused("holds-a-lock", "release-locks", "--by", "owner", "--reason", "a second release")
+
+        self.assertEqual(self.rotate()["released"], first)
+
+    # R10 · park and stop keep their meaning after a release
+
+    def test_release_locks__park_stays_refused_after_a_release(self):
+        """park from a released rotation is refused from-state, as before the release — the release would open a way to park a rotation mid-stack."""
+        self.given_released()
+
+        self.assert_refused("from-state", "park", "--by", "owner", "--reason", self.REASON)
+
+    def test_release_locks__a_stop_after_a_release_applies_and_clears_rotate(self):
+        """stop with a known code applies from a released rotation and rotate is cleared — a stopped session would still carry a rotation and its release."""
+        self.given_released()
+
+        self.must("stop", "--code", "budget", "--detail", "why")
+
+        self.assertEqual((self.state()["state"], self.run_json()["rotate"]), ("stopped", None))
+
+    # R11 · the lock is looked for where park looks for it
+
+    def test_release_locks__frees_the_lock_under_launch_json_s_sessions_root_not_the_one_beside_the_session(self):
+        """With launch.json naming a sessions_root, the lock under that root is freed and a same-named one beside the session dir is left — the release would free a lock the launcher never consults and keep the one it does."""
+        sessions_root = Path(self.tmp.name)
+        self.given_launch_json(str(sessions_root))
+        self.given_awaiting_rotation_listing("fixture-mine")
+        at_root = self.given_lock("fixture-mine", self.owned_here(), root=sessions_root)
+        beside = self.given_lock("fixture-mine", self.owned_here())
+
+        self.release()
+
+        self.assertEqual((at_root.exists(), beside.is_dir(), self.rotate()["released"]["locks"]), (False, True, ["fixture-mine"]))
 
 
 class UnitCloseHeadTests(SessionCase):

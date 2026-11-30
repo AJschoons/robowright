@@ -69,7 +69,7 @@
     "usage": [
       "```\nsession-state.py <session_dir> status            what state is this, what may happen next\nsession-state.py <session_dir> <event> [options] apply one transition, or be refused with the rule\nsession-state.py <session_dir> check             exit 1 when the stored state is illegal or was edited by hand\nsession-state.py <session_dir> check-op <op>     what the launcher asks before launch, rotate or resume\nsession-state.py <session_dir> adopt --by owner --reason <text>   baseline a session the tool did not write\nsession-state.py doc --write                     regenerate this file\n```",
       "Every applied event appends one line to `<session_dir>/events.jsonl`: the event, who, from, to, its arguments, and a digest of the guarded fields. Every refusal is appended too, with the guard that failed, because an agent asking for an illegal transition is a signal the Lead should see. `check` compares the digest of the newest applied event with `run.json` as it is now, so a guarded field edited by hand shows up as `edited-outside-tool` and the roster prints `invalid`.",
-      "`run.json` keeps its shape. The tool adds two keys inside `stop_reason` (`at`, `phase_before`), three unit statuses between `todo` and `done` (`building`, `held`, `gated`), the `parked` phase with its `parked` record, and nothing else, so a reader written before it still reads every file it writes. A stop code beside a working phase, which older sessions wrote, is read as `stopped` and never written.",
+      "`run.json` keeps its shape. The tool adds two keys inside `stop_reason` (`at`, `phase_before`), three unit statuses between `todo` and `done` (`building`, `held`, `gated`), the `parked` phase with its `parked` record, the `released` record inside `rotate`, and nothing else, so a reader written before it still reads every file it writes. A stop code beside a working phase, which older sessions wrote, is read as `stopped` and never written.",
       "To change the machine: edit `state-machine.json`, give any new guard or event its function in `session-state.py` (the tool refuses to run while the two disagree), run `scripts/test_session_state.py`, then `session-state.py doc --write`."
     ]
   },
@@ -108,6 +108,7 @@
         { "event": "stop", "from": ["briefed", "intake", "implementing", "awaiting-rotation", "end-of-stack"], "to": "stopped", "actor": "Worker", "guards": ["stop-code-known", "stop-detail-given", "stop-file-present-for-owner-stop"], "effect": "stop_reason = {code, detail, at, phase_before}; phase = stopped; a pending rotation is consumed", "source": "`worker` rule 2" },
         { "event": "resume", "from": ["stopped"], "to": "@phase-before", "to_group": "working", "actor": "Lead or Owner", "guards": ["stop-file-absent", "decision-given", "decider-allowed", "not-rebrief-due-for-lead", "wall-extension-allowed"], "effect": "stop_reason = null; phase = phase_before; after a verification-failed stop the unit in flight gets gate_attempts 0, a fresh budget for the decided route; with --wall-hours h, max_wall_hours = h and the event record carries wall_hours [from, h]", "source": "`lead` stopped:<code>; applied by whoever decided, before the session is woken" },
         { "event": "park", "from": ["briefed", "done", "stopped"], "to": "parked", "actor": "Owner", "guards": ["park-is-owner", "park-reason-given"], "effect": "each lock in locks whose owner is this session dir is removed; parked = {by, reason, at, from, released}; stop_reason = null; phase = parked", "source": "`OWNERS-GUIDE` Parking a session" },
+        { "event": "release-locks", "from": ["awaiting-rotation"], "to": "awaiting-rotation", "actor": "Lead or Owner", "guards": ["decider-allowed", "release-reason-given", "holds-a-lock"], "effect": "each lock in locks whose owner is this session dir is removed, every other lock is left and noted; rotate.released = {by, reason, at, locks}, locks the names removed; the session stays awaiting-rotation and the rotated session takes a freed lock again by the take rule", "source": "`lead` rotating, while the rotation waits" },
         { "event": "accept", "from": ["done"], "to": "done", "actor": "Owner", "guards": ["head-given"], "effect": "accepted = {sha: --head, at}; phase stays done", "source": "`lead/scripts/accept.sh`, after main fast-forwards to the squash" },
         { "event": "rebase", "from": ["implementing", "end-of-stack"], "to": "@same-state", "to_group": "working", "actor": "Worker", "guards": ["decision-given", "decider-allowed", "base-given", "head-given"], "effect": "base_sha = --base; rebases += {n, at, from, to, tip, by, decision}; each --unit-heads pair rewrites that done unit's head; the state is unchanged", "source": "`worker` rule 2, after a Lead or Owner decision on record; `lead` base-moved" },
         { "event": "rebrief", "from": ["stopped"], "to": "awaiting-rotation", "actor": "Planner", "guards": ["rebrief-file-has-verdict", "superseded-brief-kept", "done-units-untouched"], "effect": "every unit that is not done returns to todo with gate_attempts 0 (the Planner may have re-cut them); rebriefs += {n, at, by, verdict, why, stop_code}; stop_reason = null; phase = phase_before; rotate = {requested_at, next_unit, resumed_at: null, reason: rebrief}", "source": "`planner` Rebrief session; `lead` stopped, third time" }
@@ -324,7 +325,7 @@
       "kind": "statechart",
       "enforced": false,
       "stored_in": "<sessions root>/.<name>-lock/owner; the names are run.json.locks[], each defined by a platform plugin's §6",
-      "enforcement": "the launcher refuses to start a second holder of any listed name; taking, releasing and clearing a stale lock are the Worker's, per the project hook; `session-state.py park` removes the parked session's own",
+      "enforcement": "the launcher refuses to start a second holder of any listed name; taking, releasing and clearing a stale lock are the Worker's, per the project hook; `session-state.py park` removes the parked session's own, and `session-state.py release-locks` a waiting rotation's own",
       "summary": "One holder per lock name at a time on this machine. The launcher only refuses a second holder of any listed name; the Worker takes and releases.",
       "initial": "free",
       "terminal": [],
@@ -335,7 +336,8 @@
       ],
       "transitions": [
         { "event": "a claimant's mkdir without -p succeeds, owner written", "from": ["free"], "to": "held" },
-        { "event": "released at finish or a stop, never at a rotation", "from": ["held"], "to": "free" },
+        { "event": "the Worker releases at finish or a stop, never at a rotation", "from": ["held"], "to": "free" },
+        { "event": "released while a rotation waits: the Lead or Owner applied release-locks", "from": ["held"], "to": "free" },
         { "event": "the holder died", "from": ["held"], "to": "stale" },
         { "event": "released at park: the Owner parked the session owner names", "from": ["held", "stale"], "to": "free" },
         { "event": "the next claimant clears it and records whose it was", "from": ["stale"], "to": "held" },
@@ -460,6 +462,8 @@
     "head-given": "--head is a commit SHA (7-40 hex characters) and, when run.json.worktree exists, names a commit there; so is every --unit-heads SHA, each naming a done unit",
     "base-given": "--base is a commit SHA in run.json.worktree and an ancestor of the worktree's HEAD",
     "park-is-owner": "--by owner: parking is the Owner's alone",
-    "park-reason-given": "--reason is given and not empty"
+    "park-reason-given": "--reason is given and not empty",
+    "release-reason-given": "--reason is given and not empty: say why the rotation cannot start now",
+    "holds-a-lock": "at least one lock in run.json.locks exists under the sessions root and its owner names this session dir; with none there is nothing to release, and the last release's record stays"
   }
 }

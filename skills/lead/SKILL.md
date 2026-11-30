@@ -324,8 +324,25 @@ The Lead's move, in order, one tick:
    `rotation-resumed` and the verdict returns to `running`.
 
 Where the profile has no launcher, hand the Owner, or whoever the profile names, the same lines. A Robowright Session left
-`rotating` for more than a tick is a finding, not a wait — it is idle by design and will not
-restart itself. The one held on a dialog in step 1 is already the Owner's.
+`rotating` for more than a tick without `locks-released` is a finding, not a wait — it is idle by
+design and will not restart itself. The one held on a dialog in step 1 is already the Owner's.
+
+**Releasing the locks while a rotation waits.** Free the session's locks when all three hold: the
+session lists locks; step 1 is done, so the roster row shows no Claude session; and the rotation
+cannot start this tick for a reason that will not clear within it, because `claude-usage --check`
+refuses the launch or the Owner said another session goes first. Run
+`python3 ~/.claude/skills/robowright/scripts/session-state.py <session_dir> release-locks --by <lead|owner> --reason "<why>"`.
+- At `lead` or `planner` delegation, apply it `--by lead` when `claude-usage --check` refuses.
+- Apply the Owner's word `--by owner`, quoting it in `--reason`.
+- At `owner` delegation, ask the Owner first.
+
+Never release while the session column shows a session, one held on a dialog included. Say in the
+report that the locks were released and why. The row still reads `rotating`, now flagged
+`locks-released`, and step 2 runs on a later tick as before. If the launcher then refuses the
+rotation because another session holds the lock, that is a wait, not a finding: report it once,
+and rotate once the holder's lock is gone, which its release at finish or on a stop does. A lock
+that stays after its holder's row has left the live verdicts (`running`, `rotating`, `stopping`,
+`stalled`, `orphaned`) is a finding for the Owner.
 
 ### `stopping` — a `STOP` file the session has not yet honoured
 

@@ -225,7 +225,10 @@ refuses to start a second holder.
     the ledger whose stale lock was cleared.
 - **Release at finish and on every stop**: `rm -rf <sessions root>/.ios-build-lock`. A rotation is
   not a release: it waits on no person's answer, so the session keeps the lock, and the rotated
-  session finds it already held. A lock outliving its session blocks every later iOS session.
+  session finds it already held. While a session awaits rotation, the Lead or the Owner can free
+  its lock with `session-state.py <session_dir> release-locks`; the rotated session then takes
+  it by the rule above, as any claimant does. A lock outliving its session blocks every later
+  iOS session.
 - A repository that isolates builds by DerivedData path and leases simulators from a pool may
   name no lock; its hook says so, and its briefs carry `"locks": []`.
 

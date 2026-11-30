@@ -154,3 +154,30 @@ TD6 and TD7 came from the end-of-stack review (2026-10-25). TD6 was red on the d
 variable`, exit 1. TD7 was green at red. Every mutation was re-run with both added, all predictions matched: the ones
 above now also redden TD6 (`robowright/<slug>` not taken, no ancestor check) and TD7 (first branch dropped); the
 `branch -D` list printed unguarded again (TD6); `run.json` `units[].branch` outside the prefix added to the line (TD7).
+
+## A waiting rotation's released locks: the `locks-released` flag
+
+A session awaiting rotation keeps its locks until the rotated session starts. The Lead or the Owner may free them
+while the rotation waits with the state tool's `release-locks` event, which records the release in
+`run.json.rotate.released = {by, reason, at, locks}`. The roster's verdict for that session stays `rotating`, and the
+row carries one more flag, `locks-released`, beside the verdict where `over-wall` sits. The flag is a constant: the
+roster prints neither the release's reason nor a lock name.
+
+Fixture: `robowright-fixture-working`, unfinished (U1 done, U2 todo), its rotation requested 2 h ago and not resumed,
+next unit U2. A release is `{by: owner, reason, at: 1 h ago, locks: [fixture-build]}`. The tick rows run the roster as a
+subprocess with a scratch `$HOME` and an empty registry, the session written by the wall clock.
+
+| # | Given | When | Then | Source | Test |
+|---|---|---|---|---|---|
+| LR1 | the fixture with a release | `describe()` | verdict exactly `rotating`; `flags` holds `locks-released` | A rotating row whose `rotate.released` is an object gains the flag; the verdict word does not change, because Workers match it exactly | `test_describe__a_rotating_row_whose_locks_were_released_reads_rotating_and_carries_locks_released` |
+| LR2 | the fixture with a release | `render()` | the verdict cell reads `rotating · …` with `locks-released` among its flags | The flag shows beside the verdict in the text table, as every other flag does | `test_render__shows_locks_released_beside_the_rotating_verdict` |
+| LR3 | the fixture with a release | `render()` | the output holds neither the reason nor `fixture-build` | The flag is a constant; the roster prints neither the reason nor a lock name | `test_render__prints_neither_the_release_reason_nor_a_lock_name` |
+| LR4 | the fixture, no `released` key | `describe()` | `rotating`, no `locks-released` | Only a recorded release earns the flag | `test_describe__a_rotating_row_with_no_release_carries_no_locks_released_flag` |
+| LR5 | the fixture resumed 1 h ago, still carrying a release; a busy live session | `describe()` | `running`, no `locks-released` | The flag is set only on a `rotating` row; the record outlives `rotation-resumed`, the flag does not | `test_describe__a_resumed_rotation_that_still_carries_a_release_has_no_locks_released_flag` |
+| LR6 | the fixture, `released` the string `freed by hand` | `describe()` | `rotating`, no flag, no exception | Only an object counts as a release | `test_describe__a_release_that_is_a_string_earns_no_flag_and_no_error` |
+| LR7 | the fixture, `released` the list `[fixture-build]` | `describe()` | `rotating`, no flag, no exception | Only an object counts as a release | `test_describe__a_release_that_is_a_list_earns_no_flag_and_no_error` |
+| LR8 | the fixture, `released` `true` | `describe()` | `rotating`, no flag, no exception | Only an object counts as a release | `test_describe__a_release_that_is_true_earns_no_flag_and_no_error` |
+| LR9 | a `--since` tick on the fixture with no release; then `rotate.released` added and nothing else changed | the next `--since` tick | the fixture's table row is printed | The `--since` fingerprint includes the flag, so a release applied between ticks shows on the next one | `test_roster__since_prints_a_rotating_row_that_gained_a_release` |
+
+LR1, LR2 and LR9 are red before the flag exists. LR3–LR8 hold before it too (the roster sets no such flag and prints
+nothing from `rotate`); each owes its kill first.

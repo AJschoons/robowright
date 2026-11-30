@@ -17,7 +17,8 @@ Session with a verdict the Lead can act on:
                     task runs) or waiting (held on a dialog)
     rotating        the session asked for a fresh Claude session at a unit boundary
                     (rotate.requested_at set, rotate.resumed_at empty) — stop the old one if it
-                    is still listed, then rotate with the launcher the profile names
+                    is still listed, then rotate with the launcher the profile names; flagged
+                    `locks-released` once the Lead or Owner freed its locks while it waits
     stalled         a live session exists but is idle, or in a status the roster does not know,
                     with the work unfinished — nudge it, unless flagged `registry <value>`
     briefed         the Planner wrote the brief and nothing launched it: no live session, no launch
@@ -28,7 +29,8 @@ Session with a verdict the Lead can act on:
 
 Two flags come from the registry status: `dialog` on a running row that is waiting (a
 permission, input or sandbox dialog only the Owner can answer), and `registry <value>` on a
-stalled row whose status is not idle (`registry none` when the record has none).
+stalled row whose status is not idle (`registry none` when the record has none). A rotating
+row whose `rotate.released` is an object carries `locks-released`; nothing inside it is printed.
 
 The sessions root is --runs-root (repeatable), else $ROBOWRIGHT_SESSIONS_ROOT, else `sessions_root`
 in ~/.claude/robowright/launch.json; with none of them the roster refuses by name and exits 2.
@@ -442,6 +444,9 @@ def describe(run_dir, run, sessions, now):
         flags.append("dialog")
     elif verdict == "stalled" and status != STALLED_STATUS:
         flags.append(f"registry {status or 'none'}")
+    rotate = run.get("rotate")
+    if verdict == "rotating" and isinstance(rotate, dict) and isinstance(rotate.get("released"), dict):
+        flags.append("locks-released")
     max_hours = run.get("max_wall_hours")
     if started and max_hours and verdict in ("running", "stalled", "stopping", "rotating"):
         used = (now - started).total_seconds() / 3600
@@ -877,7 +882,7 @@ def main():
         except (OSError, json.JSONDecodeError):
             previous = {}
         def fingerprint(r):
-            return [r["verdict"], r["units_done"], r["units_total"], r["current_unit"], r["last_ledger"], r["phase"], "dialog" in r["flags"]]
+            return [r["verdict"], r["units_done"], r["units_total"], r["current_unit"], r["last_ledger"], r["phase"], "dialog" in r["flags"], "locks-released" in r["flags"]]
         # A faded parked session stays tracked, so crossing the window is not a departure.
         current = {r["run"]: fingerprint(r) for r in rows + faded_parked}
         changed = [r for r in rows if previous.get(r["run"]) != current[r["run"]]]

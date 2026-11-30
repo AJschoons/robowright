@@ -160,6 +160,7 @@ stateDiagram-v2
     briefed --> parked : park
     done --> parked : park
     stopped --> parked : park
+    awaiting_rotation --> awaiting_rotation : release-locks
     done --> done : accept
     implementing --> working : rebase
     end_of_stack --> working : rebase
@@ -191,6 +192,7 @@ stateDiagram-v2
 | `stop` | briefed, intake, implementing, awaiting-rotation, end-of-stack | stopped | Worker | `stop-code-known`, `stop-detail-given`, `stop-file-present-for-owner-stop` | stop_reason = {code, detail, at, phase_before}; phase = stopped; a pending rotation is consumed | `worker` rule 2 |
 | `resume` | stopped | working: phase before | Lead or Owner | `stop-file-absent`, `decision-given`, `decider-allowed`, `not-rebrief-due-for-lead`, `wall-extension-allowed` | stop_reason = null; phase = phase_before; after a verification-failed stop the unit in flight gets gate_attempts 0, a fresh budget for the decided route; with --wall-hours h, max_wall_hours = h and the event record carries wall_hours [from, h] | `lead` stopped:&lt;code&gt;; applied by whoever decided, before the session is woken |
 | `park` | briefed, done, stopped | parked | Owner | `park-is-owner`, `park-reason-given` | Each lock in locks whose owner is this session dir is removed; parked = {by, reason, at, from, released}; stop_reason = null; phase = parked | `OWNERS-GUIDE` Parking a session |
+| `release-locks` | awaiting-rotation | awaiting-rotation | Lead or Owner | `decider-allowed`, `release-reason-given`, `holds-a-lock` | Each lock in locks whose owner is this session dir is removed, every other lock is left and noted; rotate.released = {by, reason, at, locks}, locks the names removed; the session stays awaiting-rotation and the rotated session takes a freed lock again by the take rule | `lead` rotating, while the rotation waits |
 | `accept` | done | done | Owner | `head-given` | accepted = {sha: --head, at}; phase stays done | `lead/scripts/accept.sh`, after main fast-forwards to the squash |
 | `rebase` | implementing, end-of-stack | working: same state | Worker | `decision-given`, `decider-allowed`, `base-given`, `head-given` | base_sha = --base; rebases += {n, at, from, to, tip, by, decision}; each --unit-heads pair rewrites that done unit's head; the state is unchanged | `worker` rule 2, after a Lead or Owner decision on record; `lead` base-moved |
 | `rebrief` | stopped | awaiting-rotation | Planner | `rebrief-file-has-verdict`, `superseded-brief-kept`, `done-units-untouched` | Every unit that is not done returns to todo with gate_attempts 0 (the Planner may have re-cut them); rebriefs += {n, at, by, verdict, why, stop_code}; stop_reason = null; phase = phase_before; rotate = {requested_at, next_unit, resumed_at: null, reason: rebrief} | `planner` Rebrief session; `lead` stopped, third time |
@@ -581,7 +583,7 @@ stateDiagram-v2
 One holder per lock name at a time on this machine. The launcher only refuses a second holder of any listed name; the Worker takes and releases.
 
 - **Stored in:** &lt;sessions root&gt;/.&lt;name&gt;-lock/owner; the names are run.json.locks[], each defined by a platform plugin's §6
-- **Enforcement:** The launcher refuses to start a second holder of any listed name; taking, releasing and clearing a stale lock are the Worker's, per the project hook; `session-state.py park` removes the parked session's own
+- **Enforcement:** The launcher refuses to start a second holder of any listed name; taking, releasing and clearing a stale lock are the Worker's, per the project hook; `session-state.py park` removes the parked session's own, and `session-state.py release-locks` a waiting rotation's own
 
 ```mermaid
 stateDiagram-v2
@@ -591,7 +593,8 @@ stateDiagram-v2
     state "stale" as stale
     [*] --> free
     free --> held : A claimant's mkdir without -p succeeds, owner written
-    held --> free : Released at finish or a stop, never at a rotation
+    held --> free : The Worker releases at finish or a stop, never at a rotation
+    held --> free : Released while a rotation waits - the Lead or Owner applied release-locks
     held --> stale : The holder died
     held --> free : Released at park - the Owner parked the session owner names
     stale --> free : Released at park - the Owner parked the session owner names
@@ -608,7 +611,8 @@ stateDiagram-v2
 | From | On | To |
 |---|---|---|
 | free | A claimant's mkdir without -p succeeds, owner written | held |
-| held | Released at finish or a stop, never at a rotation | free |
+| held | The Worker releases at finish or a stop, never at a rotation | free |
+| held | Released while a rotation waits: the Lead or Owner applied release-locks | free |
 | held | The holder died | stale |
 | held, stale | Released at park: the Owner parked the session owner names | free |
 | stale | The next claimant clears it and records whose it was | held |
@@ -702,6 +706,8 @@ A guard is a fact the tool checks on disk before it applies an event. A failed g
 | `base-given` | --base is a commit SHA in run.json.worktree and an ancestor of the worktree's HEAD |
 | `park-is-owner` | --by owner: parking is the Owner's alone |
 | `park-reason-given` | --reason is given and not empty |
+| `release-reason-given` | --reason is given and not empty: say why the rotation cannot start now |
+| `holds-a-lock` | At least one lock in run.json.locks exists under the sessions root and its owner names this session dir; with none there is nothing to release, and the last release's record stays |
 
 Checked on every event, before the transition's own guards (the last one after its effect).
 
@@ -775,6 +781,6 @@ session-state.py doc --write                     regenerate this file
 
 Every applied event appends one line to `<session_dir>/events.jsonl`: the event, who, from, to, its arguments, and a digest of the guarded fields. Every refusal is appended too, with the guard that failed, because an agent asking for an illegal transition is a signal the Lead should see. `check` compares the digest of the newest applied event with `run.json` as it is now, so a guarded field edited by hand shows up as `edited-outside-tool` and the roster prints `invalid`.
 
-`run.json` keeps its shape. The tool adds two keys inside `stop_reason` (`at`, `phase_before`), three unit statuses between `todo` and `done` (`building`, `held`, `gated`), the `parked` phase with its `parked` record, and nothing else, so a reader written before it still reads every file it writes. A stop code beside a working phase, which older sessions wrote, is read as `stopped` and never written.
+`run.json` keeps its shape. The tool adds two keys inside `stop_reason` (`at`, `phase_before`), three unit statuses between `todo` and `done` (`building`, `held`, `gated`), the `parked` phase with its `parked` record, the `released` record inside `rotate`, and nothing else, so a reader written before it still reads every file it writes. A stop code beside a working phase, which older sessions wrote, is read as `stopped` and never written.
 
 To change the machine: edit `state-machine.json`, give any new guard or event its function in `session-state.py` (the tool refuses to run while the two disagree), run `scripts/test_session_state.py`, then `session-state.py doc --write`.

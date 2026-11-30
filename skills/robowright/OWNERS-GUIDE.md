@@ -210,6 +210,15 @@ Park a `briefed` session only while the roster reads it `briefed` or `orphaned`,
 reads a live session. State `briefed` also covers a preflight that is running, and `park` does
 not check for one.
 
+**Freeing a waiting rotation's locks.** When a session reads `rotating` and its rotation cannot
+start soon, because the plan's usage limit holds it or another session should have the device first, run
+`python3 ~/.claude/skills/robowright/scripts/session-state.py <session_dir> release-locks --by owner --reason "<why>"`.
+It is legal only while the session awaits rotation and holds a lock of its own. Run it only while
+the roster shows no Claude session for the row; the tool does not check. It removes only
+this session's own locks and leaves the rotation pending: the rotated session takes the lock again
+when it starts, and the launcher refuses the rotation while another session holds it. The roster
+then shows the row as `rotating` with the flag `locks-released`.
+
 ## Where to look
 
 Observing is always optional and always possible. The Lead provides the observe command in the

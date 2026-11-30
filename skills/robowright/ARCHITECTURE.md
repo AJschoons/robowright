@@ -148,8 +148,9 @@ stateDiagram-v2
 phases, which `STATES.md` "Robowright Session lifecycle" draws with their events.
 
 Locks are taken and released by the Worker, per the hook's Device section, and kept across a
-rotation. The launcher only
-refuses a second holder. `park` is the one piece of code that removes a lock: it removes each
+rotation, unless the Lead or the Owner releases a waiting rotation's locks with the state tool's
+`release-locks`. The launcher only refuses a second holder. `park` and `release-locks` are the only
+code that removes a lock. `park` removes each
 lock under the sessions root (`launch.json`'s `sessions_root`) whose `owner` names the parked
 session, and records the names in `run.json.parked.released`.
 A resumed Worker takes its locks again, by the liveness rule in its platform plugin's §6

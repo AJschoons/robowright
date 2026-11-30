@@ -42,6 +42,7 @@ import re
 import shutil
 import subprocess
 import sys
+import types
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -721,6 +722,16 @@ def g_park_reason_given(ctx):
     _need("reason", ctx.args.reason)
 
 
+def g_release_reason_given(ctx):
+    if ctx.args.reason is None or ctx.args.reason.strip() == "":
+        raise Refused("release-reason-given", "--reason is required and may not be empty: say why the rotation cannot start now")
+
+
+def g_holds_a_lock(ctx):
+    if not own_locks(ctx):
+        raise Refused("holds-a-lock", "no lock in run.json.locks is held by this session: nothing to release")
+
+
 GUARDS = {
     "brief-exists": g_brief_exists,
     "units-populated": g_units_populated,
@@ -757,6 +768,8 @@ GUARDS = {
     "base-given": g_base_given,
     "park-is-owner": g_park_is_owner,
     "park-reason-given": g_park_reason_given,
+    "release-reason-given": g_release_reason_given,
+    "holds-a-lock": g_holds_a_lock,
 }
 
 
@@ -879,6 +892,16 @@ def locks_root(ctx, here):
     return Path(os.path.realpath(root))
 
 
+def own_locks(ctx):
+    """The listed locks whose owner is this session dir, found as release_own_locks finds them; removes nothing and notes nothing."""
+    here = os.path.realpath(ctx.dir)
+    names = lock_names(ctx.run)
+    if not names:
+        return []
+    root = locks_root(types.SimpleNamespace(notes=[]), here)
+    return [n for n in names if (root / f".{n}-lock").is_dir() and lock_owner(root / f".{n}-lock") == here]
+
+
 def release_own_locks(ctx):
     """Removes each lock this session holds; every other lock is left and noted."""
     released = []
@@ -915,6 +938,12 @@ def e_park(ctx, at):
     ctx.run["parked"] = {"by": ctx.args.by, "reason": ctx.args.reason, "at": at, "from": origin, "released": released}
     ctx.run["stop_reason"] = None
     ctx.run["phase"] = "parked"
+
+
+def e_release_locks(ctx, at):
+    released = release_own_locks(ctx)
+    ctx.run["rotate"]["released"] = {"by": ctx.args.by, "reason": ctx.args.reason, "at": at, "locks": released}
+    ctx.record["locks"] = released
 
 
 def e_accept(ctx, at):
@@ -975,6 +1004,7 @@ EFFECTS = {
     "resume": e_resume,
     "rebrief": e_rebrief,
     "park": e_park,
+    "release-locks": e_release_locks,
     "accept": e_accept,
     "plan-review": e_plan_review,
     "rebase": e_rebase,
@@ -1028,7 +1058,7 @@ def apply_event(table, session_dir, event, args):
         ctx = Ctx(table, session_dir, run, events, args)
         at = now_iso()
         before = session_state(table, run)
-        record = {"n": len(events) + 1, "at": at, "event": event, "machine": m["id"], "actor": args.by if event == "resume" else t["actor"], "session_from": before}
+        record = {"n": len(events) + 1, "at": at, "event": event, "machine": m["id"], "actor": args.by if event in ("resume", "release-locks") else t["actor"], "session_from": before}
         ctx.record = record
         try:
             illegal = state_problems(table, rebrief_target(run, args) if event == "rebrief" else run)

@@ -915,6 +915,120 @@ class RotatingAndStoppingFlagTests(RosterCase):
         self.assertEqual((row["verdict"], self.dialog_flags(row)), ("stopping", []))
 
 
+class LocksReleasedFlagTests(RosterCase):
+    """A rotating row whose rotate.released is an object carries the constant flag `locks-released`; the verdict stays `rotating`."""
+
+    RELEASE_REASON = "the rotation waits behind the usage ceiling"
+
+    # ------------------------------------------------------------ given
+
+    def released(self):
+        """rotate.released as release-locks writes it: the Owner freed fixture-build an hour ago."""
+        return {"by": "owner", "reason": self.RELEASE_REASON, "at": iso(hours_ago(1)), "locks": ["fixture-build"]}
+
+    def given_rotating(self, **rotate):
+        """An unfinished session whose rotation was requested 2 h ago and has not resumed, next unit U2, with `rotate` merged into its rotate."""
+        return self.given_run(rotate=dict({"requested_at": iso(hours_ago(2)), "resumed_at": None, "next_unit": "U2"}, **rotate))
+
+    def has_flag(self, row):
+        return "locks-released" in row["flags"]
+
+    # ------------------------------------------------------------ a rotating row with a release record
+
+    def test_describe__a_rotating_row_whose_locks_were_released_reads_rotating_and_carries_locks_released(self):
+        """The verdict is exactly rotating and the flags hold locks-released — Workers match the verdict word exactly, and without the flag the Lead cannot see the lock was freed."""
+        row = self.describe(self.given_rotating(released=self.released()))
+        self.assertEqual((row["verdict"], self.has_flag(row)), ("rotating", True))
+
+    def test_render__shows_locks_released_beside_the_rotating_verdict(self):
+        """The table's verdict cell reads `rotating · …` with locks-released among its flags — a flag only in --json never reaches the Lead's text tick."""
+        lines = self.rendered([self.describe(self.given_rotating(released=self.released()))])
+        row = [line for line in lines if line.startswith(f"| {WORKING} ")]
+        self.assertEqual(len(row), 1, lines)
+        self.assertRegex(row[0], r"\| rotating · (?:[^|]*, )?locks-released(?:, [^|]*)? *\|")
+
+    def test_render__prints_neither_the_release_reason_nor_a_lock_name(self):
+        """The flag is a constant: the rendered roster holds neither the reason nor fixture-build — free text from run.json would reach the Lead's tick."""
+        text = "\n".join(self.rendered([self.describe(self.given_rotating(released=self.released()))]))
+        self.assertNotIn(self.RELEASE_REASON, text)
+        self.assertNotIn("fixture-build", text)
+
+    # ------------------------------------------------------------ no release record, or no longer rotating
+
+    def test_describe__a_rotating_row_with_no_release_carries_no_locks_released_flag(self):
+        """A rotation with no rotate.released is not flagged — every waiting rotation would read as having freed its locks (green at red — owes its kill first)."""
+        row = self.describe(self.given_rotating())
+        self.assertEqual((row["verdict"], self.has_flag(row)), ("rotating", False))
+
+    def test_describe__a_resumed_rotation_that_still_carries_a_release_has_no_locks_released_flag(self):
+        """Past rotation-resumed, a row still holding rotate.released is not flagged — the flag would follow the session through every unit after the rotation (green at red — owes its kill first)."""
+        given = self.given_rotating(resumed_at=iso(hours_ago(1)), released=self.released())
+        row = self.describe(given, sessions=self.live("busy"))
+        self.assertEqual((row["verdict"], self.has_flag(row)), ("running", False))
+
+    # ------------------------------------------------------------ only an object counts
+
+    def test_describe__a_release_that_is_a_string_earns_no_flag_and_no_error(self):
+        """rotate.released as a string is not a release: rotating, no flag, no exception — a hand-edited value would pass for the tool's record (green at red — owes its kill first)."""
+        row = self.describe(self.given_rotating(released="freed by hand"))
+        self.assertEqual((row["verdict"], self.has_flag(row)), ("rotating", False))
+
+    def test_describe__a_release_that_is_a_list_earns_no_flag_and_no_error(self):
+        """rotate.released as a list is not a release: rotating, no flag, no exception — a list of names would pass for the tool's record (green at red — owes its kill first)."""
+        row = self.describe(self.given_rotating(released=["fixture-build"]))
+        self.assertEqual((row["verdict"], self.has_flag(row)), ("rotating", False))
+
+    def test_describe__a_release_that_is_true_earns_no_flag_and_no_error(self):
+        """rotate.released as true is not a release: rotating, no flag, no exception — a truthiness check would flag it (green at red — owes its kill first)."""
+        row = self.describe(self.given_rotating(released=True))
+        self.assertEqual((row["verdict"], self.has_flag(row)), ("rotating", False))
+
+
+class LocksReleasedTickTests(RosterCase):
+    """A --since tick prints a rotating row that gained rotate.released, though its verdict, units and phase did not change.
+
+    run-roster.py runs as a subprocess with a scratch $HOME and an empty scratch registry, as RegistryStatusTickTests does.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.root.parent / "home"
+        (self.home / ".claude" / "sessions").mkdir(parents=True)
+
+    # ------------------------------------------------------------ given
+
+    def given_rotating_session(self):
+        """WORKING awaiting rotation, started an hour ago and written 10 min ago by the wall clock, no release. Returns (run_dir, run)."""
+        wall = datetime.now(timezone.utc)
+        rotate = {"requested_at": iso(wall - timedelta(minutes=20)), "resumed_at": None, "next_unit": "U2"}
+        return self.given_run(rotate=rotate, started_at=iso(wall - timedelta(hours=1)), updated_at=iso(wall - timedelta(minutes=10)))
+
+    def given_release_recorded(self, run_dir, run):
+        """run.json rewritten with rotate.released added and every other value as it was."""
+        rotate = dict(run["rotate"], released={"by": "owner", "reason": "the rotation waits behind the usage ceiling", "at": run["updated_at"], "locks": ["fixture-build"]})
+        (Path(run_dir) / "run.json").write_text(json.dumps(dict(run, rotate=rotate), indent=2) + "\n")
+
+    # ------------------------------------------------------------ when
+
+    def tick(self):
+        """One `--since` tick on the scratch root, every tick of a test on the same state file."""
+        env = dict(os.environ, HOME=str(self.home), ROBOWRIGHT_SESSIONS_ROOT=str(self.root))
+        done = subprocess.run([sys.executable, str(ROSTER_SCRIPT), "--runs-root", str(self.root), "--no-lead", "--since", str(self.root.parent / "roster-since.json")],
+                              capture_output=True, text=True, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def test_roster__since_prints_a_rotating_row_that_gained_a_release(self):
+        """A release applied between ticks prints the row on the next tick — behind `no change` an Owner-applied release never reaches the Lead."""
+        run_dir, run = self.given_rotating_session()
+        self.tick()
+        self.given_release_recorded(run_dir, run)
+
+        out = self.tick()
+
+        self.assertEqual(len([line for line in out.splitlines() if line.startswith(f"| {WORKING} ")]), 1, out)
+
+
 class RegistryStatusTickTests(RosterCase):
     """D4 · a --since tick prints a row whose `dialog` flag appeared or cleared, and nothing for a busy ↔ shell change.
 

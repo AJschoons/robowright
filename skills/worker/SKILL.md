@@ -466,7 +466,9 @@ single change.
    the turn** — the Stop hook releases on that field, and the Lead (or the Owner) starts a
    fresh session per the profile → Launch, whose preflight resumes
    from `FIRST ACTION`. Every lock `run.json.locks` lists stays held across the rotation: do
-   not release it; the fresh session's take finds it already held. A rotation restarts at the fixed context floor; compaction lands
+   not release it. The fresh session takes each lock by the plugin's rule: it finds the lock
+   already held, or free because the Lead or the Owner released it while the rotation waited.
+   A rotation restarts at the fixed context floor; compaction lands
    above it and is lossy. Only when the brief set it false: continue to the next unit; the
    launcher's compaction override keeps the window small and the PreCompact hook carries
    `FIRST ACTION` across.
