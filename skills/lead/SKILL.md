@@ -182,6 +182,7 @@ By code, at `lead` or `planner`:
 | `budget` | Extend `max_wall_hours` once, by at most the brief's `wall_hours_extension_pct`, with `resume --by lead --decision … --wall-hours <h>` (the tool refuses a second Lead extension or one past the cap), while the budget is still under the brief's warn threshold — the least settled row: if a Robowright Session out of time usually turns out to need a rebrief, the extension only delays the third stop, so note in the ledger which it looked like; or run end-of-stack on the finished units with a plan file for the rest. Expect the last unit to be wanted | Past the allowance, or the budget near its cap |
 | `one-way-door` | The Robowright Session misread the list: the door is not on the brief's authority section, or a settled decision already answers it. Cite the row | A real door. The list is the Owner's by construction |
 | `owner-stop` | Never | Always. If the budget enforcement wrote the STOP, say so and quote its line |
+| `process-died` | Always, once nothing is running for the session (`ListAgents` and the roster): the decision is to restart it. You apply this stop yourself, for a Worker whose process ended without a stop of its own, a usage cap included; a Worker never applies it. Its `resume` resets no counter: `gate_attempts` and the end-of-stack attempt count stand | Never at `lead` or `planner`; at `owner`, as every row |
 | `rebrief` | Never. The finish review found the stack does not do what the plan says, and a rebrief Planner answers that (`### stopped, third time`), whatever the stop count. The tool accepts `resume --by lead` here; never apply it — a resumed `rebrief` makes the verdict advisory | When the rebrief Planner says `owner`, as that section's step 2 routes it |
 
 At `delegation: owner` every row is the Owner's.
@@ -251,7 +252,8 @@ are done; do not revisit them.
   pointing the session at that entry; where the profile has none, hand the Owner the resume
   line with the message above as its first prompt. A launcher refuses to resume a session
   that is still `stopped`: the resume event comes first. A session that stopped during
-  preflight comes back as `briefed`, where a fresh launch is as legal as a resume.
+  preflight comes back as `briefed`, where a fresh launch is as legal as a resume. A session
+  with no transcript to resume gets a fresh resume instead (`orphaned`, below).
 
 ### `stopped`, third time — the rebrief
 
@@ -397,6 +399,23 @@ with no stop and no decision is told exactly that — so there is no nudge text 
 Where the profile names no launcher, the message above is the first prompt, and only a stop
 that a decision answered gets its decision lines. If `run.json` has no `session_id`, the name
 in the roster's last sighting, or the launcher's own picker over the worktree, gets there.
+An orphan with an id to resume still needs no stop.
+
+When neither finds an id, or the transcript cannot be resumed (a Worker run as an in-app
+background task never registers a session id), restart it as a fresh resume, in this order:
+
+1. Confirm nothing is running for it: the `ListAgents` check above.
+2. Where no stop is recorded, apply `session-state.py <session_dir> stop --code process-died
+   --detail <what you saw>`. Never stop a dead process with `budget`: that code is the Worker's
+   own budget stop and your budget gate.
+3. Append the decision to `LEDGER.md`: restart it from its files.
+4. Apply `session-state.py <session_dir> resume --by lead --decision <text>`.
+5. `run-launch.sh --run-dir <session_dir> --resume --fresh --yes`. The launcher refuses it
+   until the newest applied event is that `resume`.
+
+What it costs: the new process has no memory of the old one and starts from `run.json`,
+`LEDGER.md` and `HANDOFF.md`. The stop counts toward the three after which a rebrief is due.
+Where the brief's delegation is `owner`, `resume --by lead` is refused, so the Owner applies it.
 
 ### `done` — intake
 

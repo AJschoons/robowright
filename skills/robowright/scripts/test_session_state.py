@@ -651,6 +651,16 @@ class SessionStateTests(SessionCase):
         (self.dir / "STOP").write_text("")
         self.must("stop", "--code", "owner-stop", "--detail", "x")
 
+    def test_stop__process_died_is_a_known_code_and_records_where_it_stopped(self):
+        """A Worker's process that ended without a stop of its own is recorded by the Lead or the Owner as process-died — without the code a dead Worker could only be stopped under a reason that is not true, and its resume would return it nowhere."""
+        self.given_implementing(unit_ids=("U1",))
+        self.given_unit_closed("U1")
+        self.must("begin-end-of-stack")
+        self.must("stop", "--code", "process-died", "--detail", "the process ended with no stop")
+        run = self.run_json()
+        self.assertEqual((self.state()["state"], run["stop_reason"]["code"], run["stop_reason"]["phase_before"]),
+                         ("stopped", "process-died", "end-of-stack"))
+
     def test_resume__returns_to_the_phase_it_left(self):
         """resume restores phase_before, not implement — an end-of-stack stop would re-enter the unit loop."""
         self.given_implementing(unit_ids=("U1",))
@@ -805,6 +815,28 @@ class SessionStateTests(SessionCase):
         self.given_stopped("base-moved")
         self.must("resume", "--by", "lead", "--decision", "rebased")
         self.assertEqual(self.unit("U1")["gate_attempts"], 1)
+
+    def given_process_died_with_two_holds(self, **fields):
+        """U1 in flight with two HOLD attempts of three, then the Lead's process-died stop."""
+        self.given_implementing(**fields)
+        self.must("unit-start")
+        for _ in range(2):
+            self.given_gate_review("U1", "HOLD")
+            self.must("gate-hold")
+        self.given_stopped("process-died")
+
+    def test_resume__after_process_died_keeps_the_gate_count(self):
+        """A dead process is restarted, not given a new gate budget — a process-died stop and resume would become a way to reset the cap."""
+        self.given_process_died_with_two_holds()
+        self.must("resume", "--by", "lead", "--decision", "restart it")
+        self.assertEqual((self.state()["state"], self.unit("U1")["gate_attempts"]), ("implementing", 2))
+
+    def test_resume__after_process_died_lead_refused_at_delegation_owner(self):
+        """process-died is a stop like any other to who may resume it — at delegation owner the Lead would restart a session it was never delegated."""
+        self.given_process_died_with_two_holds(delegation="owner")
+        self.assert_refused("decider-allowed", "resume", "--by", "lead", "--decision", "restart it")
+        self.must("resume", "--by", "owner", "--decision", "restart it")
+        self.assertEqual(self.state()["state"], "implementing")
 
     # ------------------------------------------------------------ resume --wall-hours (028 D2)
     # Rows: 028 evidence/U2-behaviors.md. D2's guard name and refusal wording are the Session's (BRIEF doors), so a

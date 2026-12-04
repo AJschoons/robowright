@@ -9,6 +9,7 @@
     "base-moved": "base SHA is no longer an ancestor, or another session touched the worktree",
     "budget": "max_wall_hours exceeded, or the profile's budget gate tripped",
     "owner-stop": "<session_dir>/STOP exists",
+    "process-died": "the Worker's process ended without a stop of its own, a usage cap included; the Lead or the Owner applies it, never a Worker",
     "rebrief": "the finish review said the stack does not do what the plan says; never resumed, a rebrief Planner answers it"
   },
 

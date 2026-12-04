@@ -197,6 +197,11 @@ remains stopped until you delete the file and say what happens next. Ending the 
 directly also works, but the Lead then finds an orphaned session rather than a stop with a
 reason.
 
+**Restarting a dead session.** When a Worker's process is gone and it cannot be resumed by id,
+the Lead (or you, where the delegation is `owner`) records a `process-died` stop and a resume,
+then restarts it with `run-launch.sh --resume --fresh`. The new process has no memory of the old
+one: it starts from `run.json`, `LEDGER.md` and `HANDOFF.md`.
+
 **Parking a session.** When a `briefed`, `done` or `stopped` session should be left alone rather
 than launched, resumed or rebriefed, run
 `python3 ~/.claude/skills/robowright/scripts/session-state.py <session_dir> park --by owner --reason "<why>"`.

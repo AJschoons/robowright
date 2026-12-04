@@ -623,3 +623,29 @@ nothing compiling edits one without the other. It is a declared guard against a 
 document role's write grant, the defect a later edit to the replan case would introduce.
 
 No tests deleted.
+
+## A fresh resume
+
+Fourteen tests for `--resume --fresh`, red before the route existed: every one but the plain-resume refusal
+exited 2 on the unknown `--fresh`, and that one lacked the word `--fresh`. One mutation per round to
+`run-launch.sh`, the reddening tests predicted in writing before each, the launcher restored after each. A
+mutation of the state tool for the three `process-died` tests in `test_session_state.py` is recorded with
+that suite's change, which has no ledger. Row ids are those of the fresh-resume section of `BEHAVIORS.md`.
+
+| # | Mutation | Predicted to fail | Observed | Verdict |
+|---|---|---|---|---|
+| FR-M1 | the recorded-resume guard removed | F4, not F6 | F4 (all three Givens) | KILLED |
+| FR-M2 | the refusal of `--fresh` without `--resume` removed | F3 | F3 (all four routes) | KILLED |
+| FR-M3 | the refusal of an id with `--fresh` removed | F10 | F10 | KILLED |
+| FR-M4 | `--fresh` dropped from the no-id refusal | F8 | F8 | KILLED |
+| FR-M5 | `check-op resume` skipped on the fresh path | F6, by its message | F6: the recorded-resume refusal answered instead | KILLED |
+| FR-M6 | the live-session check skipped on the fresh path | F12 | F12 | KILLED |
+| FR-M7 | the newest event read without the `refused` filter | F5 | F5 | KILLED |
+| FR-M8 | the fresh command given `--resume=` and a placeholder id | F1, F2, F9's plan | same | KILLED |
+| FR-M9 | the fresh path never appends `DIRTY_PROMPT` | F7 | F7 | KILLED |
+| FR-M10 | a resume never appends the replaced session's records | F9's start | F9's start | KILLED |
+| FR-M11 | the ledger entry keyed on `--resume` instead of on a resumed id | F11's start | F11's start | KILLED |
+| FR-M12 | a fresh start never pinned | F11's later resume | same (`run.json` has no `session_id` at the Then) | KILLED |
+| FR-M13 | the fresh action chosen by whether `run.json` has a `session_id` | F9's plan, once it asserts the `action:` line | same | KILLED |
+
+No tests deleted.

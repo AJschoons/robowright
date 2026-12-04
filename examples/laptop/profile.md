@@ -44,7 +44,7 @@ Nothing else starts a Worker here, so the Owner's `settings.json` adds the optio
 | To | Command |
 |---|---|
 | Launch a Worker | `run-launch.sh --run-dir <session_dir> --dry-run`, then `--yes` |
-| Resume a stopped Worker | `run-launch.sh --run-dir <session_dir> --resume --yes` — the session's first prompt is `/worker <session_dir>` followed by one of the launcher's two fixed sentences — the newest `LEDGER.md` entry holds the decision, or nothing is waiting — never free text |
+| Resume a stopped Worker | `run-launch.sh --run-dir <session_dir> --resume --yes` — the session's first prompt is `/worker <session_dir>` followed by one of the launcher's two fixed sentences — the newest `LEDGER.md` entry holds the decision, or nothing is waiting — never free text. With no transcript to resume, `--resume --fresh` starts a new process, once a resume is recorded |
 | Record a pasted hand-off | `run-launch.sh --run-dir <session_dir> --pin <id>` — `<id>` from `claude agents --json`, the row whose `cwd` is the worktree |
 | Rotate at a unit boundary | Stop the previous session, then `run-launch.sh --run-dir <session_dir> --rotate --yes` |
 | Stop a live session | `claude stop <id>`, the eight-character id `claude agents --json` prints. The out-of-band stop a Worker honours is `<session_dir>/STOP` |

@@ -34,7 +34,8 @@
 # uncommitted work is the resumed Robowright Session's own and the prompt says so; a launch, rotate or
 # resume that session-state.py check-op says is not legal from the stored state
 # (robowright skill, STATES.md); a STOP file; a live Claude session already in that worktree;
-# --resume with no session id to resume; a Worker whose run.json locks
+# --resume with no session id to resume, unless --fresh; --fresh without --resume, or with an id; --resume --fresh
+# unless the newest applied event in events.jsonl is resume; a Worker whose run.json locks
 # names a lock that another Robowright Session holds; a non-null run.json `mcp_config` (retired: `mcp`
 # replaced it); an `mcp` that is not a list of picks; an `mcp` pick whose server, workflow or allow
 # rule the approved list does not allow, or whose binary is missing or outside its pin; an approved
@@ -49,6 +50,7 @@
 #   run-launch.sh --run-dir <dir> --dry-run                            plan only
 #   run-launch.sh --run-dir <dir> --resume                             resume run.json's session_id
 #   run-launch.sh --run-dir <dir> --resume <session-id> --yes                     resume a named session
+#   run-launch.sh --run-dir <dir> --resume --fresh --yes               resume in a new process, no transcript
 #   run-launch.sh --run-dir <dir> --rotate --yes                       fresh session at a unit boundary
 #   run-launch.sh --run-dir <dir> --pin <background id | sessionId>    record a pasted hand-off
 #   run-launch.sh --planner brief   --project <project dir> --slug <slug> --dry-run
@@ -139,6 +141,11 @@
 #   --resume [id]         resume instead of launch; id defaults to run.json's session_id. A
 #                         stopped session is refused until whoever decided has applied
 #                         `session-state.py <dir> resume --by <owner|lead> --decision <text>`
+#   --fresh               with --resume, and no id: start a NEW process with the resume prompt
+#                         and no transcript, named as a launch is, for a session with no transcript
+#                         to resume. It needs a recorded resume: the newest applied event in
+#                         events.jsonl is `resume` (after a `process-died` stop where none was
+#                         recorded). Refused without --resume, and with an id
 #   --rotate              start a FRESH session for a Robowright Session that requested rotation at a
 #                         unit boundary (state awaiting-rotation). Same fixed prompt as a launch; the preflight sees the request
 #                         and continues from HANDOFF.md FIRST ACTION. Stop the previous session
@@ -227,6 +234,7 @@ NAME=""
 RESUME="false"
 ROTATE="false"
 RESUME_ID=""
+FRESH="false"
 PIN="false"
 PIN_ID=""
 NAME_GIVEN="false"
@@ -257,6 +265,7 @@ while [ $# -gt 0 ]; do
         --resume)
             RESUME="true"
             if [ $# -gt 1 ] && [ "${2#-}" = "$2" ]; then RESUME_ID="$2"; shift 2; else shift; fi ;;
+        --fresh)    FRESH="true"; shift ;;
         --rotate)   ROTATE="true"; shift ;;
         --pin)
             PIN="true"
@@ -282,6 +291,12 @@ command -v git >/dev/null || { echo "git not found" >&2; exit 1; }
 OWNER_GIT="$HERE/owner_git.py"
 show() { python3 "$OWNER_GIT" show; }
 fail() { printf 'refusing: %s\n' "$*" | show >&2; exit 1; }
+
+# A fresh resume is a resume that declines the transcript, so it needs --resume and takes no id.
+if [ "$FRESH" = "true" ]; then
+    [ "$RESUME" = "true" ] || fail "--fresh starts a resumed session with no transcript; it needs --resume: --resume --fresh"
+    [ -z "$RESUME_ID" ] || fail "--resume $RESUME_ID --fresh both names a transcript and declines it: drop the id or --fresh"
+fi
 
 # The session can plant a link or a FIFO at any name in its folder and worktree, and this script runs outside the
 # sandbox: every file it writes there goes through session_write.py.
@@ -1468,14 +1483,22 @@ fi
 if [ "$RESUME" = "true" ]; then
     if [ -n "$RESUME_ID" ]; then
         [[ "$RESUME_ID" =~ $SESSION_UUID_FORM ]] || fail "--resume takes a session UUID (got '$RESUME_ID')"
-    else
+    elif [ "$FRESH" != "true" ]; then
         RESUME_ID="$RUN_SESSION_ID"
-        [ -n "$RESUME_ID" ] || fail "--resume needs a session id: none given and run.json has no session_id (run-roster.py --json shows it when a session was seen)"
+        [ -n "$RESUME_ID" ] || fail "--resume needs a session id: none given and run.json has no session_id (run-roster.py --json shows it when a session was seen). With no transcript to resume, record a resume and use --resume --fresh"
         [[ "$RESUME_ID" =~ $SESSION_UUID_FORM ]] || fail "run.json 'session_id' must be a session UUID (got '$RESUME_ID')"
     fi
     # A stopped session is resumable only once its decision is recorded: whoever decided applies
     # `session-state.py <dir> resume --by <owner|lead> --decision <text>` first.
     check_op "$SESSION_DIR" resume ""
+    # Which resume this is: a `resume` event means a decision is waiting in LEDGER.md; anything
+    # else, or no log at all, means the process ended with neither a stop nor a decision.
+    # Refused events never applied, so they are skipped; a corrupt log never reaches this line,
+    # because check-op above refuses the resume outright.
+    LAST_EVENT="$(jq -r 'select(.refused != true) | .event' "$SESSION_DIR/events.jsonl" 2>/dev/null | tail -1 || true)"
+    # The registry cannot see an in-app background task, so a decider's resume event is the record that the old process is gone.
+    [ "$FRESH" != "true" ] || [ "$LAST_EVENT" = "resume" ] \
+        || fail "--resume --fresh needs a recorded resume, the record that the old process is gone. Where no stop is recorded, apply session-state.py $SESSION_DIR stop --code process-died --detail <what you saw>; then its resume --by <owner|lead> --decision <text>"
 elif [ "$ROTATE" = "true" ]; then
     check_op "$SESSION_DIR" rotate ""
 else
@@ -1507,13 +1530,14 @@ done
 NAME="${NAME:-$(printf 'worker-%s-%s' "$MODEL" "$UNIT_ID" | tr '[:upper:]' '[:lower:]')}"
 MARKER="$WORKTREE/.claude/autonomous-run"
 
-if [ "$RESUME" = "true" ]; then
+if [ "$RESUME" = "true" ] && [ "$FRESH" = "true" ]; then
+    # A new process with no transcript: named as a launch is, and told a decision is waiting.
+    ACTION="resume (fresh session)"
+    RESUME_PROMPT="$RESUME_PROMPT_ANSWERED"
+    [ -z "$DIRTY" ] || RESUME_PROMPT="$RESUME_PROMPT $DIRTY_PROMPT"
+    CMD=(claude --bg --model "$MODEL" "${SESSION_FLAGS[@]}" --name "$NAME" "/worker $SESSION_DIR $RESUME_PROMPT")
+elif [ "$RESUME" = "true" ]; then
     ACTION="resume session $RESUME_ID"
-    # Which resume this is: a `resume` event means a decision is waiting in LEDGER.md; anything
-    # else, or no log at all, means the process ended with neither a stop nor a decision.
-    # Refused events never applied, so they are skipped; a corrupt log never reaches this line,
-    # because check-op above refuses the resume outright.
-    LAST_EVENT="$(jq -r 'select(.refused != true) | .event' "$SESSION_DIR/events.jsonl" 2>/dev/null | tail -1 || true)"
     if [ "$LAST_EVENT" = "resume" ]; then
         RESUME_PROMPT="$RESUME_PROMPT_ANSWERED"
     else

@@ -271,6 +271,157 @@ class ResumeTests(LauncherCase):
         self.assertEqual(code, 0, out)
         self.assertRegex(out, r"--resume=\S+ /worker " + re.escape(str(self.run_dir)) + r" Resume this Robowright Session:")
 
+    # ------------------------------------------------------------ the fresh resume
+    # A Worker run as an in-app background task never registers a session id, so a dead one cannot be woken by
+    # id. `--resume --fresh` starts a new process with the resume prompt, once a decider's resume event records
+    # that the old process is gone (BEHAVIORS.md, the fresh resume section).
+
+    def refusal(self, out):
+        """The launcher's `refusing:` line, or "" when it printed none."""
+        return next((line for line in out.splitlines() if line.startswith("refusing:")), "")
+
+    def assert_refused(self, code, out, *words):
+        """Exit 1, each of `words` on the `refusing:` line, and no command planned."""
+        self.assertEqual(code, 1, out)
+        for word in words:
+            self.assertIn(word, self.refusal(out), out)
+        self.assertNotIn("command:", out)
+
+    def command_line(self, out):
+        """The plan's `command:` line, or "" when it printed none."""
+        return next((line for line in out.splitlines() if line.startswith("command:")), "")
+
+    def given_recorded_resume(self, phase="end-of-stack", **fields):
+        """A session on opus stopped in `phase` (`end-of-stack` or `implement`) and resumed by the Owner: the newest
+        applied event in events.jsonl is `resume`. The stop's code is incidental; any stop and its resume record it."""
+        self.given_implementing(model="opus", **fields)
+        if phase == "end-of-stack":
+            self.given_unit_closed("U1")
+            self.given_unit_closed("U2")
+            self.must("begin-end-of-stack")
+        self.must("stop", "--code", "verification-failed", "--detail", "why")
+        self.must("resume", "--by", "owner", "--decision", "take route B")
+        self.assertEqual(self.run_json()["phase"], phase)
+
+    def assert_plans_a_fresh_session(self, code, out):
+        """Exit 0; the command starts a new session under the name a launch gives this one (`worker-<model>-<unit>`),
+        resumes no transcript, and carries the answered resume prompt; the plan's action says it is a fresh resume."""
+        self.assertEqual(code, 0, out)
+        command = self.command_line(out)
+        self.assertNotIn("--resume", command)
+        self.assertIn(" --name worker-opus-sample-001-x ", command)
+        self.assertIn(" /worker %s Resume this Robowright Session: the decision that answered your stop" % self.run_dir, command)
+        self.assertIn("\naction:    resume (fresh session)\n", out)
+
+    def test_launcher__a_fresh_resume_starts_a_new_named_session_with_the_answered_prompt__from_end_of_stack(self):
+        """A dead Worker with no id to wake is restarted as a new process under its launch name, sent by the resume prompt to the decision in LEDGER.md and to HANDOFF.md; a `--resume=` in that command names a transcript that does not exist, and the orphan prompt would tell it no decision is waiting."""
+        self.given_worktree()
+        self.given_recorded_resume("end-of-stack")
+        code, out = self.plan("--resume", "--fresh")
+        self.assert_plans_a_fresh_session(code, out)
+
+    def test_launcher__a_fresh_resume_starts_a_new_named_session_with_the_answered_prompt__from_implementing(self):
+        """The fresh resume is legal from every state a resume is, so a Worker that died in the unit loop restarts the same way as one that died in end-of-stack."""
+        self.given_worktree()
+        self.given_recorded_resume("implement")
+        code, out = self.plan("--resume", "--fresh")
+        self.assert_plans_a_fresh_session(code, out)
+
+    def test_launcher__fresh_without_resume_is_refused_naming_resume__on_every_route(self):
+        """`--fresh` only says which resume to run; a launch, a rotation, a pin or a document role that took it would start something the Lead did not ask for while the flag claimed a fresh resume."""
+        self.given_worktree()
+        self.given_run()
+        self.given_project()
+        with self.subTest(route="launch"):
+            code, out = self.plan("--fresh")
+            self.assert_refused(code, out, "--resume")
+        with self.subTest(route="rotate"):
+            code, out = self.plan("--fresh", "--rotate")
+            self.assert_refused(code, out, "--resume")
+        with self.subTest(route="pin"):
+            code, out = self.launch("--fresh", "--pin", NEW_ID)
+            self.assert_refused(code, out, "--resume")
+        with self.subTest(route="brief"):
+            code, out = self.doc_plan("--brief", "--slug", "sample-003-z", "--fresh")
+            self.assert_refused(code, out, "--resume")
+
+    def test_launcher__a_fresh_resume_is_refused_without_a_recorded_resume__naming_the_state_tool_s_stop_and_resume(self):
+        """The launcher cannot see an in-app background task that is still alive, so a decider's resume event, the newest one applied, is the only record that the old process is gone; without it a fresh resume could start a second Worker beside a live one. The refusal says how to record it."""
+        self.given_worktree()
+        with self.subTest("implementing, nothing stopped"):
+            self.given_implementing(model="opus")
+            code, out = self.plan("--resume", "--fresh")
+            self.assert_refused(code, out, "session-state.py", "stop --code process-died", "resume")
+        with self.subTest("an earlier resume, then a unit started"):
+            (self.run_dir / "events.jsonl").unlink()
+            self.given_recorded_resume("implement")
+            self.must("unit-start")
+            code, out = self.plan("--resume", "--fresh")
+            self.assert_refused(code, out, "session-state.py", "stop --code process-died", "resume")
+        with self.subTest("briefed, with no event log"):
+            (self.run_dir / "events.jsonl").unlink()
+            self.given_run(model="opus")
+            code, out = self.plan("--resume", "--fresh")
+            self.assert_refused(code, out, "session-state.py", "stop --code process-died", "resume")
+
+    def test_launcher__a_refused_event_after_the_resume_leaves_the_resume_recorded(self):
+        """A refused event never applied, so it says nothing about the process; read as the newest event, it would refuse a session its decider has already resumed."""
+        self.given_worktree()
+        self.given_recorded_resume("end-of-stack")
+        refused = subprocess.run([sys.executable, str(STATE_TOOL), str(self.run_dir), "unit-start"], capture_output=True, text=True, env=self.env)
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        newest = json.loads((self.run_dir / "events.jsonl").read_text().splitlines()[-1])
+        self.assertEqual((newest["event"], newest.get("refused")), ("unit-start", True))
+        code, out = self.plan("--resume", "--fresh")
+        self.assertEqual(code, 0, out)
+
+    def test_launcher__a_fresh_resume_of_a_stopped_session_is_refused_by_check_op_first(self):
+        """A stopped session's decision is not recorded yet and the state tool is what says so; the recorded-resume refusal in its place would send the Lead to record a second stop over the first."""
+        self.given_worktree()
+        self.given_implementing(model="opus")
+        self.must("stop", "--code", "verification-failed", "--detail", "why")
+        code, out = self.plan("--resume", "--fresh")
+        self.assert_refused(code, out, "session-state.py check-op resume said no")
+        self.assertNotIn("process-died", self.refusal(out))
+
+    def test_launcher__a_fresh_resume_over_uncommitted_work_plans_it_and_tells_the_new_process(self):
+        """The work a dead process left uncommitted belongs to the session being resumed: the Lead sees it in the plan, and a new process not told of it could run git checkout over it."""
+        self.given_worktree()
+        self.given_recorded_resume("end-of-stack")
+        (self.worktree / "draft.txt").write_text("half a change\n")
+        code, out = self.plan("--resume", "--fresh")
+        self.assertEqual(code, 0, out)
+        self.assertIn("\ndirty:     ", out)
+        self.assertIn("?? draft.txt", out)
+        command = self.command_line(out)
+        self.assertIn(" /worker %s Resume this Robowright Session: the decision that answered your stop" % self.run_dir, command)
+        self.assertTrue(command.endswith(
+            " The worktree has uncommitted changes from before the process ended: inspect them with git status and git diff,"
+            " keep what belongs to the unit in flight, and never run git checkout -- over them."), command)
+
+    def test_launcher__a_resume_with_no_session_id_is_refused_naming_fresh(self):
+        """With no id to wake, the refusal is where the Lead learns the way on; one that names only the roster leaves a session that never registered an id with no route back."""
+        self.given_worktree()
+        self.given_recorded_resume("end-of-stack")
+        code, out = self.plan("--resume")
+        self.assert_refused(code, out, "needs a session id", "--fresh")
+
+    def test_launcher__an_id_and_fresh_together_are_refused_naming_both(self):
+        """`--resume <id>` names a transcript to continue and `--fresh` declines one; honouring either silently starts a session the Lead did not ask for."""
+        self.given_worktree()
+        self.given_recorded_resume("end-of-stack", session_id=OLD_ID)
+        code, out = self.plan("--resume", NEW_ID, "--fresh")
+        self.assert_refused(code, out, "--fresh", NEW_ID)
+
+    def test_launcher__a_live_session_in_the_worktree_refuses_a_fresh_resume(self):
+        """A recorded resume is the decider's belief that the old process is gone; a live session the registry does show in the worktree outranks it, or two Workers commit over each other."""
+        self.given_worktree()
+        self.given_recorded_resume("end-of-stack")
+        (self.home / ".claude/sessions/live.json").write_text(json.dumps(
+            {"name": "worker-opus-sample-001-x", "cwd": str(self.worktree), "pid": os.getpid(), "sessionId": NEW_ID, "status": "idle"}))
+        code, out = self.plan("--resume", "--fresh")
+        self.assert_refused(code, out, "a live Claude session is already in %s" % self.worktree)
+
 
 class DocumentOnlyTests(LauncherCase):
     def test_launcher__robowright_json_outranks_the_profile_and_the_flag_outranks_robowright_json(self):
@@ -1133,6 +1284,74 @@ class PreviousSessionLedgerTests(LauncherCase):
         self.assertEqual(code, 0, out)
         self.assertNotEqual(self.stub_calls.read_text(), "")
         self.assertIn("could not append the previous session's records", out)
+
+    # ------------------------------------------------------------ the fresh resume (ResumeTests holds the rest)
+
+    given_recorded_resume = ResumeTests.given_recorded_resume
+    command_line = ResumeTests.command_line
+
+    def given_previous_session_resumed_at_end_of_stack(self):
+        """given_previous_session taken to end-of-stack, stopped and resumed by the Owner: OLD_ID, pinned in run.json,
+        is the session a fresh resume replaces."""
+        self.given_previous_session()
+        self.given_unit_closed("U2")
+        self.must("begin-end-of-stack")
+        self.must("stop", "--code", "verification-failed", "--detail", "why")
+        self.must("resume", "--by", "owner", "--decision", "take route B")
+
+    def given_registering_stub(self):
+        """LaunchIndexTests' stub: it registers the session it "started", as `claude --bg` does, so the launcher can read the full id back."""
+        self.set_stub(
+            'printf "%%s\\n" "$@" >> "%s"\n'
+            'printf \'{"sessionId": "%s", "cwd": "%%s"}\\n\' "$PWD" > "$HOME/.claude/sessions/bbbb2222.json"\n'
+            'echo "backgrounded · bbbb2222 · worker"' % (self.stub_calls, NEW_ID))
+
+    def test_launcher__a_fresh_resume_of_a_session_with_an_id_plans_a_new_session__never_that_id(self):
+        """`--fresh` is also the way past a transcript that cannot be resumed, so an id in run.json changes nothing: the plan starts a new named session with the answered resume prompt, and no `--resume=` on the old one."""
+        self.given_previous_session_resumed_at_end_of_stack()
+
+        code, out = self.plan("--resume", "--fresh")
+
+        self.assertEqual(code, 0, out)
+        command = self.command_line(out)
+        self.assertNotIn("--resume", command)
+        self.assertRegex(command, r" --name worker-[a-z0-9.-]+-sample-001-x ")
+        self.assertIn(" /worker %s Resume this Robowright Session: the decision that answered your stop" % self.run_dir, command)
+        self.assertIn("\naction:    resume (fresh session)\n", out)
+
+    def test_launcher__a_fresh_resume_appends_the_replaced_session_s_records_to_the_ledger(self):
+        """The replaced session ended without its hook and the new one runs under another id, so, as on a rotation, this start is the last moment its requests can reach the ledger."""
+        self.given_previous_session_resumed_at_end_of_stack()
+
+        self.start("--resume", "--fresh")
+
+        self.assertEqual(self.previous_session_records(), [("worker", "claude-opus-5-5", 2)])
+
+    def test_launcher__a_fresh_resume_is_recorded_in_the_session_ledger_as_a_launch_is(self):
+        """A fresh resume starts a new session under the launch name, so its LEDGER.md entry is a launch's: the name to attach to, never a `resumed session:` line naming a transcript it did not continue."""
+        self.given_worktree()
+        self.given_recorded_resume("end-of-stack")
+        self.given_registering_stub()
+
+        self.start("--resume", "--fresh")
+
+        entry = self.ledger()[self.ledger().rindex("\n## "):]
+        self.assertRegex(entry, r"^\n## .* — resume \(fresh session\) via run-launch\.sh\n")
+        self.assertIn("\n- session name: worker-opus-sample-001-x\n", entry)
+        self.assertNotIn("- resumed session:", entry)
+
+    def test_launcher__a_fresh_resume_pins_its_new_session_so_a_later_resume_wakes_it_by_id(self):
+        """After a fresh resume the new session is the one to wake; left unpinned, its next stop would leave the Lead with no id once more."""
+        self.given_worktree()
+        self.given_recorded_resume("end-of-stack")
+        self.given_registering_stub()
+        self.start("--resume", "--fresh")
+        self.assertEqual(self.run_json()["session_id"], NEW_ID)
+
+        code, out = self.plan("--resume")
+
+        self.assertEqual(code, 0, out)
+        self.assertIn(" --resume=%s " % NEW_ID, out)
 
 
 # ================================================================== P2 · project on --pin, a soft capture after launch, the desktop regex

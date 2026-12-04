@@ -754,6 +754,7 @@ Combinations run.json can hold and the machine cannot produce. The tool refuses 
 | `base-moved` | Base SHA is no longer an ancestor, or another session touched the worktree |
 | `budget` | max_wall_hours exceeded, or the profile's budget gate tripped |
 | `owner-stop` | &lt;session_dir&gt;/STOP exists |
+| `process-died` | The Worker's process ended without a stop of its own, a usage cap included; the Lead or the Owner applies it, never a Worker |
 | `rebrief` | The finish review said the stack does not do what the plan says; never resumed, a rebrief Planner answers it |
 
 The Lead may decide a stop only at `delegation: lead` or `delegation: planner`, never for `owner-stop`, and not on stop 3 since the last rebrief.

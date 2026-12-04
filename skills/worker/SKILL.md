@@ -58,7 +58,7 @@ Only the first ~5k tokens of this file survive compaction. These eight rules are
    `evidence/<name>.md`, written once, and is cited by path; the heading's time is the output
    of `date '+%Y-%m-%d %H:%M'` run at write time, never inferred — `events.jsonl`'s `at` is the
    clock of record); `HANDOFF.md` the cold-start doc,
-   rewritten at unit boundaries only. Nothing large enters this context: a build or test log is
+   rewritten at unit boundaries and through Phase 3. Nothing large enters this context: a build or test log is
    read the one sanctioned way the project hook names (→ Build, → Tests) — a script, a
    result-file query, or the `log-reader` agent — never by `grep`/`cat`/`Read`; a UI dump by
    the hook's predicates (→ Device) or the `ui-tree-reader` agent; `run.json` by `jq` for the
@@ -178,7 +178,8 @@ Only the first ~5k tokens of this file survive compaction. These eight rules are
                   ~/.claude/skills/robowright/STATES.md)
   events.jsonl    every state event applied or refused, appended by session-state.py
   LEDGER.md       append-only log; one entry per gate, review, assumption, parked item
-  HANDOFF.md      cold-start doc; rewritten at every unit boundary (templates/HANDOFF.md)
+  HANDOFF.md      cold-start doc; rewritten at every unit boundary and through Phase 3
+                  (templates/HANDOFF.md)
   HANDBACK.md     what the plan inherits; written once at Phase 4 (templates/HANDBACK.md)
   PLAN-REVIEW.md  the plan review's verdict, written by planner-review at Phase 4 (and per
                   unit at Phase 2 step 8 under plan_review: per-unit)
@@ -205,7 +206,9 @@ work around it.
    `run.json.locks` lists; the device lease is not re-claimed, except as step 1a says) and
    step 7a, and go to
    "Compaction, rotation, and resumption". Before acting, re-read the Non-negotiables above and the phase step you were
-   in — a resumed session that skims them loses exactly the rules it is about to break. Every
+   in — a resumed session that skims them loses exactly the rules it is about to break. A resume
+   may be a fresh process with no transcript: then you know only what `run.json`, `LEDGER.md` and
+   `HANDOFF.md` say (rule 1), and you read the Non-negotiables and the phase step for the first time. Every
    script this handbook names lives at the exact path it is written with: run that path before
    recording a tool as missing. Otherwise:
    `<session_dir>/BRIEF.md` exists and `run.json` is absent or `phase` is not `done`. If
@@ -526,6 +529,12 @@ code; a waiver without those lines is a run not done.
 
 Apply `state begin-end-of-stack` — refused while any unit is not `done`.
 
+**`FIRST ACTION` follows the phase.** A process that dies here may be restarted with no
+transcript, and it continues from `HANDOFF.md`'s `FIRST ACTION` alone. So rewrite `FIRST ACTION`
+after the ledger entry of every review attempt, after every fix commit of step 2's loop, and as
+each of steps 3–8 closes. Name the next step, the exact command it runs and the tip it applies
+to: the findings still to fix, the move and re-review still owed, or step 3 after an `ADVANCE`.
+
 1. **Whole-change adversarial review.** One `reviewer-adversarial` agent on
    `prompts/ADVERSARIAL-REVIEW.md` with the full diff `<base_sha>..<tip>`, the brief's
    invariants and hotspots, the list of suites already run, the Review Overlay paths from the
@@ -783,7 +792,9 @@ waking you, which puts `phase` back where the stop left it. You never apply `res
 yourself. On waking: `state status` to confirm you are no longer `stopped`, append the answer
 to the ledger as a decision naming who decided; take every lock `run.json.locks` lists again,
 by the platform plugin §6 liveness rule — the stop released them; when `run.json.depends_on` is
-non-empty, run Phase 0 step 7a again; then continue from `HANDOFF.md`'s `FIRST ACTION`. A rebriefed
+non-empty, run Phase 0 step 7a again; then continue from `HANDOFF.md`'s `FIRST ACTION`. The
+process woken may be a fresh one with no transcript, started for a session that has none to
+resume: it has only what `run.json`, `LEDGER.md` and `HANDOFF.md` say (rule 1). A rebriefed
 Robowright Session (`BRIEF.md` has a `## Rebrief <n>` section) starts as a rotation: read that
 section first, then FIRST ACTION.
 

@@ -37,7 +37,7 @@ line names, then gives the Lead the session's id for `--pin`. Dry-run first, alw
 |---|---|
 | Hand off a Worker | `run-launch.sh --run-dir <session_dir> --dry-run`, then `--yes`; the Owner pastes the printed line |
 | Record a pasted hand-off | `run-launch.sh --run-dir <session_dir> --pin <id>` — `<id>` from `claude agents --json`, the row whose `cwd` is the worktree |
-| Resume a stopped Worker | `run-launch.sh --run-dir <session_dir> --resume --yes`, pasted the same way — the first prompt is `/worker <session_dir>` followed by one of the launcher's two fixed sentences — the newest `LEDGER.md` entry holds the decision, or nothing is waiting |
+| Resume a stopped Worker | `run-launch.sh --run-dir <session_dir> --resume --yes`, pasted the same way — the first prompt is `/worker <session_dir>` followed by one of the launcher's two fixed sentences — the newest `LEDGER.md` entry holds the decision, or nothing is waiting. With no transcript to resume, `--resume --fresh` starts a new process, once a resume is recorded |
 | Rotate at a unit boundary | Stop the previous session, then `run-launch.sh --run-dir <session_dir> --rotate --yes`, pasted the same way |
 | Stop a live session | `claude stop <id>`, the eight-character id `claude agents --json` prints. The out-of-band stop a Worker honours is `<session_dir>/STOP` |
 | Start a Planner or the Lead by hand | `role-start planner [project]` · `role-start lead [project]` |
