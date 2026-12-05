@@ -18,7 +18,7 @@ Machine facts come from `~/.claude/robowright/launch.json` → `roles`, so the s
 | R2.2 | a settings file without that role keeps the default, and says so | robowright.json has no models.lead | `role-start lead sample` | `--model opus`; stderr names the missing key | Assumed |
 | R3.1 | a project with no settings file is refused | `<root>/typo/` has no robowright.json | `role-start lead typo` | exit 4, stderr names the path, claude not run | Assumed: a typo must not silently launch on defaults |
 | R4.1 | effort rides on --settings too, keyed by the model's id | model opus, effort medium | `role-start lead` | `--settings` is JSON with effortLevel medium and modelSettings["claude-opus-5-5"].effortLevel medium | launcher `effort_settings` |
-| R4.1a | sonnet and haiku key their current ids | models.lead = sonnet, then haiku | `role-start lead sample` | modelSettings key is `claude-sonnet-5-5`, then `claude-haiku-5-5` | Anthropic models overview, 2026-10-12 |
+| R4.1a | sonnet, haiku and fable key their current ids | models.lead = sonnet, then haiku, then fable | `role-start lead sample` | modelSettings key is `claude-sonnet-5-5`, then `claude-haiku-5-5`, then `claude-fable-5-2` | Anthropic models overview, 2026-10-12; fable 2026-12-04 |
 | R4.2 | an alias the map does not know is used as written | models.lead = `claude-x-9` | `role-start lead sample` | modelSettings key is `claude-x-9` | launcher `effort_settings` |
 | R5.1 | an unknown role is a usage error | roles planner, lead | `role-start boss` | exit 2, stderr lists `lead` and `planner`, claude not run | Assumed |
 | R6.1 | --dry-run prints and does not launch | any | `role-start lead --dry-run` | stdout has the command line; claude not run; exit 0 | launcher convention (dry-run first) |

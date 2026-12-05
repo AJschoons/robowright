@@ -84,7 +84,7 @@ class PricingCase(unittest.TestCase):
         return prices, err.getvalue()
 
 
-# ------------------------------------------------------------ R1 · the longest matching prefix wins, whatever the key order
+# ------------------------------------------------------------ R1 · the longest matching prefix wins, whatever the key order; a key never ends mid-number
 
 class PrefixMatchTests(PricingCase):
     def test_the_longer_prefix_wins__when_it_is_listed_after_the_shorter_one(self):
@@ -110,6 +110,20 @@ class PrefixMatchTests(PricingCase):
         prices = PRICING.load(self.given_longer_listed_first())
 
         self.assertEqual(prices.rates("claude-opus-5-20260101"), SHORTER_ROW)
+
+    def test_a_key_does_not_match_an_id_that_continues_its_last_number(self):
+        """claude-x-4-1 is a raw prefix of claude-x-4-10, a different model; a raw-prefix loader prices 4.10 at 4.1's row (Owner's call, 2026-12-05: a key never matches mid-number)."""
+        prices = PRICING.load(self.given_pricing({"claude-x-4": SHORTER_ROW, "claude-x-4-1": LONGER_ROW}))
+
+        self.assertEqual(prices.rates("claude-x-4-10"), SHORTER_ROW)
+        self.assertEqual(prices.rates("claude-x-4-1-20250805"), LONGER_ROW)
+
+    def test_an_id_whose_key_is_followed_by_a_bracket_or_an_at_sign_takes_the_key_s_row(self):
+        """Declared guard: a boundary of `-` only would send ids carrying a context tag or a vendor date to the default; only a non-digit next character ends a key (Owner's call, 2026-12-05)."""
+        prices = PRICING.load(self.given_pricing({"claude-x-5-5": LONGER_ROW}))
+
+        self.assertEqual(prices.rates("claude-x-5-5[1m]"), LONGER_ROW)
+        self.assertEqual(prices.rates("claude-x-5-5@20260101"), LONGER_ROW)
 
 
 # ------------------------------------------------------------ R2 · an id no prefix matches takes the default row
@@ -249,29 +263,96 @@ class ShippedFileTests(unittest.TestCase):
         self.assertEqual(self.shipped_rates("claude-haiku-5-5"),
                          {"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write_5m": 0.125, "cache_write_1h": 0.20})
 
+    def test_fable_5_2_is_priced_at_its_own_row__not_the_fable_5_row_its_id_extends(self):
+        """claude-fable-5 prefixes claude-fable-5-2, so without its own row every Fable 5.2 token is priced at Fable 5's rates: input and output 25% high, cache reads, the largest token class, $1.00 instead of $0.20 (pricing page, 2026-12-04: 0.025x base)."""
+        self.assertEqual(self.shipped_rates("claude-fable-5-2"),
+                         {"input": 8.00, "output": 40.00, "cache_read": 0.20, "cache_write_5m": 10.00, "cache_write_1h": 16.00})
+
+    def test_each_mythos_version_is_priced_at_its_own_row(self):
+        """No key prefixed a Mythos id, so each fell to the Opus 5 default; 5.2 and 5.1 read cache at 0.025x base, 5 at 0.1x (pricing page, 2026-12-04)."""
+        for model, row in (
+            ("claude-mythos-5-2", {"input": 8.00, "output": 40.00, "cache_read": 0.20, "cache_write_5m": 10.00, "cache_write_1h": 16.00}),
+            ("claude-mythos-5-1", {"input": 10.00, "output": 50.00, "cache_read": 0.25, "cache_write_5m": 12.50, "cache_write_1h": 20.00}),
+            ("claude-mythos-5", {"input": 10.00, "output": 50.00, "cache_read": 1.00, "cache_write_5m": 12.50, "cache_write_1h": 20.00}),
+        ):
+            with self.subTest(model=model):
+                self.assertEqual(self.shipped_rates(model), row)
+
+    def test_a_dated_fable_5_or_mythos_5_id_takes_its_own_row__not_the_5_2_row_whose_key_starts_its_date(self):
+        """claude-fable-5-2 is a raw prefix of claude-fable-5-20260301, so a raw-prefix loader prices a dated Fable 5 id at Fable 5.2's row, cache reads 5x low (pricing page, 2026-12-04; Owner's call, 2026-12-05)."""
+        fable_5 = {"input": 10.00, "output": 50.00, "cache_read": 1.00, "cache_write_5m": 12.50, "cache_write_1h": 20.00}
+        fable_5_2 = {"input": 8.00, "output": 40.00, "cache_read": 0.20, "cache_write_5m": 10.00, "cache_write_1h": 16.00}
+        for model, row in (
+            ("claude-fable-5-20260301", fable_5),
+            ("claude-mythos-5-20260301", fable_5),
+            ("claude-fable-5-2-20261201", fable_5_2),
+        ):
+            with self.subTest(model=model):
+                self.assertEqual(self.shipped_rates(model), row)
+
+    def test_an_older_model_s_id__dated_or_bare__is_priced_at_its_own_row__not_a_shorter_prefix_s(self):
+        """Older transcripts still carry Opus 4.x and Sonnet 4.x ids, which fell to the Opus 5 default; claude-opus-4 prefixes every Opus 4.x id at 15/75, so Opus 4.5 and later need their own 5/25 rows (pricing page, 2026-12-04)."""
+        opus_4_5 = {"input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_write_5m": 6.25, "cache_write_1h": 10.00}
+        opus_4 = {"input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_write_5m": 18.75, "cache_write_1h": 30.00}
+        sonnet_4 = {"input": 3.00, "output": 15.00, "cache_read": 0.30, "cache_write_5m": 3.75, "cache_write_1h": 6.00}
+        for model, row in (
+            ("claude-opus-4-5-20251101", opus_4_5),
+            ("claude-opus-4-8", opus_4_5),
+            ("claude-opus-4-1-20250805", opus_4),
+            ("claude-opus-4-20250514", opus_4),
+            ("claude-sonnet-4-6", sonnet_4),
+            ("claude-sonnet-4-5-20250929", sonnet_4),
+            ("claude-sonnet-4-20250514", sonnet_4),
+        ):
+            with self.subTest(model=model):
+                self.assertEqual(self.shipped_rates(model), row)
+
+    def test_an_id_no_key_prefixes_is_priced_at_opus_5_5__while_an_opus_5_id_keeps_the_opus_5_row(self):
+        """An unknown id is likelier a newer model than Opus 5, two releases old, so the fallback is the current Opus; Opus 5 itself is still priced at its own row (pricing page, 2026-12-04; Owner's call, 2026-12-05)."""
+        self.assertEqual(self.shipped_rates("claude-sample-9"),
+                         {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write_5m": 5.00, "cache_write_1h": 8.00})
+        self.assertEqual(self.shipped_rates("claude-opus-5-20260101"),
+                         {"input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_write_5m": 6.25, "cache_write_1h": 10.00})
+
     def test_the_shipped_file_is_found_by_default_and_holds_the_current_rows(self):
-        """The shipped file carries run-cost.py's six rows at the accounting base (:46-54), Sonnet 5.5 and Haiku 5.5 added 2026-10-12, and the Opus 5 fallback (:56), dated with a source — a slipped digit mis-prices every report (U2 row; default row assumed Q1)."""
+        """The shipped file carries every row on the pricing page, 2026-12-04: the current models and the retired ones older transcripts still name, newest family first, and the Opus 5.5 fallback, dated with a source — a slipped digit mis-prices every report (U2 row; Opus 5.5 default the Owner's call, 2026-12-05)."""
         env = {k: v for k, v in os.environ.items() if k not in ("ROBOWRIGHT_PRICING_FILE", "ROBOWRIGHT_PRICING_NOW")}
         with mock.patch.dict(os.environ, env, clear=True):
             prices = PRICING.load()
         shipped = json.loads(SHIPPED_PRICING.read_text())
 
-        self.assertEqual(prices.as_of, "2026-10-12")
-        self.assertEqual(shipped["updated_at"], "2026-10-12")
+        self.assertEqual(prices.as_of, "2026-12-04")
+        self.assertEqual(shipped["updated_at"], "2026-12-04")
         self.assertIsInstance(shipped["source"], str)
         self.assertTrue(shipped["source"].strip())
-        self.assertEqual(shipped["models"], {
+        rows = {
+            "claude-fable-5-2": {"input": 8.00, "output": 40.00, "cache_read": 0.20, "cache_write_5m": 10.00, "cache_write_1h": 16.00},
+            "claude-mythos-5-2": {"input": 8.00, "output": 40.00, "cache_read": 0.20, "cache_write_5m": 10.00, "cache_write_1h": 16.00},
+            "claude-fable-5-1": {"input": 10.00, "output": 50.00, "cache_read": 0.25, "cache_write_5m": 12.50, "cache_write_1h": 20.00},
+            "claude-mythos-5-1": {"input": 10.00, "output": 50.00, "cache_read": 0.25, "cache_write_5m": 12.50, "cache_write_1h": 20.00},
+            "claude-fable-5": {"input": 10.00, "output": 50.00, "cache_read": 1.00, "cache_write_5m": 12.50, "cache_write_1h": 20.00},
+            "claude-mythos-5": {"input": 10.00, "output": 50.00, "cache_read": 1.00, "cache_write_5m": 12.50, "cache_write_1h": 20.00},
             "claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write_5m": 5.00, "cache_write_1h": 8.00},
             "claude-opus-5": {"input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_write_5m": 6.25, "cache_write_1h": 10.00},
-            "claude-fable-5-1": {"input": 10.00, "output": 50.00, "cache_read": 0.25, "cache_write_5m": 12.50, "cache_write_1h": 20.00},
-            "claude-fable-5": {"input": 10.00, "output": 50.00, "cache_read": 1.00, "cache_write_5m": 12.50, "cache_write_1h": 20.00},
+            "claude-opus-4-8": {"input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_write_5m": 6.25, "cache_write_1h": 10.00},
+            "claude-opus-4-7": {"input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_write_5m": 6.25, "cache_write_1h": 10.00},
+            "claude-opus-4-6": {"input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_write_5m": 6.25, "cache_write_1h": 10.00},
+            "claude-opus-4-5": {"input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_write_5m": 6.25, "cache_write_1h": 10.00},
+            "claude-opus-4-1": {"input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_write_5m": 18.75, "cache_write_1h": 30.00},
+            "claude-opus-4": {"input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_write_5m": 18.75, "cache_write_1h": 30.00},
             "claude-sonnet-5-5": {"input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write_5m": 2.50, "cache_write_1h": 4.00},
             "claude-sonnet-5": {"input": 2.00, "output": 10.00, "cache_read": 0.20, "cache_write_5m": 2.50, "cache_write_1h": 4.00},
+            "claude-sonnet-4-6": {"input": 3.00, "output": 15.00, "cache_read": 0.30, "cache_write_5m": 3.75, "cache_write_1h": 6.00},
+            "claude-sonnet-4-5": {"input": 3.00, "output": 15.00, "cache_read": 0.30, "cache_write_5m": 3.75, "cache_write_1h": 6.00},
+            "claude-sonnet-4": {"input": 3.00, "output": 15.00, "cache_read": 0.30, "cache_write_5m": 3.75, "cache_write_1h": 6.00},
             "claude-haiku-5-5": {"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write_5m": 0.125, "cache_write_1h": 0.20},
             "claude-haiku-4-5": {"input": 1.00, "output": 5.00, "cache_read": 0.10, "cache_write_5m": 1.25, "cache_write_1h": 2.00},
-        })
+        }
+        self.assertEqual(shipped["models"], rows)
+        # Newest family first, so a reader finds the current models at the top.
+        self.assertEqual(list(shipped["models"]), list(rows))
         self.assertEqual(shipped["default"],
-                         {"input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_write_5m": 6.25, "cache_write_1h": 10.00})
+                         {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write_5m": 5.00, "cache_write_1h": 8.00})
         self.assertEqual(prices.rates("claude-fable-5-1-20260801"),
                          {"input": 10.00, "output": 50.00, "cache_read": 0.25, "cache_write_5m": 12.50, "cache_write_1h": 20.00})
 

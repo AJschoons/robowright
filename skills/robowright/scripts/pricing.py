@@ -7,7 +7,8 @@ every report estimates USD from.
     row = {input, output, cache_read, cache_write_5m, cache_write_1h}, USD per million tokens
 
 The file is $ROBOWRIGHT_PRICING_FILE, else the pricing.json beside this scripts directory. A model
-id takes the row of its longest matching prefix, else `default`. A missing, unreadable or misshapen file
+id takes the row of its longest matching prefix, else `default`; a key never matches mid-number, so
+`claude-opus-4-1` does not match `claude-opus-4-10`. A missing, unreadable or misshapen file
 prints one stderr line and prices nothing: every rate and every USD figure is None, and the token
 counts a report prints are untouched. $ROBOWRIGHT_PRICING_NOW (YYYY-MM-DD) stands in for today when
 deciding whether the file is stale.
@@ -23,6 +24,10 @@ DEFAULT_FILE = Path(__file__).resolve().parent.parent / "pricing.json"
 STALE_AFTER_DAYS = 30
 
 
+def key_matches(key, model):
+    return model.startswith(key) and not model[len(key):len(key) + 1].isdigit()
+
+
 class Prices:
     def __init__(self, path, table):
         self.path = path
@@ -32,7 +37,7 @@ class Prices:
     def rates(self, model):
         if not self.table:
             return None
-        matches = [key for key in self.table["models"] if model.startswith(key)]
+        matches = [key for key in self.table["models"] if key_matches(key, model)]
         if not matches:
             return self.table["default"]
         return self.table["models"][max(matches, key=len)]

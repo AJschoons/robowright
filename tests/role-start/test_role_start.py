@@ -178,6 +178,10 @@ class RoleStart(unittest.TestCase):
         """/// haiku keys claude-haiku-5-5 — a stale id whose effort no Haiku session reads"""
         self.assertEqual(self.model_settings_for("haiku"), {"claude-haiku-5-5": {"effortLevel": "medium"}})
 
+    def test_fable_effort_is_keyed_by_the_current_fable_id(self):
+        """/// fable keys claude-fable-5-2 — a stale id whose effort no Fable session reads"""
+        self.assertEqual(self.model_settings_for("fable"), {"claude-fable-5-2": {"effortLevel": "medium"}})
+
     def test_unknown_alias_is_used_as_written(self):
         """/// a full model id passes through — a new model id mangled or dropped"""
         self.given_launch_config(ROLES)

@@ -101,7 +101,7 @@ cache TTL (1 hour on a subscription within plan usage, 5 minutes on an API key,
 `~/.claude/skills/robowright/DESIGN.md` §5), and whether USD is what the Owner pays.
 
 **Rates.** A model id takes the `PRICING` row of its longest matching key, else `default`, in
-USD per million tokens. In every formula below, `input`, `output`, `cache_read` and
+USD per million tokens; a key never matches when the id's next character is a digit. In every formula below, `input`, `output`, `cache_read` and
 `cache_write_5m` are that row's rates, and token counts are named as counts. The ledger does not
 split cache writes by TTL, so a cache write is priced at `cache_write_5m`. Give each saving as
 tokens first — the formula's count before its rate — then the USD estimate. On a subscription

@@ -2512,6 +2512,10 @@ class IntegrationTests(SessionCase):
         """As for Sonnet: a stale Haiku id keys an effort no Haiku session reads (models overview, 2026-10-12: claude-haiku-5-5)."""
         self.assertEqual(self.started_model_settings("haiku"), {"claude-haiku-5-5": {"effortLevel": "medium"}})
 
+    def test_launcher__a_fable_worker_pins_its_effort_under_the_current_fable_id(self):
+        """As for Sonnet: a stale Fable id keys an effort no Fable session reads (models overview, 2026-12-04: claude-fable-5-2)."""
+        self.assertEqual(self.started_model_settings("fable"), {"claude-fable-5-2": {"effortLevel": "medium"}})
+
     def test_launcher__a_document_only_role_takes_its_model_and_effort_from_the_profile(self):
         """A Planner or an Explainer is launched before any run.json exists, so its profile is a flag — and an economy project buys the cheaper planning model, which is the one place economy costs judgment rather than tokens."""
         root = self.dir / "fixture"

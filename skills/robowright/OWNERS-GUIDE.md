@@ -349,7 +349,8 @@ the one it summed in `scope`.
 `skills/robowright/pricing.json`. Model prices change often, and nothing fetches them for you:
 when they change, edit the file's rows (USD per million tokens for input, output, cache read,
 and the 5-minute and 1-hour cache writes) and set `updated_at`. A model id takes the row of its
-longest matching key, else `default`. Every text report prints `prices as of <updated_at>`.
+longest matching key, else `default`; a key never matches mid-number, so `claude-opus-4-1`
+does not match `claude-opus-4-10`. Every text report prints `prices as of <updated_at>`.
 Once that date is more than 30 days old, every report warns on stderr and still prices with
 the file. Without the file, every USD figure is null and every token count is unchanged. Each
 record keeps the `price_as_of` it was priced at; editing the file does not reprice old records.
