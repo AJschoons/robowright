@@ -30,6 +30,8 @@ BASH = "/bin/bash" if Path("/bin/bash").exists() else "bash"
 GIT = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
 OLD_ID = "aaaa1111-0000-4000-8000-000000000000"
 NEW_ID = "bbbb2222-0000-4000-8000-000000000000"
+# The launcher's lean built-in tool list, copied as a literal so a change to it reddens the tests that read it.
+LEAN_TOOLS = "Bash,Read,Write,Edit,Grep,Glob,Agent,Skill,Monitor,TaskStop,ToolSearch,LSP,WebFetch,WebSearch"
 # `~/` so the launcher's expansion of a home-relative root is exercised on every test.
 LAUNCH_CONFIG = {
     "schema": 1,
@@ -258,6 +260,12 @@ class LauncherCase(unittest.TestCase):
     def run_json(self):
         return json.loads((self.run_dir / "run.json").read_text())
 
+    def assert_lean_tools(self, argv):
+        """`--tools` appears once in the started argv, its value the lean list, and no word names EnterWorktree."""
+        self.assertEqual(argv.count("--tools"), 1, argv)
+        self.assertEqual(argv[argv.index("--tools") + 1], LEAN_TOOLS)
+        self.assertEqual([w for w in argv if "EnterWorktree" in w], [])
+
     def ledger(self):
         return (self.run_dir / "LEDGER.md").read_text()
 
@@ -441,6 +449,46 @@ class DocumentOnlyTests(LauncherCase):
         self.assertEqual(code, 0, out)
         self.assertIn("smoke/MANUAL-PASS.md", out)
 
+    def test_launcher__every_document_role_starts_with_the_lean_tool_list(self):
+        """TS-1: a launched session that holds every built-in tool can call EnterWorktree, which asks to move its permission root and waits on that prompt with no one there to answer it."""
+        self.given_worktree()
+        self.given_project()
+        (self.project / "asks").mkdir()
+        ask = self.project / "asks" / "replan.md"
+        ask.write_text("Owner: add a unit.\n")
+        run_dir = ("--run-dir", str(self.run_dir))
+        roles = {
+            "planner brief": lambda: (),
+            "planner rebrief": lambda: (self.given_run(), self.must("stop", "--code", "budget", "--detail", "wall hours")),
+            "planner review": lambda: (self.given_run(phase="done"), (self.run_dir / "INTAKE.md").write_text("intake\n")),
+            "planner replan": lambda: (),
+            "explainer guide": lambda: (self.given_run(phase="done"), (self.run_dir / "INTAKE.md").write_text("intake\n")),
+            "explainer report": lambda: (),
+        }
+        flags = {
+            "planner brief": ("--planner", "brief", "--slug", "sample-003-z"),
+            "planner rebrief": ("--planner", "rebrief") + run_dir,
+            "planner review": ("--planner", "review") + run_dir,
+            "planner replan": ("--planner", "replan", "--ask", str(ask)),
+            "explainer guide": ("--explainer", "guide") + run_dir,
+            "explainer report": ("--explainer", "report"),
+        }
+        for role, given in roles.items():
+            with self.subTest(role=role):
+                given()
+                code, out = self.doc_start(*flags[role])
+                self.assertEqual(code, 0, out)
+                self.assert_lean_tools(self.stub_calls.read_text().splitlines())
+
+
+    def test_launcher__a_document_role_s_plan_names_the_lean_tool_list(self):
+        """TS-1: the Lead reads the tool set in the plan before it starts a Planner or an Explainer."""
+        self.given_project()
+        for flags in (("--planner", "brief", "--slug", "sample-003-z"), ("--explainer", "report")):
+            with self.subTest(flags=flags):
+                code, out = self.doc_plan(*flags)
+                self.assertEqual(code, 0, out)
+                self.assertRegex(out, r"(?m)^tools:\s+%s$" % re.escape(LEAN_TOOLS))
 
 class ReplanLaunchTests(LauncherCase):
     """R6 rows (BEHAVIORS.md): `--planner replan` starts a replan Planner from an ask file the Lead wrote, so a Lead that
@@ -1724,6 +1772,13 @@ class SessionInputTests(LauncherCase):
         code, out = self.plan()
         self.assertEqual(code, 0, out)
         self.assertIn(" --tools Bash,Read ", out)
+
+    def test_launcher__a_worker_whose_run_json_tools_is_null_starts_with_the_lean_tool_list(self):
+        """TS-2: null is the default a brief leaves, and the Worker's tool set must stay the lean list wherever the launcher defines it."""
+        self.given_worktree()
+        self.given_run(tools=None)
+        argv, _ = self.start()
+        self.assert_lean_tools(argv)
 
     def test_launcher__a_unit_id_taken_from_the_directory_name_must_be_a_unit_name(self):
         """SI-11: with no ticket, the session dir's name becomes the unit id that names the session and reaches a prompt, and any session can create a directory beside its own."""
@@ -3384,6 +3439,18 @@ class DirectLaunchTests(LauncherCase):
                 self.assertEqual(code, 1, out)
                 self.assertIn("go with --direct", out)
                 self.assertNotIn("command:", out)
+
+    def test_direct__the_build_starts_with_the_lean_tool_list(self):
+        """DL-14: a direct build that held every built-in tool called EnterWorktree on the worktree it was started in and waited on a permission prompt for over an hour."""
+        code, out = self.direct("--yes")
+        self.assertEqual(code, 0, out)
+        self.assert_lean_tools(self.started_argv())
+
+    def test_direct__the_plan_names_the_lean_tool_list(self):
+        """DL-14: the Lead reads the tool set in the plan before it starts the build."""
+        code, out = self.direct("--dry-run")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^tools:\s+%s$" % re.escape(LEAN_TOOLS))
 
     def given_worktree_for_worker(self):
         """A launchable Worker session beside the fixture, so a direct-only flag is the one thing wrong with its launch."""

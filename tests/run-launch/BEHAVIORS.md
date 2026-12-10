@@ -276,6 +276,19 @@ its own.
 | DL-11 | a registry `cwd` that is not the worktree makes the launch exit non-zero, naming both paths | the stub registers the session with `cwd` the project folder; then registers nothing | `--yes` | exit 1; the output names the worktree and the registry's `cwd`, or says the registry shows none | "confirms from the session registry that the new session's `cwd` is the worktree" |
 | DL-12 | `--dry-run` prints the plan and creates nothing | the worktree absent | `--dry-run` | exit 0; the plan names the `worktree add -b` line, `build-sample-001-x` and the prompt; no worktree, no branch, no `DECISIONS.md`; the stub never ran; no `worktree add` | the brief's verify list |
 | DL-13 | the model and effort are held to their shapes, and no flag of another shape is taken | `--model` with a quote, `--effort huge`; `--direct` with `--run-dir`, `--name`, `--planner`; a Worker launch given `--repo`, `--base` or `--briefing` | `--dry-run` | exit 1 naming the flag, or saying they go with `--direct`; no `command:` line | "checked against `models.json` like every other model" |
+| DL-14 | the build starts with the lean built-in tool list, and the plan names it | the worktree absent | `--direct … --yes`; `--direct … --dry-run` | the started argv carries `--tools` once, its value `Bash,Read,Write,Edit,Grep,Glob,Agent,Skill,Monitor,TaskStop,ToolSearch,LSP,WebFetch,WebSearch`, and no word names `EnterWorktree`; the plan has a `tools:` line naming that list | the fix brief: a direct build called `EnterWorktree` on the worktree it was started in and waited on a permission prompt for over an hour; the list is the Worker's default, copied as a literal |
+
+## The tool set (TS)
+
+Every session the launcher starts gets `--tools` with the lean built-in list, which leaves out `EnterWorktree`; a
+Worker's run.json may name another list from the known ones (SI-10), and a direct build (DL-14) or a document role
+has no run.json, so it always gets the lean list. Source of every expected value: the fix brief for this change. The
+list, as a literal: `Bash,Read,Write,Edit,Grep,Glob,Agent,Skill,Monitor,TaskStop,ToolSearch,LSP,WebFetch,WebSearch`.
+
+| # | Rule | Given | When | Then | Expected value from |
+|---|---|---|---|---|---|
+| TS-1 | every document role starts with the lean list, and its plan names it | a project; Planner `brief`, `rebrief` (a stopped session), `review` and Explainer `guide` (a done session with `INTAKE.md`), Planner `replan` (an ask file), Explainer `report` | each `--yes`; `brief` and `report` `--dry-run` | the started argv carries `--tools` once, its value the lean list, and no word names `EnterWorktree`; the plan has a `tools:` line naming the list | the brief: "the document roles' `CMD` … gain `--tools`", and their plans print a `tools:` line as the Worker's does |
+| TS-2 | a Worker whose run.json `tools` is null still starts with the lean list | a launchable session, `tools` null | `--yes` | `--tools` once, its value the lean list, no word naming `EnterWorktree` | the brief: moving the list's definition changes no Worker's argv. A declared guard: no edit to the direct or document branch can redden it |
 
 ## Tracker-less work under a ticket shape (U65)
 

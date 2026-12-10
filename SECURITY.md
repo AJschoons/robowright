@@ -7,10 +7,11 @@ for hours unwatched, doing whatever **your** permission settings allow without a
 edits, builds, tests, commits to its own branches. On top of your settings, this tree:
 
 - **Fixes the tools**: the launcher's `LEAN_TOOLS` (`skills/robowright/scripts/run-launch.sh`;
-  with `Bash`, `WebFetch` and `WebSearch`) unless a brief's `tools` replaces it, and no MCP server
-  unless a brief picks one from the approved list in `skills/robowright/mcp/`, whose allow rules
-  (`--allowedTools`) reach only that server; `xcodebuildmcp.json` approves all its tools, even
-  ones that run code.
+  with `Bash`, `WebFetch` and `WebSearch`, without `EnterWorktree`) for every session it starts, a
+  direct build, a Planner and an Explainer included, unless a Worker brief's `tools` replaces it,
+  and no MCP server unless a brief picks one from the approved list in `skills/robowright/mcp/`,
+  whose allow rules (`--allowedTools`) reach only that server; `xcodebuildmcp.json` approves all
+  its tools, even ones that run code.
 - **Fixes the prompts**: a Worker's first is `/worker <session_dir>`, plus fixed sentences on a
   resume; the Planner's and Explainer's interpolate a few session-file values, each listed below.
 - **Writes git only through `rw-git`**: a session's sandbox denies every repository's git directory, and the one

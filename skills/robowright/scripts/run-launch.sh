@@ -67,7 +67,8 @@
 # robowright/<unit> where launch.json's `worktrees` declares none — from --base with a Worker's
 # checks (a repository `repos` lists, no link or `.`/`..` at any prefix, a full commit id, attributes off), or reuses
 # it when it is already that repository's worktree of that branch; anything else there is refused. The session is
-# build-<unit>, started in the worktree with role_grants.py document's grants, no MCP servers, and one fixed prompt:
+# build-<unit>, started in the worktree with role_grants.py document's grants, no MCP servers, the lean tool list
+# (LEAN_TOOLS; it has no run.json, so no `tools` override), and one fixed prompt:
 # `Build directly from the briefing at <briefing>: read it in full, and follow it.` The briefing is a regular file
 # with one link, named one segment ending .md, directly in <project dir>/briefings/. The launch and a hand-off are
 # logged in <project dir>/DECISIONS.md. After an `auto` start the registry must show the session's cwd is the
@@ -77,7 +78,8 @@
 # the project folder with a fixed prompt, on the model the project's robowright.json names for the
 # Planner (the run profile's document model when the file or the field is missing), and — like
 # the Explainer — with no MCP
-# servers at all, since both roles only read the plan and write markdown. Four modes, all end
+# servers at all, since both roles only read the plan and write markdown, and with the lean tool list
+# (LEAN_TOOLS), since neither has a run.json to name another. Four modes, all end
 # without launching:
 #   brief     write BRIEF.md and run.json into <sessions root>/<unit>/ from the corrected plan;
 #             refuses if BRIEF.md already exists
@@ -798,6 +800,13 @@ EOF
 case "$STOP_CAP" in ''|*[!0-9]*) fail "--stop-cap must be a whole number" ;; esac
 check_model "$SUBAGENT_MODEL" "--subagent-model"
 
+# Built-in tool definitions ride on every request. A background session the supervisor retires
+# and wakes may come back with the full set: that costs tokens and takes nothing away.
+LEAN_TOOLS="Bash,Read,Write,Edit,Grep,Glob,Agent,Skill,Monitor,TaskStop,ToolSearch,LSP,WebFetch,WebSearch"
+# A brief's `tools` names built-in tools from this list. `default`, which restores every tool, and a
+# name outside it are refused: run.json is session-writable, and this is the next session's tool set.
+KNOWN_TOOLS="$LEAN_TOOLS,MultiEdit,NotebookEdit,NotebookRead,TodoWrite,Task,TaskCreate,TaskGet,TaskList,TaskUpdate,TaskOutput,BashOutput,KillShell,ExitPlanMode,EnterPlanMode,AskUserQuestion,SendMessage,ListAgents,EnterWorktree,ExitWorktree,ScheduleWakeup,PushNotification,CronCreate,CronDelete,CronList,RemoteTrigger,SlashCommand"
+
 # ---------------------------------------------------------------------------------------------
 # --direct: a direct build (the planner handbook → Size `S` or below), which has no run.json and no Robowright
 # Session. Self-contained; exits before the document-only and Worker paths. role_grants.py makes its worktree on the
@@ -847,7 +856,7 @@ if [ "$DIRECT" = "true" ]; then
     PROMPT="Build directly from the briefing at $BRIEFING: read it in full, and follow it."
     # Like a document role, a direct build starts with no MCP server; its briefing names none.
     MCP_FLAGS=(--strict-mcp-config --mcp-config '{"mcpServers":{}}')
-    CMD=(claude --bg --model "$MODEL" "${MCP_FLAGS[@]}" --effort "$EFFORT" --settings "$(session_settings "$EFFORT" "$MODEL" "$STOP_CAP" "$COMPACT_PCT" "$SUBAGENT_MODEL" "$GRANTS")" --name "$NAME" "$PROMPT")
+    CMD=(claude --bg --model "$MODEL" "${MCP_FLAGS[@]}" --tools "$LEAN_TOOLS" --effort "$EFFORT" --settings "$(session_settings "$EFFORT" "$MODEL" "$STOP_CAP" "$COMPACT_PCT" "$SUBAGENT_MODEL" "$GRANTS")" --name "$NAME" "$PROMPT")
     LEDGER_VERB="one entry will be appended"
     [ "$DRY_RUN" != "true" ] || LEDGER_VERB="dry run: nothing appended"
     {
@@ -859,6 +868,7 @@ if [ "$DIRECT" = "true" ]; then
         echo "effort:    $EFFORT (from $EFFORT_SOURCE) — --effort for this process, --settings for the ones the supervisor wakes"
         echo "env:       via --settings: CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=$STOP_CAP, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=$COMPACT_PCT, CLAUDE_CODE_SUBAGENT_MODEL=$SUBAGENT_MODEL"
         echo "mcp:       ${MCP_FLAGS[*]}"
+        echo "tools:     $LEAN_TOOLS"
         grants_plan
         printf 'command:  '; printf ' %q' "${CMD[@]}"; printf '\n'
         echo "ledger:    $LEDGER_TARGET ($LEDGER_VERB)"
@@ -1083,7 +1093,7 @@ if [ -n "$PLANNER_MODE" ] || [ -n "$EXPLAINER_MODE" ]; then
     # A document role reads whole plans and intakes; it gets the full window (100 is above the
     # default percentage, so the override is ignored) and the same stop cap and subagent default.
     EFFORT_FLAGS=(--effort "$EFFORT" --settings "$(session_settings "$EFFORT" "$MODEL" "$STOP_CAP" 100 "$SUBAGENT_MODEL" "$GRANTS")")
-    CMD=(claude --bg --model "$MODEL" "${MCP_FLAGS[@]}" "${EFFORT_FLAGS[@]}" --name "$NAME" "$PROMPT")
+    CMD=(claude --bg --model "$MODEL" "${MCP_FLAGS[@]}" --tools "$LEAN_TOOLS" "${EFFORT_FLAGS[@]}" --name "$NAME" "$PROMPT")
 
     LEDGER_VERB="one entry will be appended"
     [ "$DRY_RUN" != "true" ] || LEDGER_VERB="dry run: nothing appended"
@@ -1099,6 +1109,7 @@ if [ -n "$PLANNER_MODE" ] || [ -n "$EXPLAINER_MODE" ]; then
         [ "$EXPLAINER_MODE" != "guide" ] || echo "guide:     $GUIDE"
         [ "$PLANNER_MODE" != "replan" ] || echo "ask:       $ASK"
         echo "mcp:       ${MCP_FLAGS[*]}"
+        echo "tools:     $LEAN_TOOLS"
         grants_plan
         printf 'command:  '; printf ' %q' "${CMD[@]}"; printf '\n'
         echo "ledger:    $LEDGER_TARGET ($LEDGER_VERB)"
@@ -1421,12 +1432,6 @@ if [ -n "$MCP_ALLOW" ]; then
     ALLOW_FLAGS=(--allowedTools "$MCP_ALLOW")
 fi
 
-# Built-in tool definitions ride on every request. A background session the supervisor retires
-# and wakes may come back with the full set: that costs tokens and takes nothing away.
-LEAN_TOOLS="Bash,Read,Write,Edit,Grep,Glob,Agent,Skill,Monitor,TaskStop,ToolSearch,LSP,WebFetch,WebSearch"
-# A brief's `tools` names built-in tools from this list. `default`, which restores every tool, and a
-# name outside it are refused: run.json is session-writable, and this is the next session's tool set.
-KNOWN_TOOLS="$LEAN_TOOLS,MultiEdit,NotebookEdit,NotebookRead,TodoWrite,Task,TaskCreate,TaskGet,TaskList,TaskUpdate,TaskOutput,BashOutput,KillShell,ExitPlanMode,EnterPlanMode,AskUserQuestion,SendMessage,ListAgents,EnterWorktree,ExitWorktree,ScheduleWakeup,PushNotification,CronCreate,CronDelete,CronList,RemoteTrigger,SlashCommand"
 TOOLS="$(jq -r --arg lean "$LEAN_TOOLS" --arg known "$KNOWN_TOOLS" '
     if .tools == null then $lean
     elif (.tools | type) == "string" and (.tools | test("\\A[A-Za-z]+(,[A-Za-z]+)*\\z")) and ((.tools | split(",")) - ($known | split(",")) == []) then .tools
