@@ -13,7 +13,8 @@ known-issues register (new, open, history, recurrence, wont-fix; history and won
 the signals each session directory's run.json and events.jsonl and the accounting ledger show, the
 session directories it could not read, and each issue with its minutes summed over its shown entries.
 `issue` is the register's only writer: <friction root>/issues.json, validated first, written atomically,
-printed as {"issue": ...}. A refusal exits 2 with one `refused:` line on stderr and writes nothing; a
+printed as {"issue": ...}. resolve and wont-fix close an open issue only; on a resolved or wont-fix
+issue they refuse. A refusal exits 2 with one `refused:` line on stderr and writes nothing; a
 register that is not valid JSON or not schema 1 refuses every command that reads it.
 
 Files gather reads for entries, each only when it is a regular file reached
@@ -682,6 +683,8 @@ def link_issue(issues, args):
 
 def close_issue(issues, args, status):
     item = find_issue(issues, args)
+    if item["status"] != "open":
+        raise Refused(f"issue {shown(item['id'])} is already {shown(item['status'])}: a closed issue is never closed again")
     fix, when = required(args, "fix"), checked_date(args)
     item.update({"status": status, "fix": fix, "date": when})
     return item

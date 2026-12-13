@@ -127,7 +127,7 @@ Expected values come from the friction-notes brief's U2 rules 1–9 and decision
 D13) and the design fixed with it: gather's `--accounting-root` and `--all`, the `signals`, `unread`
 and `issues` keys, the register's shape, and `friction.py issue new|link|resolve|wont-fix`.
 "Design" below means that design. Rows C.1–C.4 bound the parser's minutes and heading runs.
-Assumed rows: 15 of 106 (Q1–Q10).
+Assumed rows: 15 of 113 (Q1–Q10).
 
 ## Rules
 
@@ -150,7 +150,8 @@ Assumed rows: 15 of 106 (Q1–Q10).
    resolved or `wont-fix` issue left with no entry; every `open` issue shows, whatever its sources.
    `--all` shows everything. Signals are always shown.
 6. (Brief rule 6, D4, D13) A register write checks the id exists (or allocates `I<max+1>`), the
-   status is one of three, the date is a date, and a resolution carries a fix and a date; a wrong value
+   status is one of three, the date is a date, a resolution carries a fix and a date, and a close verb's
+   write (`resolve`, `wont-fix`) checks the issue is open; a wrong value
    refuses by name and leaves the file byte-identical. A register that is not valid JSON or has an
    unknown `schema` refuses every command that reads it, gather included, and is never rewritten.
 7. (Brief rule 7) Each issue reports minutes lost and Owner minutes as two sums over its counted
@@ -185,8 +186,7 @@ Assumed rows: 15 of 106 (Q1–Q10).
 | Q11 | Does the `stop` event line carry the code, or only `run.json.stop_reason`? | Answered, not assumed: `session-state.py` copies `code` into the applied event record (`:1102-1104`); refused records carry no code. Tests put `code` on the stop line | S1.1, S1.11 |
 
 Not covered by a row, on purpose: a ceiling value above its maximum (D7 says "equals"); an entry
-named by two issues; re-resolving a
-resolved issue; an empty `--title`/`--cause`; a ledger line that is not JSON; the order of `unread`
+named by two issues; an empty `--title`/`--cause`; a ledger line that is not JSON; the order of `unread`
 and of `issues` (tests compare one-item or sorted lists); a session missing `project`.
 
 ## Behavior table
@@ -275,6 +275,12 @@ spend sessions `sample-020…024` (SEARCH, TAGS, EXPORT, OFFLINE, SHARE), projec
 | S6.15 | 6 | register schema 2 | `issue resolve` | refused naming `schema`; unchanged | Brief rule 6 "whose `schema` is unknown" | `test_refuses_a_write_to_a_register_of_an_unknown_schema__and_never_rewrites_it` |
 | S6.16 | 6 | torn register; a hand-back entry | gather | refused naming `not valid JSON`; tree unchanged | Brief rule 6 "refuses every command that reads it"; design "gather included" | `test_refuses_gather_when_the_register_is_not_valid_json` |
 | S6.17 | 6 | register schema 2 | gather | refused naming `schema` | Brief rule 6; design | `test_refuses_gather_when_the_register_s_schema_is_unknown` |
+| S6.18 | 6 | I1 `resolved`, fix `sample#12`, date 2026-12-10 | `issue resolve --id=I1 --fix=sample#20 --date=2026-12-12` | refused naming `I1` and `resolved`, neither `wont-fix` nor `open`; tree unchanged | Rule 6 "a close verb's write checks the issue is open" | `RegisterRefusalTests.test_refuses_to_resolve_an_issue_already_resolved__naming_it_and_its_status` |
+| S6.19 | 6 | same | `issue wont-fix` with those flags | refused naming `I1` and `resolved`, neither `wont-fix` nor `open`; unchanged | Rule 6; the line names the status held, not the one the verb would set | `test_refuses_to_mark_a_resolved_issue_wont_fix__naming_it_and_its_status` |
+| S6.20 | 6 | I1 `wont-fix`, fix `sample#12`, date 2026-12-10 | `issue resolve` with those flags | refused naming `I1` and `wont-fix`, neither `resolved` nor `open`; unchanged | Rule 6; the line names the status held | `test_refuses_to_resolve_a_wont_fix_issue__naming_it_and_its_status` |
+| S6.21 | 6 | same | `issue wont-fix` with those flags | refused naming `I1` and `wont-fix`, neither `resolved` nor `open`; unchanged | Rule 6 | `test_refuses_to_mark_a_wont_fix_issue_wont_fix_again__naming_it_and_its_status` |
+| S6.22 | 6 | I1 `resolved` 2026-12-10, source `(SESSION, stop)` | `issue link --session=SESSION --signal=gate-hold` | exit 0; sources `(SESSION, stop)` then `(SESSION, gate-hold)`; status, fix and date as given | Rule 6 checks only a close verb; the tune skill links a note to a resolved issue as history | `RegisterWriteTests.test_links_a_signal_source_to_a_resolved_issue__keeping_its_fix_and_date` |
+| S6.23 | 6 | I1 `wont-fix` 2026-12-10, no sources | `issue link --file --entry=F2` | exit 0; sources `[{file, entry: F2}]`; status, fix and date as given | Rule 6 checks only a close verb; the tune skill links a note to a wont-fix issue | `test_links_an_entry_source_to_a_wont_fix_issue__keeping_its_fix_and_date` |
 | S7.1 | 7 | open I1: F1 10 min, Owner 5; F2 20 min, Owner absent | gather | issue exactly: title, kind, cause, status open, fix/date null, entries F1, F2 `open`, signals 0, `minutes_lost {total 30, uncounted 0}`, `owner_minutes {total 5, uncounted 1}` | Brief rule 7 example; design issue shape | `IssueSumTests.test_sums_10_and_20_minutes_lost__and_owner_minutes_5_with_one_not_given` |
 | S7.2 | 7 | F1 7/Owner 3; F2 8/Owner unknown; F3 unknown/Owner absent | gather | `{15, 1}` and `{3, 2}` | Brief rule 7 "`unknown` or not given" (held-out) | `test_counts_unknown_values_as_uncounted_in_both_sums` |
 | S7.3 | 7 | resolved 12-10: F1 12-09 40 min, F2 12-11 15 min | gather | minutes lost `{15, 0}` | Brief rule 7 "counted entries"; design "shown entries" | `test_sums_only_the_shown_entries__by_default` |

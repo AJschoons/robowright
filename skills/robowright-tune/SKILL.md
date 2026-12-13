@@ -168,6 +168,9 @@ the Owner accepts a unit whose Task Breakdown row or brief says `fixes I<n>`
 `history` when dated on or before that date and `recurrence` when dated after, and a recurrence
 makes the next run propose again; a new note with the same cause takes step 3's path.
 
+On an issue already resolved or `wont-fix`, both commands refuse and the recorded fix and date stay.
+Quote the refusal and do nothing more for that id.
+
 Done when every issue the builder confirmed this run has one resolve or wont-fix line printed by
 the command, or its refusal quoted.
 

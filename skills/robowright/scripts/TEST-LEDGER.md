@@ -91,3 +91,25 @@ that pinned `accounting: null` now expect the fallback.
 
 S1.7b red first (one failure, exactly it). One round, each of the three ceiling comparisons
 reverted to `is not None` on its own: predicted S1.7b for each, observed S1.7b for each (match).
+
+## A close verb on a closed issue
+
+Rows S6.18–S6.23. Red before the check: S6.18–S6.21 failed on their exit code (0 where 2 was
+expected), 4 of the 33 in `RegisterWriteTests` and `RegisterRefusalTests`, nothing else. S6.22 and
+S6.23 were green there, so each owed a kill. One round against the committed check, which sits after
+the id lookup and before the fix and date checks; the scoped run was those two classes, plus
+`WritesOnlyRegisterTests` for K6.
+
+| # | mutation | predicted | observed |
+|---|---|---|---|
+| K1 | the check deleted | S6.18–S6.21 | match |
+| K2 | the check refuses `resolved` only | S6.20, S6.21 | match |
+| K3 | the check refuses `wont-fix` only | S6.18, S6.19 | match |
+| K4 | the check moved into the id lookup, so `link` meets it too | S6.22, S6.23 | match |
+| K5 | the refusal names the status the verb would set | S6.19, S6.20 | match |
+| K6 | the check refuses every status, `open` included | S6.6, S6.7, S9.3, S6.8, S6.8b, S6.9, S6.9b | match |
+
+Every new test is killed: S6.18–S6.21 by the red run and K1, S6.22 and S6.23 by K4.
+
+Accepted untested: the check moved below the write of status, fix and date reddens nothing, since the
+refusal still stops the save. No test can tell the two placements apart.

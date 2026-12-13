@@ -1536,6 +1536,27 @@ class RegisterWriteTests(U2Case):
         self.assertEqual((self.written(done)["status"], self.register()["issues"][0]),
                          ("wont-fix", issue("I2", status="wont-fix", fix="sample#14", date="2026-12-11")))
 
+    def test_links_a_signal_source_to_a_resolved_issue__keeping_its_fix_and_date(self):
+        """link still appends to a resolved issue and leaves its resolution — the tune skill links a note to a resolved issue as history (rule 6)."""
+        self.given_register(resolved("I1", "2026-12-10", [from_signal(SESSION, "stop")]))
+
+        done = self.run_issue("link", "--id=I1", f"--session={SESSION}", "--signal=gate-hold")
+
+        expected = resolved("I1", "2026-12-10", [from_signal(SESSION, "stop"), from_signal(SESSION, "gate-hold")])
+        self.assertEqual(self.written(done), expected)
+        self.assertEqual(self.register()["issues"], [expected])
+
+    def test_links_an_entry_source_to_a_wont_fix_issue__keeping_its_fix_and_date(self):
+        """link still appends to a wont-fix issue and leaves its reason and date — the tune skill links a note to a wont-fix issue (rule 6)."""
+        path = self.given_handback(entry("F1") + entry("F2"))
+        self.given_register(resolved("I1", "2026-12-10", [], status="wont-fix"))
+
+        done = self.run_issue("link", "--id=I1", f"--file={path}", "--entry=F2")
+
+        expected = resolved("I1", "2026-12-10", [from_entry(path, "F2")], status="wont-fix")
+        self.assertEqual(self.written(done), expected)
+        self.assertEqual(self.register()["issues"], [expected])
+
     def test_writes_under_ROBOWRIGHT_FRICTION_ROOT__without_the_flag(self):
         """A write resolves the friction root as gather does — a Lead whose root is set by variable could not record a resolution (design; held-out)."""
         done = self.run_issue("new", *NEW_ISSUE, root=False, env=dict(self.env, ROBOWRIGHT_FRICTION_ROOT=str(self.friction)))
@@ -1641,6 +1662,58 @@ class RegisterRefusalTests(U2Case):
         done = self.run_issue("wont-fix", "--id=I1", "--fix=sample#12")
 
         self.assertRefused(done, "date")
+        self.assertEqual(self.tree(), before)
+
+    def test_refuses_to_resolve_an_issue_already_resolved__naming_it_and_its_status(self):
+        """A second resolve on I1 refuses and keeps the first fix and date — a later date would turn a recurrence into history after the fact (rule 6)."""
+        self.given_register(resolved("I1", "2026-12-10", []))
+        before = self.tree()
+
+        done = self.run_issue("resolve", "--id=I1", "--fix=sample#20", "--date=2026-12-12")
+
+        self.assertRefused(done, "I1")
+        self.assertRefused(done, "resolved")
+        self.assertNotIn(b"wont-fix", done.stderr.lower())
+        self.assertNotIn(b"open", done.stderr.lower())
+        self.assertEqual(self.tree(), before)
+
+    def test_refuses_to_mark_a_resolved_issue_wont_fix__naming_it_and_its_status(self):
+        """wont-fix on a resolved I1 refuses naming resolved, not the status it would set — the recorded fix and date would be replaced (rule 6)."""
+        self.given_register(resolved("I1", "2026-12-10", []))
+        before = self.tree()
+
+        done = self.run_issue("wont-fix", "--id=I1", "--fix=sample#20", "--date=2026-12-12")
+
+        self.assertRefused(done, "I1")
+        self.assertRefused(done, "resolved")
+        self.assertNotIn(b"wont-fix", done.stderr.lower())
+        self.assertNotIn(b"open", done.stderr.lower())
+        self.assertEqual(self.tree(), before)
+
+    def test_refuses_to_resolve_a_wont_fix_issue__naming_it_and_its_status(self):
+        """resolve on a wont-fix I1 refuses naming wont-fix, not the status it would set — a resolve would start the date rule on a decision not to fix (rule 6)."""
+        self.given_register(resolved("I1", "2026-12-10", [], status="wont-fix"))
+        before = self.tree()
+
+        done = self.run_issue("resolve", "--id=I1", "--fix=sample#20", "--date=2026-12-12")
+
+        self.assertRefused(done, "I1")
+        self.assertRefused(done, "wont-fix")
+        self.assertNotIn(b"resolved", done.stderr.lower())
+        self.assertNotIn(b"open", done.stderr.lower())
+        self.assertEqual(self.tree(), before)
+
+    def test_refuses_to_mark_a_wont_fix_issue_wont_fix_again__naming_it_and_its_status(self):
+        """A second wont-fix on I1 refuses and keeps the first reason and date — the recorded decision would be replaced silently (rule 6)."""
+        self.given_register(resolved("I1", "2026-12-10", [], status="wont-fix"))
+        before = self.tree()
+
+        done = self.run_issue("wont-fix", "--id=I1", "--fix=sample#20", "--date=2026-12-12")
+
+        self.assertRefused(done, "I1")
+        self.assertRefused(done, "wont-fix")
+        self.assertNotIn(b"resolved", done.stderr.lower())
+        self.assertNotIn(b"open", done.stderr.lower())
         self.assertEqual(self.tree(), before)
 
     def test_refuses_a_status_verb_it_does_not_know__naming_it(self):
