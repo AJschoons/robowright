@@ -177,6 +177,23 @@ python3 <clone>/skills/worker/scripts/run-cost.py --run-dir <session_dir>
 
 Depth: [`skills/robowright/OWNERS-GUIDE.md` → Accounting](skills/robowright/OWNERS-GUIDE.md#accounting).
 
+## Friction
+
+What slowed the work is written where it happened: a hand-back's §11, an intake's §9, a direct build's
+`## Friction`, and each Lead's own log under `launch.json`'s `friction_root`. `friction.py gather` reads them
+all, with the stops, holds and ceiling hits the session records show, and prints JSON; it writes nothing.
+`/robowright-tune` groups that by cause and proposes fixes, applying none. A fixed issue is marked resolved in
+the register, so it stops counting until it recurs.
+
+```
+python3 <clone>/skills/robowright/scripts/friction.py gather
+/robowright-tune
+python3 <clone>/skills/robowright/scripts/friction.py issue resolve --id=I3 --fix=<what fixed it> --date=YYYY-MM-DD
+```
+
+Depth: [`skills/robowright-tune/SKILL.md`](skills/robowright-tune/SKILL.md), and the entry form at the top of
+[`friction.py`](skills/robowright/scripts/friction.py).
+
 ## Finish
 
 To accept finished work, run the line the Lead hands you, the first form for a Robowright Session

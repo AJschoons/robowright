@@ -239,6 +239,7 @@ same message that starts any background session.
 | How are sessions launched, watched and stopped on this machine? | The profile's Launch section |
 | Where did the tokens go, by project, unit, role or model? | `robowright-cost.py --by …`, in `robowright/scripts/` (→ Accounting) |
 | Where could the spend be cut, and by how much? | `/spend-debug` with a project, a unit slug, or `--since YYYY-MM-DD` |
+| What keeps slowing the work, and what would fix it? | `/robowright-tune`, which reads every friction section, each Lead's `FRICTION.md` and the session signals through `friction.py`, and proposes fixes it never applies |
 | What is every project and session doing right now, and what did each cost? | The dashboard, `tools/robowright-dash.py` in the clone (→ Dashboard) |
 
 ### Dashboard

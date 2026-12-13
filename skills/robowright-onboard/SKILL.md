@@ -89,8 +89,12 @@ every answer.
     `develop`, `release/*`, `hotfix/*` and the branch `origin/HEAD` names; a
     `protected_branches` entry adds names or `fnmatch` globs to that list, never removes one.
     Default none added.
+11. **Friction root** — a folder under the projects root and outside the sessions root that holds
+    each Lead's friction log and the known-issues register, both of which `/robowright-tune` reads.
+    Default `<projects root>/robowright-friction`; when that falls inside the sessions root, ask
+    for another folder under the projects root; "none" leaves the Leads with no log.
 
-Done when all ten have an answer, and the unit example matches the form chosen.
+Done when all eleven have an answer, and the unit example matches the form chosen.
 
 ## 3 · Write the machine profile
 
@@ -106,8 +110,8 @@ apply says `None on this machine.`
 - **Budget** — the laptop seed's section for a subscription; for an API key, the Budget section
   of `<clone>/examples/desktop/profile.md`, whole. That file's `ILLUSTRATIVE` first line sits
   above its title and stays out of the profile.
-- **Paths** — the sessions root and projects root from questions 2 and 3, and the owner rules
-  from question 9, or `none on this machine`.
+- **Paths** — the sessions root and projects root from questions 2 and 3, the friction root from
+  question 11 (drop the seed's row for none), and the owner rules from question 9, or `none on this machine`.
 - **Duties** — the `reviewer.overlay` row only for the third overlay answer, with the builder's
   path. For **None now** and **Later**, delete the seed's row.
 
@@ -119,14 +123,15 @@ value in it, the ones the interview did not ask about included.
 Write `~/.claude/robowright/launch.json` from the matching example —
 `<clone>/examples/laptop/launch.json` for slug form, `<clone>/examples/desktop/launch.json`
 for ticket form. Keep every key the example carries: `schema`, `sessions_root`,
-`review_guide_dir`, `report_scope`, `launch`, the `unit` block, `projects_root`, `repos` and `roles`.
+`review_guide_dir`, `report_scope`, `launch`, the `unit` block, `projects_root`, `repos` and `roles`,
+and `friction_root` unless question 11 said none.
 Rewrite `_doc`, a comment no tool reads, to describe this machine. Set
-`sessions_root`, `projects_root` and `launch` from the interview, `repos` to the first project's
+`sessions_root`, `projects_root`, `friction_root` and `launch` from the interview, `repos` to the first project's
 main clone from question 8 (absolute or `~/`; with no `repos`, `accept.sh` and the launcher trust no
 repository), `protected_branches` beside it when question 10 adds any (the repository path spelled
 as `repos` spells it, to the list), and the `unit` block's
 examples from question 5; the regexes are POSIX ERE as bash reads them, so change one only when
-the builder's example does not match it. Create both roots with `mkdir -p`.
+the builder's example does not match it. Create each root with `mkdir -p`.
 
 Validate it through the launcher, the check the test suite runs on the laptop example:
 
@@ -225,6 +230,7 @@ Report, in this order:
 - for a subscription, whether the status line is pasted yet
 - for the overlay: nothing for **None now**; the `## Add` pointer again for **Later**; the path
   for a file
-- next: `role-start planner` starts a Planner session for the builder's first piece of work
+- next: `role-start planner` starts a Planner session for the builder's first piece of work; after
+  some use, `/robowright-tune` turns what slowed the sessions into proposals
 
 Done when the builder has all six items.

@@ -188,6 +188,7 @@ on this machine:
 | Sessions root | `~/Projects/robowright-sessions/<slug>/` — `launch.json`'s `sessions_root`, which every script that lists sessions reads when no `--runs-root` or `$ROBOWRIGHT_SESSIONS_ROOT` is given |
 | Accounting root | `~/Projects/robowright-accounting/` — `launch.json`'s `accounting_root`, unless `$ROBOWRIGHT_ACCOUNTING_ROOT` is set: the ledger `records.jsonl`, its lock `.records.lock`, and the launch index `launches.jsonl` |
 | Project folders | `~/Projects/<project>/` — `launch.json`'s `projects_root` |
+| Friction root | `~/Projects/robowright-friction/` — `launch.json`'s `friction_root`, unless `$ROBOWRIGHT_FRICTION_ROOT` is set: each Lead's log `<lead>/FRICTION.md` and the known-issues register `issues.json`, which `/robowright-tune` reads |
 | Trusted repositories | `~/Code/sample` — `launch.json`'s `repos`. `accept.sh`, the launcher, the dashboard and the cost tools run git only in a worktree of a repository listed there and named by a project's `robowright.json`; a new repository gets its line there before its first session |
 | Owner briefs | `~/Projects/<project>/reviews/<slug>-owner-brief.md` |
 | Decision logs | `~/Projects/decision-logs/` |

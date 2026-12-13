@@ -66,7 +66,7 @@ match the denylist`, `tests: the runner`. The body says why.
 
 - A skill that only a person or the launcher invokes, never a model on its own judgment, carries
   `disable-model-invocation: true` in its frontmatter. `review-overlay`, `robowright-onboard`,
-  `spend-debug` and `one-off` do today. `worker` does not: in the desktop app the Lead starts each
+  `robowright-tune`, `spend-debug` and `one-off` do today. `worker` does not: in the desktop app the Lead starts each
   unit as a background task, which is a model invocation, so its description limits it to a prompt
   naming a session directory instead.
 - A fact about one machine goes in its machine profile, one about a repository in its project

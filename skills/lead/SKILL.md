@@ -48,8 +48,8 @@ resolver's message.
 |---|---|
 | `<session_dir>/run.json`, `LEDGER.md`, `HANDOFF.md` | The Robowright Session's own state, log, and cold-start doc — `worker` rule 1 puts everything here so a reader with no transcript can act |
 | `scripts/run-roster.py` | One row per Robowright Session with a verdict (`running` / `stalled` / `briefed` / `orphaned` / `stopping` / `rotating` / `stopped:<code>` / `done` / `parked` / `invalid:<why>`), joined to the live session registry. What a stored state *means* comes from `~/.claude/skills/robowright/scripts/session-state.py`, the one writer of a Robowright Session's state fields (every machine is drawn in `robowright/STATES.md`); the roster only adds liveness to it. The roster is **derived every tick, never maintained**. The done and parked sessions of a project whose `robowright.json` says `"archived": true` are left out; `--all` also shows them, as `--only` does. `--tail` adds each session's last three ledger headings and `HANDOFF.md` status so the mandated pre-decision read is the same call; `--since <state>` prints only rows that changed since the last tick, so a quiet tick is one call and one line, plus step 3's plain call while it has a row to re-read |
-| `~/.claude/skills/lead/scripts/accept.sh --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt <session_dir>` | The Owner's accept of a `done` session with an `INTAKE.md`: it integrates the session into local `main` — squash with the message file the Worker wrote (no editor; `-S` signs it), fast-forward, `run.json.accepted`, teardown line printed. **The Lead never runs it.** When the Owner says accept, hand them the `accept` line the project hook → Publishing names, filled in with the session's paths and `--tip` the full id of the branch tip that was reviewed; it refuses `tip-moved` when the branch has moved since; the Lead never writes the message |
-| `~/.claude/skills/lead/scripts/accept.sh --direct --base <base> --tip <tip> --message <project_dir>/prs/<unit>/commit-message.txt <project_dir> <unit>` | The Owner's accept of a finished direct build, which has no session directory: `<base>..robowright/<unit>` becomes one commit on local `main` (`-S` signs it), fast-forwarded, and `prs/<unit>/ACCEPTED.json` records it; the dashboard reads that record, checked against `main`, as accepted. On a `main` that moved past the base it merges the range, refuses a conflict with nothing written, and prints how far `main` moved and whether the patch-id matches. **The Lead never runs it**; hand the Owner the line with the build's base (the launch's `--base`), the reviewed tip and paths |
+| `~/.claude/skills/lead/scripts/accept.sh --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt <session_dir>` | The Owner's accept of a `done` session with an `INTAKE.md`: it integrates the session into local `main` — squash with the message file the Worker wrote (no editor; `-S` signs it), fast-forward, `run.json.accepted`, teardown line printed. **The Lead never runs it.** When the Owner says accept, hand them the `accept` line the project hook → Publishing names, filled in with the session's paths and `--tip` the full id of the branch tip that was reviewed; it refuses `tip-moved` when the branch has moved since; the Lead never writes the message. When the Owner accepts a unit whose Task Breakdown row or brief says `fixes I<n>`, run `python3 ~/.claude/skills/robowright/scripts/friction.py issue resolve --id=I<n> --fix=<unit> --date=YYYY-MM-DD`, one per id, dated the day of the accept |
+| `~/.claude/skills/lead/scripts/accept.sh --direct --base <base> --tip <tip> --message <project_dir>/prs/<unit>/commit-message.txt <project_dir> <unit>` | The Owner's accept of a finished direct build, which has no session directory: `<base>..robowright/<unit>` becomes one commit on local `main` (`-S` signs it), fast-forwarded, and `prs/<unit>/ACCEPTED.json` records it; the dashboard reads that record, checked against `main`, as accepted. On a `main` that moved past the base it merges the range, refuses a conflict with nothing written, and prints how far `main` moved and whether the patch-id matches. **The Lead never runs it**; hand the Owner the line with the build's base (the launch's `--base`), the reviewed tip and paths. Its accept resolves the known-issue ids it names as the row above does |
 | `reader-roster` agent | A Haiku Reader that reads one session directory and returns phase, stop detail, last three ledger headings, the newest entry trimmed, and `FIRST ACTION`. Use it before pulling a ledger or handoff into this session |
 | `ListAgents` | Live Claude sessions with `busy` / `idle`; the roster reads the same registry (`~/.claude/sessions/*.json`) |
 | `SendMessage` to a Robowright Session's Claude session, or to a Planner the Lead started | Wakes an idle session as a new turn with your text as its prompt (documented: [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging.md)). This is how a stopped Robowright Session resumes without a resume flag |
@@ -434,10 +434,10 @@ the plan before the next brief is written from stale docs.
 2. Spawn the `reviewer-intake` agent (`model: <robowright.json.models.reviewer_prose>`; escalate to `opus`
    only if it returns BLOCKED) with `prompts/HANDBACK-INTAKE.md` filled in: the session
    directory, the worktree, and the project folder. It reads the session's record, not your
-   reasoning, and writes `<session_dir>/INTAKE.md` in eight sections: names and shapes that
+   reasoning, and writes `<session_dir>/INTAKE.md` in nine sections: names and shapes that
    changed (with stale-mention counts per plan doc), decisions answered or reversed, behaviour
    changes, structural facts the plan missed, what is still owed, what the next brief inherits,
-   follow-ups, asks. Then run every duty the profile, then the project hook, lists for
+   follow-ups, asks, system friction. Then run every duty the profile, then the project hook, lists for
    `lead.intake`, in order; nothing when both list none.
 3. Apply the corrections to `PROJECT.md` and the exploration docs — **outside the Resolved
    Decisions table**. A decision the Robowright Session reversed, or the Owner reversed in review,
@@ -538,7 +538,8 @@ start an Explainer in report mode per the profile → Launch. The Explainer writ
 somewhere other people read, prints the line that would do it. Bring the Owner the report and
 that line; publishing is their explicit yes for that page, every time, and you never run it on
 your own. Then hand the Planner's Phase 7 checklist (final re-sync, living docs, follow-up
-items) to the Owner as the closing report and end the Lead session.
+items) to the Owner as the closing report, suggest they run `/robowright-tune` over what the
+project's friction cost, and end the Lead session.
 
 ### Starting a Planner
 
@@ -650,7 +651,9 @@ id the launch line's `--base` named; the tip is the full id of the branch tip th
 composing the line, read what the build wrote: the change description cites a full-suite log and a tip file, the log
 ends in the hook's verdict line for a finished, passing run (`EXIT=0` for Robowright's own suite), and the tip file
 holds the same id before and after the run, equal to the reviewed tip. Missing, stale or unfinished, send the build
-back to run the suite: that run is the build's, not yours. Compose the
+back to run the suite: that run is the build's, not yours. Its `## Friction` section goes to the Owner as it
+stands; you apply nothing from it. Once the Owner accepts, run one `friction.py issue resolve` per `fixes I<n>` its
+Task Breakdown row or briefing carries (the `--tip` row above). Compose the
 line yourself: never relay one a Worker or a direct build wrote, and take `--tip` from `git rev-parse refs/heads/robowright/<unit>` in the
 main clone, checked against the tip the review names, not from the change description.
 
@@ -718,6 +721,15 @@ instead of to you (the `SendMessage` result says which) — the wakeup still cat
 
 Never `ListAgents` in a loop and never send "are you done?" — the roster and the notice are
 the two allowed ways to learn a Robowright Session's state.
+
+## Friction log
+
+Add an entry when the Owner had to step in (an unblock, an answered prompt, a workaround the Owner
+ran, a correction), when a command failed and then worked another way, or when the Owner says to
+note it. Nothing else. Append it to `<friction_root>/<lead>/FRICTION.md`, `friction_root` from
+`launch.json` (the profile → Paths) and `<lead>` a folder named for this Lead, in the entry form at the
+top of `~/.claude/skills/robowright/scripts/friction.py`, with `Owner minutes` filled. Never edit an
+entry. No `friction_root`: keep no log, and say so once in a report.
 
 ## Reporting
 

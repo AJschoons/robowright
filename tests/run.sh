@@ -20,6 +20,7 @@ readonly SUITES=(
     "run cost|skills/worker/scripts/test_run_cost.py"
     "cost rollup|skills/robowright/scripts/test_robowright_cost.py"
     "pricing|skills/robowright/scripts/test_pricing.py"
+    "friction|skills/robowright/scripts/test_friction.py"
     "launcher|tests/run-launch/test_run_launch.py"
     "rw-git|tests/rw-git/test_rw_git.py"
     "plan usage|tests/usage/test_usage.py"

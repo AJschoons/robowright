@@ -176,7 +176,7 @@ Below, three example projects: an iOS notes app, an Android todo app and a web s
 
 | Path | What | Linked into `~/.claude` |
 |---|---|---|
-| `skills/` | The role handbooks (`robowright`, `planner`, `lead`, `worker`, `explainer`), the onboarding and review-overlay skills, `one-off` (plan a one-unit ask in your own console and build it with no Lead), the companion skills, and the scripts with their suites | Yes |
+| `skills/` | The role handbooks (`robowright`, `planner`, `lead`, `worker`, `explainer`), the onboarding, tuning and review-overlay skills, `one-off` (plan a one-unit ask in your own console and build it with no Lead), the companion skills, and the scripts with their suites | Yes |
 | `agents/` | The Reviewer, Reader and spec-writer subagents | Yes |
 | `examples/` | Two example machine profiles: `laptop` (a subscription) and `desktop` (an API key) | No |
 | `tests/` | `run.sh`, which runs every suite and the whole-tree scrub check, and the suites that do not sit beside a script | No |

@@ -656,7 +656,7 @@ and the `deps/` removal below.)
   It reaches the Owner, so every unit it names is a unit label,
   `Save notes as you type (U12)` (`robowright` → Contracts every role keeps, 11).
 - Decision log entry in the decision-reporting shape the Owner's own rules give, when the machine has them, including `Rejected`.
-- If the project keeps `learnings/`, one file per non-obvious lesson, same conversation.
+- If the project keeps `learnings/`, one file per non-obvious lesson about the codebase, same conversation. What slowed the session goes in `HANDBACK.md` §11, not there.
 
 ### Finish review
 

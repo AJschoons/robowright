@@ -40,7 +40,11 @@ other context. A section that does not apply says `None on this machine.` — it
    `accounting` beside the sessions root: the ledger `records.jsonl` and the launch index
    `launches.jsonl`), projects root, decision logs, inbox, and where owner briefs
    are written, and the owner rules: the always-on rule files this machine loads for its Owner,
-   if any. `launch.json`'s optional `desktop_roots` lists the folders whose repositories `rw-git`
+   if any. `launch.json`'s optional `friction_root` is the folder that holds each Lead's friction log,
+   `<friction_root>/<lead>/FRICTION.md`, and the known-issues register `issues.json` that
+   `friction.py` alone writes; it sits under the projects root, which a Lead's grants reach, and
+   outside the sessions root, whose folders are read as session directories. With none, a Lead keeps no log and a register write refuses naming the key.
+   Its optional `desktop_roots` lists the folders whose repositories `rw-git`
    serves outside a managed worktree, for a session the Owner starts by hand there: each entry
    absolute or `~/`, with no glob and no link at any prefix, and a bad entry refuses, by name,
    every `rw-git` call outside a `repos` repository (`rw-git --help`, `SECURITY.md` → rw-git → "Outside a managed worktree").

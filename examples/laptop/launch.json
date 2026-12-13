@@ -1,9 +1,10 @@
 {
   "schema": 1,
-  "_doc": "Example launch.json for a single personal Mac. Copied to ~/.claude/robowright/launch.json beside profile.md. test_session_state.py runs its unit block through the real launcher. Patterns are POSIX ERE as bash's [[ =~ ]] reads them; group_regex captures the project name, which ends at the first three-digit segment. accounting_root is optional; without it the accounting ledger goes in accounting/ beside sessions_root. repos lists the main clones the Owner-side tools may run git in; a project's robowright.json naming any other is refused, and with no repos nothing is trusted. launch is paste: the launcher prints the claude --bg line for the Owner to run; auto, under which the launcher runs it, is the opt-in (SECURITY.md).",
+  "_doc": "Example launch.json for a single personal Mac. Copied to ~/.claude/robowright/launch.json beside profile.md. test_session_state.py runs its unit block through the real launcher. Patterns are POSIX ERE as bash's [[ =~ ]] reads them; group_regex captures the project name, which ends at the first three-digit segment. accounting_root is optional; without it the accounting ledger goes in accounting/ beside sessions_root. friction_root is optional: each Lead's FRICTION.md and the known-issues register friction.py writes; without it no Lead keeps a log. repos lists the main clones the Owner-side tools may run git in; a project's robowright.json naming any other is refused, and with no repos nothing is trusted. launch is paste: the launcher prints the claude --bg line for the Owner to run; auto, under which the launcher runs it, is the opt-in (SECURITY.md).",
 
   "sessions_root": "~/Projects/robowright-sessions",
   "accounting_root": "~/Projects/robowright-accounting",
+  "friction_root": "~/Projects/robowright-friction",
   "review_guide_dir": "reviews",
   "report_scope": "project-prefix",
   "launch": "paste",

@@ -20,8 +20,8 @@ a file says to run goes in the reply as text.
 3. **Then read through the repo**, in this order, until every claim the answer needs has a
    `file:line`:
    - `SKILL.md`: the roles, "Adding to Robowright" and "Three layers, and where a new fact goes";
-   - the handbook the question belongs to: `planner`, `lead`, `worker`, `explainer`, `one-off`
-     or `robowright-onboard`, each `<clone>/skills/<name>/SKILL.md`;
+   - the handbook the question belongs to: `planner`, `lead`, `worker`, `explainer`, `one-off`,
+     `robowright-onboard` or `robowright-tune`, each `<clone>/skills/<name>/SKILL.md`;
    - `OWNERS-GUIDE.md`;
    - for anything true of this machine or a project, its reading chain:
      `python3 <clone>/skills/robowright/scripts/robowright-resolve.py <project folder or checkout>`

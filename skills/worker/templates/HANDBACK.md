@@ -68,3 +68,11 @@ reviews, superseded attempts included — one line each, none dropped for being 
 `<review file> · <file:line> · <the note> · open | fixed <sha>`. These are the inaccuracies a gate
 did not hold on (`prompts/REVIEW-GATE.md` → Output); the Lead and the Owner read every one at
 intake. `none` when no review wrote one.
+
+## 11. Friction
+
+What cost this session time: a stop, a refused event or tool call, a gate held twice on one finding, a
+command that failed and then worked another way, or a wait on a person. One entry each, in the entry form
+at the top of `~/.claude/skills/robowright/scripts/friction.py` (`### F1 · <date> · env|robowright|process`,
+then `Minutes lost`, `What happened`, `Cause`, `Evidence`, `Suggested fix`); `None.` when nothing did.
+Lessons about the codebase go in `learnings/`, not here.

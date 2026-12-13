@@ -48,3 +48,13 @@ with no name falls back to the bare folder. The roster prints the unit label, in
 `plan_unit`; the dashboard prints unit and project labels, and its Detailed TODO parser takes `**<name> (U12)**`
 beside the old form. Paths, branches, commands, `run.json`, JSON keys and the dashboard's `/attention.json` keep the
 id, the slug and the folder.
+
+Landed 2026-12-12: friction notes. A hand-back gains §11 Friction, an intake §9 System friction, a direct build's
+change description a `## Friction` section, and each Lead an append-only `FRICTION.md` under `launch.json`'s new
+optional `friction_root`, all in one entry form with minutes lost and optional Owner minutes. `friction.py gather`
+reads every entry and the signals a session's record holds (stops, refused events, gate holds, rebriefs, ceiling
+hits, spend outliers) and writes nothing; `friction.py issue` is the only writer of the known-issues register,
+`<friction_root>/issues.json`, where a resolved issue stops counting until an entry dated after its fix recurs.
+`/robowright-tune`, manual-only, groups that by cause and proposes a fix for what recurred or cost real time, to the
+builder's own setup, to Robowright, or as advice, and applies none of it. The Lead resolves the issue ids an
+accepted unit names, and suggests the skill at project end.

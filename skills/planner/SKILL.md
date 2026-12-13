@@ -252,7 +252,7 @@ Each question still open gets this pattern:
 - For Future Agents (the onboarding + planning prompts)
 - Workflow rules
 - Status & Progress (one paragraph + deviation list)
-- Task Breakdown table with **Name**, **Summary**, **Size** and **Complexity** columns — fill `Name` and `Summary` as each row is created, per the template's note. `Name` is the unit's plain name that every role prints before its id (`robowright` → Contracts every role keeps, 11); the dashboard shows `Summary` as the unit's purpose line
+- Task Breakdown table with **Name**, **Summary**, **Size** and **Complexity** columns — fill `Name` and `Summary` as each row is created, per the template's note. `Name` is the unit's plain name that every role prints before its id (`robowright` → Contracts every role keeps, 11); the dashboard shows `Summary` as the unit's purpose line. A unit that fixes a known issue (`robowright-tune`) ends its `Summary` with `fixes I<n>`, one per id, and its brief's Goal repeats them: the Lead resolves those ids at the accept
 - Detailed TODO (Stage 1-N sequencing)
 - Cadence, when the project has a time box to lay out
 - Known Issues / Deliberate Scope Cuts
@@ -349,7 +349,10 @@ stop only at a one-way door. After your last commit, review fixes included, run 
 hook's Tests section names on that tip, into a log, until it finishes, writing `git rev-parse HEAD`
 to a fresh tip file before it and appending it after: the two ids match. Then publish per the
 project hook, the change description citing the log and the tip file by path. An amend after the
-run means another run; a run on an earlier commit, or one stopped part-way, is not cited.
+run means another run; a run on an earlier commit, or one stopped part-way, is not cited. End the
+change description with `## Friction`: what cost this build time (a refused tool call, a command
+that failed and then worked another way, a wait on the Owner), one entry each in the form at the
+top of ~/.claude/skills/robowright/scripts/friction.py, or `None.`
 ```
 
 **Default: one unattended Robowright Session per unit.** When the exploration doc is complete enough to become a brief — acceptance checks that can be run, one-way doors named, out-of-scope listed — the Planner writes `BRIEF.md` from the `worker` template and the unit runs as a single overnight pass, published per the project hook's **Publishing** section. The brief names the **run profile** (`run.json.profile`, above), which gives each unit its Worker variant and session effort from the unit's `kind` — rotation starts a fresh session per unit, so both are a per-unit choice. The unit table's `model` column is how a single unit **departs** from the profile, and it is left blank otherwise; the Opus Reviewer gate is the net either way. Multi-unit briefs leave `rotate_sessions: true`. Two Robowright Sessions with a human read between them is not the shape; one Robowright Session with the one-way doors as its only stops is. The attended session below is the fallback for a unit that needs the Owner's judgment mid-flight, and the planner says which shape it chose and why. **A brief is written from corrected docs**: intake first, brief second — a Robowright Session's review renames and answered decisions otherwise propagate as stale names through every later unit.

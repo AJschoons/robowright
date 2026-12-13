@@ -88,6 +88,7 @@ root and ends with the whole-tree scrub check, redirected to a log:
 | run cost | `python3 skills/worker/scripts/test_run_cost.py` | In tree |
 | cost rollup | `python3 skills/robowright/scripts/test_robowright_cost.py` | In tree |
 | pricing | `python3 skills/robowright/scripts/test_pricing.py` | In tree |
+| friction | `python3 skills/robowright/scripts/test_friction.py` | In tree; scratch `$HOME` and scratch sessions, projects and friction roots |
 | launcher | `python3 tests/run-launch/test_run_launch.py` | In tree |
 | rw-git | `python3 tests/rw-git/test_rw_git.py` | In tree; scratch `$HOME`, scratch repos, a bare scratch origin and a local HTTP origin |
 | plan usage | `python3 tests/usage/test_usage.py` | In tree |

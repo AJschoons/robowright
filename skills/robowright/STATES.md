@@ -557,7 +557,7 @@ stateDiagram-v2
 |---|---|
 | `session-done` (initial) | The roster shows done. HANDBACK.md exists. |
 | `plan-reviewed` | Unless run.json.plan_review is off: the session's finish review, run through planner-review before finish, left PLAN-REVIEW.md saying ship, or polish that the session applied and gated. A rebrief verdict never reaches done: it stops the session. |
-| `intake-written` | Reviewer-intake read the session's record, not the Lead's reasoning, and wrote INTAKE.md in eight sections; lead.intake duties run. |
+| `intake-written` | Reviewer-intake read the session's record, not the Lead's reasoning, and wrote INTAKE.md in nine sections; lead.intake duties run. |
 | `plan-corrected` | PROJECT.md and the exploration docs corrected outside the Resolved Decisions table; DECISIONS.md entry including Rejected; a Lead recommendation appended to PLAN-REVIEW.md (to INTAKE.md when plan_review is off) for every INTAKE.md ask it has none for. |
 | `brief-written` | Only when robowright.json.owner_brief is true and the session published: an Explainer wrote the owner brief from the record, never the diff. |
 | `reported-to-owner` | Doc-gate on everything that reaches the Owner, then the decision review at the top: every (Lead) and (Planner) decision, ranked by confidence, each with what would make it wrong. |
