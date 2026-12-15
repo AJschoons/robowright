@@ -86,7 +86,7 @@ pressing on.
 | **Worker** | builder | Opus · Sonnet Worker | One brief, one worktree, a fresh session per unit: build, test, commit, review-gate each unit, run its own shakedown, publish the way the project hook defines publishing, leave a handoff and a hand-back whose §11 says what slowed it. Stops only on the stop contract | `worker` (+ the repository's project hook, contract in `worker/PROJECT-HOOK.md`); agent `worker-spec` writes a `behavior` unit's behavior table and failing tests from the contract before the unit is implemented, applying `worker/prompts/BEHAVIOR-SPEC.md` and `bdd` |
 | **Reviewer** | reviewer | Opus for code · Sonnet for prose | One artifact: a unit diff, a whole-stack diff, a change description, a comment set, a finished Robowright Session's record. Reads, reviews, writes citations, changes nothing | Agents `reviewer-gate`, `reviewer-adversarial`, `reviewer-docs`, `reviewer-intake`, `reviewer-map` (answers one question about a range so the Explainer and Planner never read the diff); they apply `worker/prompts/*`, `lead/prompts/HANDBACK-INTAKE.md`, `comment-pass`, `doc-gate`, and the Review Overlay, when a `reviewer.overlay` row names one (`PROFILE-CONTRACT.md` → Review Overlay) |
 | **Reader** | reader | Haiku | One question about one big thing: a log's verdict, an element in a UI tree, a Robowright Session's ledger tail, the state of a review surface. Returns one line, decides nothing | Agents `log-reader`, `ui-tree-reader`, `reader-roster`, `reader-file`, plus any Reader-class script the profile's or the project hook's Duties name |
-| **Explainer** | explainer | Opus · Sonnet at `owner` level | One document that explains finished work to the person who owns it but did not do it: an **owner brief** per published stack (what to decide now, the decisions made for the Owner, what changed, at most three spot-checks, where the detail lives; 1,000 words at most, 400 for a small unit) or the **project report** at wrap-up, for the people who will maintain the work and the ones who paid for it. Assembles from the record through Reviewers and Readers, never the diff, never re-derives, never posts | `explainer` |
+| **Explainer** | explainer | Opus · Sonnet at `owner` level | One document that explains finished work to the person who owns it but did not do it: an **owner brief** per published stack (what changed, what needs the Owner, what was decided for them, what to try, where the detail is; 600 words at most, 300 for a small unit) or the **project report** at wrap-up, for the people who will maintain the work and the ones who paid for it. Assembles from the record through Reviewers and Readers, never the diff, never re-derives, never posts | `explainer` |
 | **Owner** | owner (you) | A human | The human. Sets Robowright (`robowright.json`: delegation level, model per role) at kickoff, ratifies the plan and each brief's budget, answers the floor — money, shipping, people — reads the decision review at intake, reviews the work, and does everything the profile's Owner-only floor reserves. Plans a one-unit ask in their own console with `/one-off` and accepts it with no Lead. The only role that speaks to other people | `one-off` |
 
 Models are **per project, not per role forever**: `robowright.json` names one per role within a floor
@@ -206,11 +206,11 @@ UI trees, next the roster tail for the Lead.
 
 The role that did not exist until the system worked: once Robowright can produce 4,000 correct
 lines overnight, the bottleneck is the owner understanding them. The Explainer's two documents
-are the answer to "what must I decide, and what did you decide for me" (the owner brief, per
-published stack, before the Owner starts reading the change) and "what did we build and
+are the answer to "what changed, and what is mine to decide" (the owner brief, per
+published stack, before the Owner accepts it) and "what did we build and
 why" (the project report, at wrap-up). Four rules in its handbook: assemble, never re-derive;
 never read the diff (a Reviewer does); risk labels cite the gate review that earned them;
-spot-check questions are posed, never assigned as homework. Evidence behind the owner brief's sections:
+questions are posed, never assigned as homework. Evidence behind the owner brief's sections:
 `DESIGN.md` §10.
 
 Hands off: the owner brief and `<project_dir>/REPORT.md`, at the paths the profile names
@@ -224,9 +224,9 @@ Everything another person reads or that is hard to undo. Ratifies `PROJECT.md`, 
 and its budget; answers `one-way-door` and `verification-failed` stops; reviews the finished
 work; everything on the Owner-only floor is theirs. Launch is their line to paste unless the
 machine's `launch.json` sets `launch` to `auto`; the profile's Launch section says who
-carries the paste to a shell. Robowright brings them calls in
-the decision-reporting shape the Owner's own rules give, when the machine has them, and
-nothing it could have decided itself.
+carries the paste to a shell. Robowright brings them only the questions on their layer
+(→ Who decides a question), in the decision-reporting shape the Owner's own rules give, when
+the machine has them.
 
 ## A unit of work's path through Robowright
 
@@ -281,9 +281,8 @@ Every arrow is a file. No arrow is a conversation.
    session directory to read if the agent goes quiet.
 8. **Only the Lead escalates.** A Worker's stop is addressed to the Lead, which decides
    what `delegation` allows — a reversible, execution-level call, written down with its
-   alternative before the resume — and brings the Owner only the floor: the budget, shipping a
-   behaviour change, schema / public API, reversing a settled decision, anything a person
-   reads. A Robowright Session's third stop is a Planner rebrief, not a fourth decision. Every
+   alternative before the resume — and brings the Owner only what is on the Owner's layer
+   (→ Who decides a question). A Robowright Session's third stop is a Planner rebrief, not a fourth decision. Every
    delegated decision reaches the Owner once, at intake, as the decision review.
 9. **Robowright is configured, within floors.** `robowright.json` picks the model per role and the
    delegation level at kickoff; a brief may tighten either, never loosen. Nobody picks a model
@@ -305,6 +304,50 @@ Every arrow is a file. No arrow is a conversation.
     report, and in every document the Owner reads; a bare `U12` makes the Owner look the number
     up. A label cut for width loses characters from the name, never the id. Paths, branches, commands,
     `run.json` and JSON keys keep the id, the slug and the folder.
+12. **Write to the Owner in plain words.** This is the plain-words rule, and contract 11 is its
+    case for units. It binds every **Owner document**: the owner brief, the project report, the
+    manual pass, a change description, `PROJECT.md`'s Now block and its Task Breakdown `Status` cells, the Lead's
+    reports, and any role's question to the Owner. In one:
+    - Every id of a decision, finding, friction entry, door, review note, test, mutation or
+      section follows plain words saying what it is, in parentheses, at every appearance: `the
+      save can run twice (finding 2)`. An id the sentence reads well without is dropped.
+    - Every path is written out or named in words; a placeholder such as `<S>` stands for none.
+    - Sources go beside the page, never in it: no citation column and no per-row citation. The
+      owner brief's go to its sources file (`explainer` → Mode: guide).
+    - Code spans, commands and paths keep their ids.
+
+    The agents' own records are not Owner documents: `BRIEF.md`, `HANDOFF.md`, `HANDBACK.md`,
+    `INTAKE.md`, `PLAN-REVIEW.md`, `REPLAN-*.md`, deep-dive documents and `DECISIONS.md`. The
+    Owner reaches them through the owner brief.
+
+## Who decides a question
+
+Every question a role raises or carries is routed to the first layer that fits it, and only the
+first layer's questions reach the Owner as questions. This section is the rule's one home: a
+handbook, prompt or template that raises or carries a question points here by this heading.
+
+| Layer | Fits | Ends as |
+|---|---|---|
+| **The Owner's** | The budget cap, or time past the brief's allowance. Shipping a behaviour change a user sees. User-facing copy. A new dependency. A public API or protocol change, or a change to data a user already has. Reversing a decision the Owner made. Anything another person reads. Plus whatever the profile's Owner-only floor, `robowright.json.owner_only` and a brief's Owner doors add | A question in *Needs you* form: what a user would see, the options, the recommendation and whose it is |
+| **The Lead's** | The record already holds a clear answer, and a commit or a brief can undo the choice. Every **ratify-only** question is here: one whose only recommendation is "ratify" or "accept", with no option anyone argues for | Decided and recorded before it is reported: a `Decided (Lead)` ledger entry and a `(Lead)` entry in `DECISIONS.md`, each with the alternative and what would make it wrong. The Owner sees it under *Decided for you*, with how to overrule it |
+| **The Planner's** | A design call inside a brief the Owner approved, a shape inside a format the Owner approved included | Decided by the Planner, in the brief or in the finish review's `## Asks`, and logged `Decided (Planner)` |
+| **Not a decision** | A status, or a question with one sane answer | Stated as a fact. Never asked, at any delegation level |
+
+**A decision the Owner made** is one the record attributes to the Owner: tagged `(Owner)` in
+`DECISIONS.md`, attributed to the Owner in `PROJECT.md`'s Resolved Decisions, or marked `Owner`
+in the `By` column of a brief's Settled decisions. A decision the record attributes to nobody,
+as in a brief written before that column, counts as the Owner's. A design detail a brief fixed
+under `By: Planner` is not one: a Worker departs from it on evidence and logs it `Assumed`, and
+the finish review rules on it (`worker` → Phase 1).
+
+An `owner_only` entry reads under this rule: "reversing a settled decision"
+means reversing a decision the Owner made, and "schema" means a change to data a user already
+has.
+
+**The delegation level moves the line.** At `delegation: owner` the Owner's layer takes in every
+question that would otherwise fit the Lead's or the Planner's, so only the Owner's layer and
+*not a decision* are left: such a question is recommended on, never decided, and reaches the
+Owner in *Needs you* form. Every rule that routes by layer reads the layer this way.
 
 ## Naming
 
@@ -376,7 +419,7 @@ Still owed:
 | A Stop hook that rotates on its own | A rotation that falls between the Lead's ticks otherwise waits for the next one; unproven that a hook can start a detached session, and a launcher that refuses while the rotating session is still live blocks it from the other side | `worker/hooks/stop-gate.sh`, one measured attempt first |
 | A per-call `model:` on a Reviewer whose agent file pins `model:` | The Agent tool's own schema says a per-call `model` takes precedence over the agent definition's — documented, never exercised; `robowright.json`'s Reviewer rows depend on it and nobody has run a Sonnet code Reviewer yet | The first project with `reviewer_code: sonnet` |
 | The Planner's `rebrief` and `review` modes on real work | Both are written and dry-run tested; no Robowright Session has stopped three times under the current contract, and no stack has had the review pass | The first one that earns it |
-| The Explainer's `guide` and `report` on a real stack | The owner brief's sections rest on one RCT and one production study (`DESIGN.md` §10); whether the Owner actually reads the brief first, and whether its cap holds what they need, is the measurement | The first published stack |
+| The Explainer's `guide` and `report` on a real stack | The owner brief's sections rest on one RCT and one production study (`DESIGN.md` §10); whether the Owner actually reads the brief first, and whether its ceiling holds what they need, is the measurement | The first published stack |
 | `worker-spec` on a real `behavior` unit | The evidence that a spec author who never sees the implementation writes better tests is function-scale and from older models; unmeasured here is how often its tests need more than plumbing changes to compile against the real seams — if that is most of the time, the Worker is rewriting the spec and the separation is buying nothing | The first brief with a `behavior` unit; count `Spec dispute` entries and plumbing edits at intake |
 | One Robowright Session end to end | The design's cost reasoning came from sessions under the old shape; the first `planner-` → `lead-` → `worker-` chain here is the measurement that says whether the design holds | The next unit of work |
 

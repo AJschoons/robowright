@@ -1010,7 +1010,7 @@ if [ -n "$PLANNER_MODE" ] || [ -n "$EXPLAINER_MODE" ]; then
             [ ! -f "$GUIDE" ] || fail "$GUIDE already exists — move it aside to write a new one"
             LEDGER_TARGET="$SESSION_DIR/LEDGER.md"
             NAME="${NAME:-$(printf '%s-%s' "$SIDE" "$UNIT_ID" | tr '[:upper:]' '[:lower:]')}"
-            PROMPT="/explainer guide $PROJECT $SESSION_DIR: write the owner brief $GUIDE from the Robowright Session record (BRIEF.md, INTAKE.md, reviews/, PLAN-REVIEW.md if present, the Decided (Lead) and (Planner) ledger entries, HANDBACK.md and the change descriptions under $SESSION_DIR/prs/), using a Reviewer only where a section needs the code and never the diff. Spot-check items cite the review that earned them. Count its words against the cap, run doc-gate on it and end. Do not push, post, launch, or edit anything else."
+            PROMPT="/explainer guide $PROJECT $SESSION_DIR: write the owner brief $GUIDE from the Robowright Session record (BRIEF.md, INTAKE.md, reviews/, PLAN-REVIEW.md if present, the Decided (Lead) and (Planner) ledger entries, HANDBACK.md and the change descriptions under $SESSION_DIR/prs/), using a Reviewer only where a section needs the code and never the diff, with its sources file ${GUIDE%.md}-sources.md beside it. Hold it to the guide mode's word ceiling, run doc-gate on both and end. Do not push, post, launch, or edit anything else."
             ACTION="launch guide Explainer"
             ;;
         planner:brief)

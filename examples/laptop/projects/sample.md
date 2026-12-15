@@ -121,8 +121,11 @@ composes that line from the launch's `--base`, `git rev-parse` of the reviewed t
 description names the base and the reviewed tip and carries no accept line. The Owner runs it.
 
 **What a finished change carries.** One change description for the whole change, at
-`<session_dir>/prs/<unit>.md`: what changed and why, how it was verified (verdict lines quoted),
-and what is still owed. Beside it, the squash message at
+`<session_dir>/prs/<unit>.md`, written for the Owner in plain words. Its parts, in this order:
+what the Owner or a user can now do, in two or three sentences; what is still owed; the "after
+accepting" steps, when there are any; one section for verification and ids (the branch, the base,
+the full id of the reviewed tip, the verdict lines quoted); `## Friction` last, where one is owed.
+It carries no accept line. Beside it, the squash message at
 `<session_dir>/prs/<unit>/commit-message.txt`, in this hook's commit form with its trailer: the file
 `accept.sh --message` takes. **Review-size ceiling:** under 300 lines of core logic per change.
 **Base for the next brief:** local `main`; a predecessor branch not yet in `main` is not a valid base.

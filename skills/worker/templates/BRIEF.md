@@ -30,6 +30,7 @@ against the worktree before acting; corrections go in `LEDGER.md` under `Brief c
 | `spend_cap_usd` | `null` — **only when the profile → Budget is in dollars**: the figure at which its guard writes `STOP` and the Robowright Session ends with `owner-stop`. `null` otherwise |
 | `rotate_sessions` | `true` for any brief with more than one unit, `false` for a single unit — a fresh session per unit: the Robowright Session ends its turn at each unit close and the Lead (or the Owner) starts the next from `HANDOFF.md`, per the profile → Launch. Rotation restarts at the fixed floor where compaction lands above it; see `robowright/DESIGN.md` §2 |
 | `compact_pct` | `85` — `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` for the session, passed by the launcher inside `--settings`; the context window fills at this percentage of normal |
+| Owner reads code | `no` — whether the owner brief carries `file:line` items with a question for the Owner to hold (`explainer` → Mode: guide). `yes` when a `planner.brief` duty calls for it, as a profile's learning-topics list does, or when the Owner asks |
 
 ## Verification ceilings
 
@@ -62,13 +63,16 @@ the Robowright Session uses these names in code, tests, commits and the ledger.
 
 ## Settled decisions
 
-Decisions already made. The Robowright Session does not reopen these. A decision that sets the
-bound for a sentence about a script's behaviour leaves the words to the Robowright Session; the
-unit's scratch run checks them.
+Decisions already made, each with who made it: `Owner`, `Planner` or `Lead`. The Robowright
+Session never reopens an `Owner` row; a `Planner` or `Lead` row it departs from only on evidence,
+logged `Assumed` with the row and the evidence path, for the finish review to rule on
+(`robowright` → Who decides a question). A decision that sets the bound for a sentence about a
+script's behaviour leaves the words to the Robowright Session; the unit's scratch run checks
+them.
 
-| | Decision | Why |
-|---|---|---|
-| D1 | | |
+| | By | Decision | Why |
+|---|---|---|---|
+| D1 | | | |
 
 ## Decision authority
 
@@ -81,10 +85,10 @@ never shortened):**
 
 - accepting a product-visible behavior change inside a refactor or coverage unit
 - deleting a public symbol, a feature flag, or anything with plausible future use
-- a schema, persisted-data, or public protocol change. A new event, state or guard in a
+- a change to data a user already has, or a public API or protocol change. A new event, state or guard in a
   `state-machine.json` machine marked `"enforced": true` is a protocol change; a machine marked
   `"enforced": false` is a drawing, and not contract
-- reversing any decision in the table above
+- reversing a decision the table above marks `Owner`
 - the budget cap, or wall hours past `wall_hours_extension_pct`
 - anything another person reads
 

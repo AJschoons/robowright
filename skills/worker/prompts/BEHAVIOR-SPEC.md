@@ -30,8 +30,8 @@ wrong is a defect that ships with a green test defending it.
 
 **Questions.** Nobody is here to ask. For each: state the defensible default and mark the row
 `Assumed: <default>`. If the answers differ in something the contract's `Decision authority`
-puts above the Worker — a product-visible behavior the brief does not settle, a schema or
-public-protocol shape — do not default it: that is `BLOCKED`.
+puts above the Worker — a product-visible behavior the brief does not settle, a change to data
+a user already has, a public API or protocol shape — do not default it: that is `BLOCKED`.
 
 ## Output
 

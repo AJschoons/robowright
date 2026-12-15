@@ -34,7 +34,7 @@ anything a unit test already pins belong somewhere else — putting them here is
 |---|---|
 | `<out>/INVENTORY.md` | The agent, and the Owner if they question a row |
 | `<out>/AGENT-PASS.md` | The Owner — the agent lane's results with evidence paths |
-| `<out>/MANUAL-PASS.md` | The Owner — the table they fill in |
+| `<out>/MANUAL-PASS.md` | The Owner — the rows they work, or one line when nothing needs them |
 | `<out>/evidence/` | Screenshots, tree dumps, log excerpts, named by row id |
 
 `<out>` is `<run_dir>/smoke/` inside a builder run (`worker` in Robowright), otherwise
@@ -261,12 +261,28 @@ captured; a saved PNG nobody read is a file, not evidence.
 
 ## Phase 4 — The manual pass document
 
-The deliverable. Written from `templates/MANUAL-PASS.md`.
+The deliverable. Written from `templates/MANUAL-PASS.md`, for the Owner, in plain words
+(`robowright` → Contracts every role keeps, 12).
+
+### Only rows that need a human
+
+Before a row goes on the page, ask Phase 2's question of it again. A row whose predicate a
+script could evaluate, through a seam the pre-flight confirmed, runs in the agent lane and is
+reported in `AGENT-PASS.md` under whatever verdict it earns there. The page keeps what Phase 2
+sends the manual lane: the judgment, hardware and real-world rows on its list, and a row the
+pre-flight or a missing harness moved there, which says why.
+
+**A pass with nothing owed is one line, and that line is the whole file:**
+
+```
+Nothing needs your eyes: <why, one clause>. Agent pass: [AGENT-PASS.md](AGENT-PASS.md).
+```
 
 ### Time box first, rows second
 
 Pick a tier up front, state it and the reason at the top of the doc, and **fit the rows to
-it**. The tier drives the row count, not the other way around.
+it**. The tier drives the row count, not the other way around. A tier's row range is a ceiling:
+a pass that Phase 4's filter leaves with fewer rows keeps the rows it has.
 
 | Tier | Budget | Rows | When |
 |---|---|---|---|
@@ -310,7 +326,7 @@ so list syntax never applies inside one and `- [ ]` in a cell is literal text
 GitLab and Obsidian all toggle real task items on click. So: **a flat task list per row.**
 
 ```markdown
-**1 · Notes list, compact layout** · 8 min · [S1](INVENTORY.md)
+**1 · Notes list, compact layout** · 8 min <!-- S1 -->
 Compact flag on. Force-quit. Cold launch → Notes. Look at the bottom of the list **before scrolling**.
 **Expect** the compose button, the count footer and the search field all sit above the keyboard toolbar.
 **Why** the inset now reads the toolbar's live height before layout, so it can be 0.
@@ -327,13 +343,15 @@ Compact flag on. Force-quit. Cold launch → Notes. Look at the bottom of the li
   Phase 5 prunes the inventory with.
 - **`fail —` and `n/a —` carry a trailing dash on purpose**: both outcomes owe a written
   reason, and the dash is the prompt. `pass` needs none.
-- **The row header line** is `**<n> · <area>** · <min> · <link to the inventory row>`.
+- **The row header line** is `**<n> · <area>** · <min> min <!-- <row id> -->`. The row id sits
+  in a comment: it ties the row to `INVENTORY.md` and `evidence/` for the agents, and the Owner
+  reads the area instead (`robowright` → Contracts every role keeps, 12).
 - **do** — exact, executable steps, one line. "Cold launch, Notes tab, tap Sort, pick
   Date." Not "verify sorting works."
 - **Expect** — one observable outcome. If a row needs three, it is three rows.
 - **Why** — the risk hypothesis, **one clause, under ~15 words**. This is what makes the n/a
   box usable: the Owner can only correctly dismiss a row if they can see the reasoning that produced
-  it. The full hypothesis lives in `INVENTORY.md` under the row id the header links to. If
+  it. The full hypothesis lives in `INVENTORY.md` under the row id in the header's comment. If
   the clause cannot be short, the hypothesis is doing two jobs and the row should be two rows.
 
 Never use `<input type="checkbox">` to fake a tappable box inside a table. Most renderers
@@ -356,11 +374,12 @@ Above the table, in this order, because a pass that begins with ten minutes of s
 guesswork does not get run:
 
 1. **The one thing** — a single line: if they do nothing else, this is the check.
-2. **Setup** — build/branch, device and OS, account and tier, flags on/off, seed state,
-   network condition, anything to reset first.
-3. **What the agent pass already covered** — with its verdict counts, so they aren't
-   re-checking settled ground. Link `AGENT-PASS.md`.
-4. **Tier and budget**, with the one-sentence reason for the tier.
+2. **Tier and budget**, with the one-sentence reason for the tier.
+3. **Setup** — the lines a row below needs, from build/branch, device and OS, account and tier,
+   flags on/off, seed state, network condition and anything to reset first. Delete every other
+   line, and the section when none is left.
+4. **What the agent pass already covered** — one line: its verdict counts and the link to
+   `AGENT-PASS.md`, plus one line per `fail`, `blocked` or `unverified` check.
 5. **Deliberately not testing** — the cut list.
 
 ### Feature-flag changes
@@ -402,7 +421,7 @@ Rows that should never appear in a manual pass document:
   clothes.
 - **Rows with no observable difference.** If passing and failing look the same, it isn't a
   test. Delete it or make it a manual judgment row with an honest "look at X."
-- **Rows the agent lane already proved,** restated for thoroughness.
+- **Rows a script could check,** whether the agent lane proved them or has yet to run them.
 - **"Regression test the whole feature."** Not a row. Either name the screens or admit the
   change is too big to smoke and needs a real regression pass.
 - **A row whose *why* is "this file was modified."** That's the inventory, not a reason.

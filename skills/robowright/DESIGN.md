@@ -197,6 +197,18 @@ the interruption the tier exists to remove; a review at intake is the engineerin
 shape — here is what I decided for you, ranked by how sure I was, here is how to overrule it.
 Overruling is a brief, so it lands on disk like everything else.
 
+**2026-12-13: questions are routed in layers, and the floor narrows.** A read of the owner briefs
+found many of their questions were not the Owner's: ratifications of calls already made, design
+details inside a brief the Owner had approved, and statuses phrased as questions. Two causes were
+written rules. Every open question flowed up with a recommendation and no decision, and the
+floor's wide entries caught small things: a Worker adjusting a detail the Planner fixed counted
+as reversing a settled decision, and an internal file shape counted as schema. Now
+`SKILL.md` → Who decides a question routes each question to the Owner, the Lead, the Planner or
+nobody, and is the rule's one home. The floor reads "reversing a decision the Owner made" and "a
+change to data a user already has"; older `owner_only` entries read under the new meaning. A
+brief's Settled decisions say who made each row, and a Worker departs from a Planner's row only on
+evidence, logged `Assumed` for the finish review to rule on.
+
 **Models per role, within floors.** The role table in §4 is the default, not the law. A small
 project can run its Planner on Opus; a `owner`-level project can run its Lead on Sonnet
 (a Lead that only relays needs no judgment); nothing runs below its floor — a Haiku Planner
@@ -252,3 +264,14 @@ its cap. The explain-back and risk-tier evidence above is unchanged and now info
 **Spot-check**: each item is a line a review held or a hotspot the brief named, cited to the
 review that earned it, and poses the question to hold while reading it, never assigned. The read
 order, file map and session guidance stay out of the brief, in the intake and gate reviews it links.
+
+**2026-12-13: outcome first, and no code spot-check by default.** The 2026-09-26 shape put two
+tables before what changed, and its cap read as a target. The five sections are now What changed, Needs you, Decided for you, Try it
+yourself and Details, under a ceiling of 600 words for a unit sized M or larger and 300 for S, XS
+or no size; a unit with nothing for the Owner gets a short form of at most five lines. *Needs you*
+holds only questions on the Owner's layer, and none is cut to meet the ceiling. Citations moved
+to a sources file beside the brief, which the doc-gate reads, so the page carries plain words and
+no bare ids. **The Owner dropped the code spot-check as the default.** The explain-back evidence
+above still holds, but the Owner does not review the code these briefs point at. The route that keeps it: a brief's `Owner
+reads code` row, `yes` when a learning-topics duty calls for it or the Owner asks, puts up to
+three `file:line` items with their questions under *Try it yourself*.

@@ -162,7 +162,11 @@ omitted, and the numbering never shifts.
     brief; or pushed branches and draft pull requests), title and body markers,
     what runs on a draft, how finished work is accepted, and who accepts it. Also: what a finished
     change must carry (a description per unit, one for the whole change, or none) and that
-    description's format; where the squash message file sits beside it (the core's is
+    description's format. A change description is an Owner document (`robowright` → Contracts
+    every role keeps, 12), and whatever its format, its parts run in this order: what the Owner or a
+    user can now do; what is still owed; the "after accepting" steps, where there are any; one
+    section for verification and ids (branch, base, the full id of the reviewed tip, verdict
+    lines); `## Friction` last, where one is owed. It never carries an accept line. Then: where the squash message file sits beside it (the core's is
     `<session_dir>/prs/<unit>/commit-message.txt`, in section 9's commit form with its
     trailers); the review-size ceiling for one change; and whether a predecessor
     branch not yet in `main` is a valid base for the next brief. Plus what publishing obliges on top

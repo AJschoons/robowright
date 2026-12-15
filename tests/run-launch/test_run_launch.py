@@ -449,6 +449,40 @@ class DocumentOnlyTests(LauncherCase):
         self.assertEqual(code, 0, out)
         self.assertIn("smoke/MANUAL-PASS.md", out)
 
+    def test_launcher__the_guide_prompt_names_the_owner_brief_the_guide_mode_and_its_limits(self):
+        """078-G1: the guide Explainer is told which brief to write, in guide mode, never from the diff, and to push, post and launch nothing — a prompt without them writes another file, or lets the Explainer publish."""
+        self.given_worktree()
+        self.given_project()
+        self.given_run(phase="done")
+        (self.run_dir / "INTAKE.md").write_text("intake\n")
+
+        code, out = self.doc_plan("--explainer", "guide", "--run-dir", str(self.run_dir))
+
+        self.assertEqual(code, 0, out)
+        command = next((line for line in out.splitlines() if line.startswith("command:")), "")
+        self.assertIn("/explainer guide ", command)
+        self.assertIn(str(self.project / "reviews" / "sample-001-x-owner-brief.md"), command)
+        self.assertIn("never the diff", command)
+        self.assertIn("Do not push, post, launch", command)
+
+    def test_launcher__the_guide_prompt_names_no_brief_section_and_no_cap(self):
+        """078-G2: the brief's sections and its word ceiling are the Explainer's template's to name — a prompt naming `Spot-check` or "the cap" asks for a section the brief no longer has (assumed Q7)."""
+        self.given_worktree()
+        self.given_project()
+        self.given_run(phase="done")
+        (self.run_dir / "INTAKE.md").write_text("intake\n")
+
+        code, out = self.doc_plan("--explainer", "guide", "--run-dir", str(self.run_dir))
+
+        self.assertEqual(code, 0, out)
+        command = next((line for line in out.splitlines() if line.startswith("command:")), "")
+        self.assertIn("/explainer guide ", command)
+        named = [heading for heading in ("Spot-check", "Decide now", "Key decisions", "Where the detail lives",
+                                         "What changed", "Needs you", "Decided for you", "Try it yourself")
+                 if heading in command]
+        self.assertEqual(named, [])
+        self.assertNotRegex(command, r"(?i)\bthe cap\b")
+
     def test_launcher__every_document_role_starts_with_the_lean_tool_list(self):
         """TS-1: a launched session that holds every built-in tool can call EnterWorktree, which asks to move its permission root and waits on that prompt with no one there to answer it."""
         self.given_worktree()

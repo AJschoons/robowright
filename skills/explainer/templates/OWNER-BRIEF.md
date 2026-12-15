@@ -1,43 +1,43 @@
 # Owner brief — <unit name> (<unit id>)
 
-Written <date> by `explainer-<slug>` from the Robowright Session record, never the diff. Every
-row cites the file it came from. **Cap:** <1,000 | 400> words (<size> in `PROJECT.md` § Task
-Breakdown, or "no size found") · **Count:** <n> by `wc -w`.
-
-## Decide now
-
-What only the Owner can answer before accepting this. "Nothing" is a valid answer; say so.
-
-| Ask | Recommendation (Planner / Lead) | Cites |
-|---|---|---|
-| <the question, one sentence> | <the answer, and why in one clause> | `PLAN-REVIEW.md` § <heading> or § Asks after intake (Lead) / `INTAKE.md` § 8 |
-
-## Key decisions
-
-Made for you, ranked by the decider's confidence, most sure first. Overrule one with a
-`review-feedback` brief.
-
-| Decision | By | Alternative passed over, and why | Cites |
-|---|---|---|---|
-| <the call> | Lead / Planner | <what was not chosen> — <the reason it lost> | `<session_dir>/LEDGER.md` § <heading> |
+<!-- Plain words throughout (robowright → Contracts every role keeps, 12): no bare id, no path
+placeholder, no citations here. Each sentence's source, the ceiling, the wc -w count and the size
+go in <slug>-owner-brief-sources.md beside this file. Delete this comment. -->
 
 ## What changed
 
-<one paragraph, from BRIEF.md § Goal and INTAKE.md § 3: what the Owner's system does now that it
-did not before, and the verdict lines the ledger quotes>
+<two or three sentences: what the Owner or a user can now do that they could not before>
 
-## Spot-check
+## Needs you
 
-At most three. Each is a hunk a gate review held, or a hotspot the brief named.
+<at most three questions on the Owner's layer, each a list item at the left margin; with more on
+that layer, one plain line after the last question, never as a list item, saying how many more
+the Lead's report carries; `Nothing needs you.` only when there is no question>
 
-| Where | The question to hold while reading it | Cites |
-|---|---|---|
-| `<file>:<line>` @ `<sha>` | <from what the Reviewer held and how it resolved, or the hotspot's risk> | `reviews/<unit>-gate.md` § <heading> / `BRIEF.md` § Invariants and hotspots for the adversarial reviewer |
+- **<what a user would see, in one sentence>** <the question>
+  - <option A>: <what it costs>
+  - <option B>: <what it costs>
+  - Recommended: <option>, because <one clause>. <Planner's / Lead's> recommendation.
 
-## Where the detail lives
+<n> more questions for you are in the Lead's report.
 
-- `INTAKE.md` — <session_dir path>
-- `PLAN-REVIEW.md` — <path, and its verdict; or "not run (`plan_review: off`)">
-- Gate reviews and end-of-stack review — `<session_dir>/reviews/`
-- Evidence — `<session_dir>/evidence/`
-- Change description — `<session_dir>/prs/<unit>.md`
+Nothing needs you.
+
+## Decided for you
+
+<the three decisions with the most consequence; overrule one by telling the Lead>
+
+- **<the call>**, by <the Lead / the Planner>. Passed over: <the alternative>. Wrong if <the
+  condition>.
+
+<n> more decisions are in the session record<, and <m> open questions are left to the Lead>.
+
+## Try it yourself
+
+<at most three>
+
+1. <what to do in the app or a terminal> — expect <what you should see>.
+
+## Details
+
+Session folder `<session_dir>`; sources `<slug>-owner-brief-sources.md`.

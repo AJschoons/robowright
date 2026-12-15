@@ -13,6 +13,14 @@
 
 Paths below are relative to the roots the machine profile's **Paths** section names; `<project>/` is this folder.
 
+## Now
+
+> Three lines for the Owner, kept current by the Lead (`lead` → The Now block). Each names a unit by its unit label, `<Name> (U<n>)`, and stands no other id bare (`robowright` → Contracts every role keeps, 12).
+
+**Running:** [what is being built now, or "nothing"]
+**Waits on you:** [what the Owner has to read, answer or accept, or "nothing"]
+**Next:** [the unit that starts next, and what starts it]
+
 ## For Future Agents
 
 **Prompt 1 (onboarding) — copy and paste this to get a new agent up to speed:**
@@ -89,6 +97,8 @@ Rules for how implementation plans should be structured and executed on this pro
 > The Planner fills `Name` when the row is created — what the chunk does in at most six words and 40 characters, sentence case, no period, no slug or id — and every role names the unit to the Owner as `<Name> (<#>)` (`robowright` → Contracts every role keeps, 11).
 >
 > The Planner fills `Summary` when the row is created — one or two plain sentences on what the chunk does, never its status — and the dashboard shows it as the unit's purpose line, falling back to `Description` when it is empty.
+>
+> A `Status` cell leads with its newest state, in plain words, and its older states follow it: `Accepted 12/3 — done 12/2`. The dashboard classifies the row by how the cell starts.
 
 | # | Unit | Name | Summary | Tracker | Description | Exploration Doc | Size | Complexity | Status |
 |---|------|------|---------|---------|-------------|-----------------|------|------------|--------|

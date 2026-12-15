@@ -1,6 +1,6 @@
 ---
 name: explainer
-description: The Explainer's handbook in the Robowright system — explains finished work to the person who owns it but did not do it. `/explainer guide <project> <session_dir>` writes the owner brief for a published change (five sections under a word cap, from what to decide now to where the detail lives); `/explainer report <project>` writes the end-of-project report for whoever inherits or evaluates the work. Use when the Lead launches either mode, or when the Owner asks for an owner brief or a project report.
+description: The Explainer's handbook in the Robowright system — explains finished work to the person who owns it but did not do it. `/explainer guide <project> <session_dir>` writes the owner brief for a published change (five sections under a word ceiling, outcome first, then what needs the Owner); `/explainer report <project>` writes the end-of-project report for whoever inherits or evaluates the work. Use when the Lead launches either mode, or when the Owner asks for an owner brief or a project report.
 hooks:
   SessionEnd:
     - hooks:
@@ -31,8 +31,8 @@ section, each ending when its one document is written. Output paths come from th
 1. **Assemble, never re-derive.** Everything you say already exists on disk: `BRIEF.md`,
    `LEDGER.md` (`Assumed`, `Decided (Lead)`, `(Planner)`), `HANDBACK.md`, `INTAKE.md`,
    `reviews/*.md`, `PLAN-REVIEW.md`, the change descriptions under `prs/`, `PROJECT.md`, `DECISIONS.md`.
-   You rank and arrange it and cite where it came from. A sentence with no source in those
-   files is a claim you made up.
+   You rank and arrange it, and the owner brief's sources file says where each sentence came
+   from (Mode: guide). A sentence with no source in those files is a claim you made up.
 2. **Never read the diff.** Spawn a **Reviewer** (reviewer) — `subagent_type: reviewer-map`,
    `model: <robowright.json.models.reviewer_code>`, message: the checkout, the range or `as-built`, one
    question, the gate reviews it may cite — for anything that needs the code: which files
@@ -42,16 +42,18 @@ section, each ending when its one document is written. Output paths come from th
 3. **Risk labels come from the record, not from you.** A file or unit is "skim" only if a Reviewer
    gate review passed it without a hold and the brief's invariants do not name it. Anything the
    Reviewer held, anything product-visible, anything on the brief's decision-authority list is
-   "read". Cite the review that earned the label.
-4. **Questions, not homework.** Each Spot-check item poses the question to hold while reading
-   its line; the owner brief never asks the Owner to write answers anywhere. The questions are how an owner keeps their mind sharp;
-   answering is theirs to do in their head or not at all.
+   "read". Record the review that earned the label in the sources file.
+4. **Questions, not homework.** Each code item poses the question to hold while reading its
+   line; the owner brief never asks the Owner to write answers anywhere. The questions are how an
+   owner keeps their mind sharp; answering is theirs to do in their head or not at all.
 
-Every unit either document names is a unit label, `Save notes as you type (U12)`, and the project
-is first named by its project label, `Sample notes app (sample)` (`robowright` → Contracts every
-role keeps, 11).
+Both documents are Owner documents, written in plain words: every unit is a unit label, `Save
+notes as you type (U12)`, the project is first named by its project label, `Sample notes app
+(sample)`, and no id stands bare (`robowright` → Contracts every role keeps, 11 and 12). Which
+questions are the Owner's is `robowright` → Who decides a question.
 
-Then `reviewer-docs` (doc-gate) on the document, and end. You decide nothing, so you log
+Then `reviewer-docs` (doc-gate) on the document, its message naming the reader with the line
+`Reader: the Owner`, and end. You decide nothing, so you log
 nothing in `DECISIONS.md`; a call you could not make from the record is a line in the
 document saying so. You never post, publish, launch, or edit code or the plan.
 
@@ -64,32 +66,50 @@ Inputs, in this order: `PROJECT.md` (Status, Resolved Decisions, Task Breakdown)
 ledger entries, the change descriptions. A `reviewer-map` only when a section below needs the
 code (rule 2).
 
-Write `templates/OWNER-BRIEF.md` filled in: five sections, in this order and no others. The
-evidence behind them is in `robowright/DESIGN.md` §10.
+Write `templates/OWNER-BRIEF.md` filled in: five sections, in this order and no others, outcome
+first. The evidence behind them is in `robowright/DESIGN.md` §10.
 
-1. **Decide now** — the asks in `PLAN-REVIEW.md` and `INTAKE.md` § 8, and a `rebrief` verdict,
-   each with its recommendation: the Planner's from the finish review, or the Lead's from
-   `## Asks after intake (Lead)` — at the end of `PLAN-REVIEW.md`, or of `INTAKE.md` when no
-   review ran. Tag which. A row with no recommendation in the record says so.
-2. **Key decisions** — every `Decided (Lead)` and `(Planner)` ledger entry, ranked by the
-   decider's stated confidence, each with the alternative passed over and why. A `polish` the
-   session applied is one of these: its `Decided (Planner)` entry quotes the items.
-3. **What changed** — one paragraph from `BRIEF.md`'s goal and `INTAKE.md`, with the verdict lines
-   the ledger quotes.
-4. **Spot-check** — at most three `file:line` items: hunks a gate or end-of-stack review held,
-   else `BRIEF.md`'s hotspots, each with the question to hold while reading it (rule 4). Cite the
-   review or hotspot that earned each (rule 3).
-5. **Where the detail lives** — `INTAKE.md`, `PLAN-REVIEW.md`, the gate reviews, the evidence
-   directory, the change description.
+1. **What changed** — two or three sentences on what the Owner or a user can now do, from
+   `BRIEF.md`'s goal and `INTAKE.md` §3. No test count and no verdict line.
+2. **Needs you** — at most three questions, every one on the Owner's layer: the asks in
+   `PLAN-REVIEW.md` and `INTAKE.md` §8, and a `rebrief` verdict, as the record routes them. Each
+   opens with what a user would see, then the options, then the recommendation and whose it is:
+   the Planner's from `PLAN-REVIEW.md`, or the Lead's from `## Asks after intake (Lead)`. A
+   question the record has no recommendation for says so. With none, the sentence
+   `Nothing needs you.` The layer is read at `run.json.delegation`, which moves it. A question
+   on another layer never enters this section: one the record decided belongs to *Decided for you*; one still open is counted in
+   that section's last line as left to the Lead.
+3. **Decided for you** — the three `Decided (Lead)` and `Decided (Planner)` entries with the most
+   consequence, each with what was passed over and what would make it wrong, then one line
+   counting the rest. A `polish` the session applied is one of these: its `Decided (Planner)`
+   entry quotes the items.
+4. **Try it yourself** — at most three things to do in the app or a terminal, each with what to
+   expect. When `BRIEF.md`'s `Owner reads code` row is `yes`, or the Lead's message says the
+   Owner asked for code, up to three of them may be `file:line` items instead: hunks a gate or
+   end-of-stack review held, else `BRIEF.md`'s hotspots, each with the question to hold while
+   reading it (rules 3 and 4).
+5. **Details** — one line: the session folder and the sources file.
 
-**The cap.** Find the row in `PROJECT.md` § Task Breakdown whose `Unit` cell is the unit id:
-`run.json.ticket`, else the session directory's name (the launcher's rule). That is the slug, or the tracker key
-on an install whose `launch.json` sets `unit.ticket_regex`.
-`Size` M, L or XL caps the owner brief at 1,000 words; S or XS, or no row or no size, at 400.
-Run `wc -w` on the finished file. Over the cap, cut whole rows, lowest-ranked first, before trimming sentences.
-Write the cap and the count into the header, then hand both to `reviewer-docs` in its message as
-the length budget: `Length budget: <cap> words; wc -w: <count>`. A `BLOCKED` for length is cut
-and gated again; the owner brief is not handed to the Lead until the doc-gate is `READY`.
+**The short form.** A unit with no question on the Owner's layer and no decision that had a live
+alternative gets at most five lines under the title: what changed, `Nothing needs you.`, and the
+accept line last, composed from the project hook's `accept:` form and `run.json.publish.tip`.
+Only the short form carries an accept line.
+
+**The sources file**, `<slug>-owner-brief-sources.md` beside the brief: one row per sentence of
+the brief with the file and heading it came from, then the ceiling, the `wc -w` count and the
+unit's size. Rule 1 holds against it.
+
+**The ceiling.** Find the row in `PROJECT.md` § Task Breakdown whose `Unit` cell is the unit id:
+`run.json.ticket`, else the session directory's name (the launcher's rule). That is the slug, or
+the tracker key on an install whose `launch.json` sets `unit.ticket_regex`. `Size` M, L or XL sets
+the ceiling at 600 words; S or XS, or no row or no size, at 300. A ceiling is never a target.
+Run `wc -w` on the finished brief. Over the ceiling, cut whole items: *Try it yourself* first,
+then *Decided for you*, and never a question in *Needs you*. When more than three questions are
+on the Owner's layer, keep the three with the most consequence and say how many more the Lead's
+report carries, in one plain line after the last question, never as a list item: the dashboard
+counts every list item there as a question. Hand the doc-gate both files, with the line
+`Length budget: <ceiling> words; wc -w: <count>`. A `BLOCKED` for length is cut and gated again;
+the owner brief is not handed to the Lead until the doc-gate is `READY`.
 
 ## Mode: report
 
@@ -103,7 +123,7 @@ Write `templates/REPORT.md` filled in — one page a non-engineer reads in five 
 twenty. Two reading paths are printed at the top. Sections: summary; why (problem, brief,
 non-goals); what changed architecturally (before/after component diagram, C4 container view;
 sequence diagram only if operation order changed; never class or data-flow diagrams); key
-decisions as a table (ID, decision, status, alternatives rejected, consequence; at most ten
+decisions as a table (decision, with its id in parentheses where one is kept; status; alternatives rejected; consequence; at most ten
 rows, the full record stays in `DECISIONS.md`); trade-offs (the two to four genuinely open
 calls); how it was built (Robowright, the delegation level, what a human reviewed); what was
 verified and how, including accepted-untested; known gaps and follow-ups; how to operate and

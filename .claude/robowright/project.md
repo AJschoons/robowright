@@ -229,8 +229,17 @@ composes that line from the launch's `--base`, `git rev-parse` of the reviewed t
 description names the base and the reviewed tip and carries no accept line. The Owner runs it.
 
 **What a finished change carries.** One change description for the whole change, at
-`<session_dir>/prs/<unit>.md`: what changed and why, how it was verified (verdict lines quoted),
-and what is still owed. Plain Markdown, no pull-request template. Beside it, the squash
+`<session_dir>/prs/<unit>.md`, plain Markdown with no pull-request template, written for the Owner
+in plain words (`robowright` → Contracts every role keeps, 12). Its parts, in this order:
+
+1. what the Owner or a user can now do, in two or three sentences, and why;
+2. what is still owed;
+3. the "after accepting" steps, under that heading, when there are any;
+4. one section for verification and ids: the branch, the base, the full id of the reviewed tip,
+   and the verdict lines, quoted;
+5. `## Friction`, last, where one is owed.
+
+It carries no accept line. Beside it, the squash
 message at `<session_dir>/prs/<unit>/commit-message.txt`: one message for the whole change,
 following §9's subject, body and `Co-Authored-By` trailer, the file `accept.sh --message` takes.
 **Review-size ceiling:** under 300 lines of core logic per change, a ceiling and not a target.

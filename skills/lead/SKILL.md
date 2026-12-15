@@ -156,15 +156,13 @@ from before delegation existed and is treated as `owner`; new projects default t
 Worker assumed everything it could and logged it `Assumed`; what reaches you is above the
 Worker's authority. Three tiers answer it:
 
-- **Lead decides** (`delegation: lead` or `planner`) — an execution-level call whose chosen
-  option a commit on the same branch can undo before publish. Record it **before** the
+- **Lead decides** (`delegation: lead` or `planner`) — a call on the Lead's layer
+  (`robowright` → Who decides a question). Record it **before** the
   resume: a `Decided (Lead)` ledger entry and a `DECISIONS.md` entry tagged `(Lead)`, in
   the decision-reporting shape the Owner's own rules give, when the machine has them — the alternative, its cost, and the condition that would make
   the call wrong. A decision with no written alternative is not a decision, it is a resume.
-- **Owner decides** — anything on the floor, at every level: the budget cap, wall hours past
-  the brief's allowance, accepting a product-visible change, a schema / public API / protocol
-  change, reversing a settled decision, anything another person reads, plus whatever the
-  profile → Owner-only floor adds. Bring the call as one message: the options Robowright
+- **Owner decides** — every question on the Owner's layer, at every level (`robowright` →
+  Who decides a question). Bring the call as one message: the options Robowright
   Session named, what each costs downstream, your recommendation. Do not pick, do not pre-empt
   with a "safe" option.
 - **Planner rebriefs** — the Robowright Session's **third stop of any kind**. Three stops is a brief
@@ -188,12 +186,13 @@ By code, at `lead` or `planner`:
 At `delegation: owner` every row is the Owner's.
 
 **The decision review.** Nothing you decided interrupts the Owner; all of it reaches them
-once, at intake, in the `done` report below: every `(Lead)` and `(Planner)` entry for the
-Robowright Session, ranked by how sure you were, each with the line that would make it wrong. An
+once, at intake, under **Decided for you** in the `done` report below: every `(Lead)` and
+`(Planner)` entry for the Robowright Session, ranked by how sure you were, each with the line
+that would make it wrong and how to overrule it. An
 overrule is not a resume — it is a `review-feedback` or `polish` brief through a Planner.
 
 **Recommending a replan.** When intake shows the plan itself is wrong — a structural fact, a
-reversed decision or the Owner's review that adds, re-cuts or reorders units, more than one
+decision that no longer holds, or the Owner's review that adds, re-cuts or reorders units, more than one
 brief can absorb — the decision review ends with a replan recommendation: what moved under the plan, and
 the ask you would put to the Planner. The Owner's yes starts a replan (`planner` → Replan
 session). Until it comes, the Lead recommends, and a next brief whose unit the replan would change
@@ -435,36 +434,53 @@ the plan before the next brief is written from stale docs.
    only if it returns BLOCKED) with `prompts/HANDBACK-INTAKE.md` filled in: the session
    directory, the worktree, and the project folder. It reads the session's record, not your
    reasoning, and writes `<session_dir>/INTAKE.md` in nine sections: names and shapes that
-   changed (with stale-mention counts per plan doc), decisions answered or reversed, behaviour
+   changed (with stale-mention counts per plan doc), decisions answered or undone, behaviour
    changes, structural facts the plan missed, what is still owed, what the next brief inherits,
    follow-ups, asks, system friction. Then run every duty the profile, then the project hook, lists for
    `lead.intake`, in order; nothing when both list none.
 3. Apply the corrections to `PROJECT.md` and the exploration docs — **outside the Resolved
-   Decisions table**. A decision the Robowright Session reversed, or the Owner reversed in review,
-   is a row you *propose*; the Owner reopens ratified decisions, not you.
+   Decisions table**. Undoing a decision the Owner made, whether the Robowright Session did it
+   or the Owner's review asks for it, is a row you *propose*: the Owner reopens their own
+   decisions, not you.
 4. Write the `DECISIONS.md` entry in the decision-reporting shape the Owner's own rules give, when the machine has them, including `Rejected`.
-5. **Owner asks.** The Robowright Session's finish review already wrote `PLAN-REVIEW.md` before
-   `finish` — a recommendation for every ask the session raised, and the verdict. Intake
-   launches no review. For every `INTAKE.md` §8 ask that `PLAN-REVIEW.md` has no recommendation
-   for, write one — the answer you would give, with its reason in one clause, tagged `(Lead)` —
-   appended to `PLAN-REVIEW.md` under `## Asks after intake (Lead)`. With `plan_review: off`
-   there is no `PLAN-REVIEW.md`: every §8 ask gets one, under the same heading at the end of
-   `INTAKE.md`, which leaves the by-hand review (planner → Review session) free to write its own
-   file. A recommendation is not a decision: the Owner answers these through the owner brief.
+5. **Route the asks** (`robowright` → Who decides a question). The Robowright Session's finish
+   review already wrote `PLAN-REVIEW.md` before `finish`: a layer for every ask the session
+   raised, the Planner's rows decided and a recommendation on the rest, and the verdict. Intake
+   launches no review. Take every open ask in `PLAN-REVIEW.md` and every `INTAKE.md` §8 ask,
+   whose layer the intake proposes, and end each in one state, the layer read at the session's
+   `run.json.delegation`:
+   - **The Lead's layer**, including a Planner-layer ask the finish review left open that fits
+     it: decide it. Write a `Decided (Lead)` entry in the session's `LEDGER.md` and a `(Lead)`
+     entry in `DECISIONS.md`, each with the alternative and what would make it wrong, before
+     the report names it.
+   - **The Planner's layer** that the Lead's does not fit: it goes to the next brief as an
+     inherited item: add it to step 4's `DECISIONS.md` entry, which the brief Planner reads.
+   - **The Owner's layer**: where `PLAN-REVIEW.md` has no recommendation for it, write yours,
+     with its reason in one clause, tagged `(Lead)`, appended to `PLAN-REVIEW.md` under
+     `## Asks after intake (Lead)`; the finish review's own recommendation stands as written. With
+     `plan_review: off` there is no `PLAN-REVIEW.md`: the same heading goes at the end of
+     `INTAKE.md`, which leaves the by-hand review (planner → Review session) free to write its
+     own file. The Owner answers these through the owner brief.
+   - **Not a decision**: state it as a fact in the report.
+
+   The step is done when no open ask is left unplaced.
 6. **Owner brief**, if `robowright.json.owner_brief` is true (`review_guide` is its alias, planner
    → Robowright settings) and the Robowright Session published: start an Explainer in guide mode
-   per the profile → Launch. Its **Decide now** carries `PLAN-REVIEW.md`'s recommendations and
-   step 5's. An Explainer (explainer) writes the owner brief where the profile →
-   Paths puts it — what to decide now, the decisions made for the Owner, what changed, where to
-   spot-check — from the session record through a Reviewer, never the diff. The Owner opens the
-   work after the brief, so it goes in the same report as the list of what was published.
-7. Run `doc-gate` on anything that will reach the Owner as a document, then write the
-   **decision review** at the top of the intake report (the owner brief's **Key decisions** are
-   the same rows, so point at them rather than repeating them): every `(Lead)` and `(Planner)` entry
-   this Robowright Session produced, ranked by your confidence, each with what would make it wrong
-   and how to overrule it, then the replan recommendation, if intake calls for one (the
-   recommending-a-replan paragraph above). This is the one place the delegated decisions reach
-   a person; a report the Owner can only nod at is a failed report.
+   per the profile → Launch. An Explainer (explainer) writes the owner brief where the profile →
+   Paths puts it, from the session record through a Reviewer, never the diff: what changed, the
+   Owner-layer questions with their recommendations, what was decided for the Owner, what to
+   try. The Owner opens the work after the brief, so it goes in the same report as the list of
+   what was published.
+7. Run `doc-gate` on anything that will reach the Owner as a document, its message carrying the
+   line `Reader: the Owner`, then write the
+   **decision review** at the top of the intake report, under **Decided for you** (the owner
+   brief's section of that name carries the top three, so point at it rather than repeating
+   them): every `(Lead)` and `(Planner)` entry this Robowright Session produced and every
+   decision step 5 made, ranked by your confidence, each with what would make it wrong and how to
+   overrule it, then the replan recommendation, if intake calls for one (the
+   recommending-a-replan paragraph above). The report is an Owner document, in plain words
+   (`robowright` → Contracts every role keeps, 12). This is the one place the delegated
+   decisions reach a person; a report the Owner can only nod at is a failed report.
 8. Only then ask for the next brief — and **the Lead does not write it**, whatever the unit's
    size. When step 7 recommended a replan that would change the next unit, skip the rest of this
    step and say in the report that the brief waits for the Owner's answer. Brief-writing is
@@ -555,6 +571,12 @@ dry run first, then `--yes`.
 
 A free-text ask never rides the command line: it is a file in the project folder, and the
 launcher's fixed prompt names the file.
+
+**`asks/` holds input for agents.** Every file the Lead writes there opens with one line naming
+the agent it is for and saying nothing in it needs the Owner: `For the replan Planner; nothing in
+it needs the Owner.` A question for the Owner goes in the Lead's report instead, in *Needs you*
+form (Reporting, below). The replan ask keeps its path and its *decided* and *Lead's proposal*
+marks.
 
 When a launch is refused, work down this order and stop at the first that starts the Planner:
 
@@ -734,12 +756,28 @@ entry. No `friction_root`: keep no log, and say so once in a report.
 ## Reporting
 
 The decision-reporting shape the Owner's own rules give, when the machine has them, at the end of a tick that changed something. The roster table
-leads, one line per Robowright Session, then the calls. A stop is a `**Decisions**` item with the
-options and your recommendation; a stall is `**Open:**`. Rejected routes go to `DECISIONS.md`,
-not chat. A tick where nothing moved says so in one line. Every unit a report, a decision review
-or a launch hand-off names is a unit label, `Save notes as you type (U12)`, and the first mention
-of a project is its project label, `Sample notes app (sample)` (`robowright` → Contracts every role
-keeps, 11).
+leads, one line per Robowright Session, then the calls. A question on the Owner's layer — a stop,
+an ask, anything else that waits on them — is a `**Decisions**` item in *Needs you* form
+(`robowright` → Who decides a question), written here and never into `asks/`; a stall is `**Open:**`. Rejected routes go to `DECISIONS.md`, not chat. A
+tick where nothing moved says so in one line. A report is an Owner document: every unit a
+report, a decision review or a launch hand-off names is a unit label, `Save notes as you type
+(U12)`, the first mention of a project is its project label, `Sample notes app (sample)`, and no
+decision, finding, friction entry or door id stands bare (`robowright` → Contracts every role
+keeps, 11 and 12).
+
+## The Now block
+
+`PROJECT.md`'s first section is `## Now`: three lines the Owner reads before anything else.
+**Running** is what is being built, **Waits on you** what the Owner has to read, answer or
+accept, **Next** the unit that starts next and what starts it; a line with nothing in it says
+`nothing`. Rewrite all three at each of four moments, in the tick that sees it and before the
+report: a Robowright Session's or a direct build's **launch**, a **stop**, an **intake**, and an
+**accept** once the Owner says it ran. In
+the same write, the unit's Task Breakdown `Status` cell leads with its newest state and keeps the
+older ones after it: the dashboard classifies the row by how the cell starts. Both are Owner
+documents (`robowright` → Contracts every role keeps, 12). A `PROJECT.md` with no `## Now` gets
+one above its first section at the first such moment. Re-read the file immediately before the
+write: the Planner writes it too.
 
 ## Session shape
 

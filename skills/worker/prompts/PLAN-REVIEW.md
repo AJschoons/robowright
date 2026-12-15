@@ -65,8 +65,12 @@ backticks and `*` stripped, so this block comes before any other `Verdict:` line
 
 1. `## Intent check` — one row per plan item the brief served: plan · delivered · drift. Cite
    the review, the handback section or the `reviewer-map` row for each.
-2. `## Asks` — one row per `HANDBACK.md` §4 row (an `Assumed` entry to ratify or reverse) and
-   §6 item: ref · ask · recommendation · reason in one clause. Every row has a recommendation; a
+2. `## Asks` — one row per `HANDBACK.md` §4 row (an `Assumed` entry to keep or undo) and §6
+   item: ref · ask · layer · decided or recommended · reason in one clause. The layer is one of
+   `Owner`, `Lead`, `Planner` or `not a decision`, from `~/.claude/skills/robowright/SKILL.md` →
+   Who decides a question. Decide every `Planner` row yourself and mark it `decided`; state a
+   `not a decision` row as the fact it is; give every `Owner` and `Lead` row a recommendation.
+   The delegation you were given moves the layers, as that section's last paragraph says. A
    row that names a unit names it by its name, then its id, `Save notes as you type (U12)`
    (`robowright` → Contracts every role keeps, 11).
 3. `## Polish` — only under `polish`: numbered, at most three, each with the file, the edit in

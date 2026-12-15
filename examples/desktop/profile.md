@@ -111,9 +111,8 @@ request is the cost.
 
 ## 5. Owner-only floor
 
-Beyond the floor every profile shares — money, shipping a behaviour change, schema or public
-API, reversing a settled decision, anything another person reads — these are the Owner's alone
-on this machine:
+Beyond the Owner's layer every profile shares (`skills/robowright/SKILL.md` → Who decides a
+question), these are the Owner's alone on this machine:
 
 - **any push**, to any remote, on any branch
 - **raising a brief's `spend_cap_usd`**, or running `spend-guard.py --cap` above it

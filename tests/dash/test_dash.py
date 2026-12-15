@@ -141,6 +141,66 @@ BRIEF_ONE_ASK = BRIEF_HEAD + f"""| ask | the Planner's recommendation | cites |
 | {ASK_EXPORT} | No; nothing reads it | `INTAKE.md` § 8 |
 """ + BRIEF_TAIL
 
+# Owner briefs in the five-section shape, `## What changed`, `## Needs you`, `## Decided for you`, `## Try it yourself`,
+# `## Details`. Under `## Needs you` a question is a list item at the left margin and an indented line belongs to the
+# question above. The later sections carry a table and list items of their own, none of them an ask. The fixtures
+# above are the older shape: a brief with no `## Needs you` is read from `## Decide now`.
+NEED_SYNC = "A note edited on two devices shows only the newer edit: keep that, or ask each time?"
+NEED_EXPORT = "The export menu lists Markdown before the sample can write it: hide the item, or grey it out?"
+OPTION_NEWER = "Keep the newer edit: nothing to answer, and the older edit is lost"
+OPTION_ASK = "Ask each time: no edit is lost, and one more prompt per conflict"
+OPTION_BOTH = "Keep both copies side by side, and let the user delete one"
+DECIDED_ROW = "Sort notes by date, newest first"
+DECIDED_ITEM = "Autosave every five seconds while typing"
+TRY_ITEM = "Edit one note on two devices, then open it on the first"
+# A question carrying markup, to be shown as text (`.claude/rules/dashboard.md`); syntax only, nothing runs it.
+NEED_MARKUP = 'Rename the <x data-injected="need"> export?'
+NEEDS_HEAD = """# Owner brief — U1 first
+
+## What changed
+
+The sample now keeps a note's newer edit when two devices change it. A user sees one copy, not two.
+
+## Needs you
+
+"""
+NEEDS_TAIL = f"""
+## Decided for you
+
+| decision | by | passed over, and what would make it wrong |
+|---|---|---|
+| {DECIDED_ROW} | Lead | by title; wrong if users search more than they scroll |
+
+- {DECIDED_ITEM}
+- One more decision is in `LEDGER.md`.
+
+## Try it yourself
+
+- {TRY_ITEM}
+
+## Details
+
+- The session folder, and `SOURCES.md` in it.
+"""
+BRIEF_NEEDS_TWO = NEEDS_HEAD + f"- {NEED_SYNC}\n- {NEED_EXPORT}\n" + NEEDS_TAIL
+BRIEF_NEEDS_ONE = NEEDS_HEAD + f"- {NEED_SYNC}\n" + NEEDS_TAIL
+BRIEF_NEEDS_OPTIONS = NEEDS_HEAD + f"- {NEED_SYNC}\n  - {OPTION_NEWER}\n  - {OPTION_ASK}\n  - {OPTION_BOTH}\n" + NEEDS_TAIL
+BRIEF_NOTHING_NEEDS_LINE = NEEDS_HEAD + "Nothing needs you.\n" + NEEDS_TAIL
+BRIEF_NOTHING_NEEDS_ITEM = NEEDS_HEAD + "- Nothing needs you.\n" + NEEDS_TAIL
+BRIEF_NEEDS_MARKUP = NEEDS_HEAD + f"- {NEED_MARKUP}\n" + NEEDS_TAIL
+# The same two questions as a numbered list, then as `*` bullets, each with an indented option line.
+BRIEF_NEEDS_NUMBERED = NEEDS_HEAD + f"1. {NEED_SYNC}\n   - {OPTION_NEWER}\n2. {NEED_EXPORT}\n" + NEEDS_TAIL
+BRIEF_NEEDS_STARS = NEEDS_HEAD + f"* {NEED_SYNC}\n  * {OPTION_NEWER}\n* {NEED_EXPORT}\n" + NEEDS_TAIL
+# Both headings, `## Decide now` first, so neither "the first heading wins" nor "Decide now wins" reads NEED_SYNC alone.
+BRIEF_BOTH_HEADINGS = BRIEF_HEAD + f"- {ASK_FLAG}\n- {ASK_EXPORT}\n\n## Needs you\n\n- {NEED_SYNC}\n" + NEEDS_TAIL
+# The short form: a few lines under the title and no section heading, `Nothing needs you.` among them.
+BRIEF_SHORT_FORM = """# Owner brief — U1 first
+
+The sample now keeps a note's newer edit when two devices change it.
+Nothing needs you.
+To accept, merge `robowright/sample-001-first`.
+"""
+
 VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
 
@@ -2140,6 +2200,124 @@ class OwnerBriefAsks(DashScratch):
         self.assertRegex(asks, shows("1 ask") + r"\b")
         self.assertNotRegex(asks, shows("1 asks"))
         self.assertIn(ASK_EXPORT, asks)
+
+    # 078 · the asks under `## Needs you`, and `## Decide now` only when a brief has no `## Needs you`
+
+    def test_lists_two_asks_and_their_text__when_needs_you_has_two_questions_at_the_left_margin(self):
+        """078-N1 — the card counts and lists the questions under Needs you — a brief in the new shape reads 0 asks, and the Owner misses both questions."""
+        self.given_brief(BRIEF_NEEDS_TWO)
+
+        result = self.run_dash("--once", str(self.out))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        asks = self.asks()
+        self.assertRegex(asks, shows("2 asks"))
+        self.assertIn(NEED_SYNC, asks)
+        self.assertIn(NEED_EXPORT, asks)
+
+    def test_counts_one_ask__when_a_needs_you_question_has_three_indented_option_lines(self):
+        """078-N2 — an indented line belongs to the question above it — each option of one question reads as a question of its own, 4 asks."""
+        self.given_brief(BRIEF_NEEDS_OPTIONS)
+
+        result = self.run_dash("--once", str(self.out))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        asks = self.asks()
+        # `1 ask` or `1 asks`: the count is this rule's, the singular is P1-R3's.
+        self.assertRegex(asks, shows("1 ask"))
+        self.assertIn(NEED_SYNC, asks)
+
+    def test_shows_zero_asks__when_needs_you_says_nothing_needs_you_as_a_line(self):
+        """078-N3.1 — `Nothing needs you.` on a line of its own is no question — the Owner is sent to answer a question nobody asked."""
+        self.given_brief(BRIEF_NOTHING_NEEDS_LINE)
+
+        result = self.run_dash("--once", str(self.out))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        asks = self.asks()
+        self.assertRegex(asks, shows("0 asks"))
+        self.assertNotIn("Nothing needs you", asks)
+
+    def test_shows_zero_asks__when_needs_you_says_nothing_needs_you_as_a_list_item(self):
+        """078-N3.2 — `- Nothing needs you.` is no question — the sentence that says there is nothing to answer counts as 1 ask."""
+        self.given_brief(BRIEF_NOTHING_NEEDS_ITEM)
+
+        result = self.run_dash("--once", str(self.out))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        asks = self.asks()
+        self.assertRegex(asks, shows("0 asks"))
+        self.assertNotIn("Nothing needs you", asks)
+
+    def test_shows_zero_asks__when_a_short_form_brief_has_no_section_heading(self):
+        """078-N3.3 — a short-form brief, `Nothing needs you.` under the title and no heading, reads 0 asks — a briefed session reads as unbriefed, or its accept line as an ask (assumed Q8)."""
+        self.given_brief(BRIEF_SHORT_FORM)
+
+        result = self.run_dash("--once", str(self.out))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(self.asks(), shows("0 asks"))
+
+    def test_reads_the_asks_from_needs_you__when_the_brief_also_has_decide_now(self):
+        """078-N5 — with both headings the asks come from Needs you — the card shows the old section's questions, or both sections' at once."""
+        self.given_brief(BRIEF_BOTH_HEADINGS)
+
+        result = self.run_dash("--once", str(self.out))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        asks = self.asks()
+        self.assertRegex(asks, shows("1 ask"))
+        self.assertIn(NEED_SYNC, asks)
+        self.assertNotIn(ASK_FLAG, asks)
+        self.assertNotIn(ASK_EXPORT, asks)
+
+    def test_lists_no_decision_or_step_as_an_ask__when_later_sections_hold_a_table_and_list_items(self):
+        """078-N6 — Needs you ends at the next heading: Decided for you's table and list, and Try it yourself's list, are no questions — the Owner is asked to answer decisions already made."""
+        self.given_brief(BRIEF_NEEDS_ONE)
+
+        result = self.run_dash("--once", str(self.out))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        asks = self.asks()
+        self.assertRegex(asks, shows("1 ask"))
+        self.assertIn(NEED_SYNC, asks)
+        self.assertNotIn(DECIDED_ROW, asks)
+        self.assertNotIn(DECIDED_ITEM, asks)
+        self.assertNotIn(TRY_ITEM, asks)
+
+    def test_writes_a_needs_you_question_holding_markup_as_text(self):
+        """078-N7 — a question read from Needs you is escaped where it lands — a brief writes an element onto the dashboard."""
+        self.given_brief(BRIEF_NEEDS_MARKUP)
+
+        result = self.run_dash("--once", str(self.out))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(NEED_MARKUP, self.asks())
+        self.assertNotIn("data-injected", Tags((self.out / "sample.html").read_text()).attribute_names())
+
+    def test_lists_two_asks__when_needs_you_numbers_its_questions(self):
+        """078-N8.1 — a numbered list item at the left margin is a question too — a brief that numbers its questions reads 0 asks (gate F1)."""
+        self.given_brief(BRIEF_NEEDS_NUMBERED)
+
+        result = self.run_dash("--once", str(self.out))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        asks = self.asks()
+        self.assertRegex(asks, shows("2 asks"))
+        self.assertIn(NEED_SYNC, asks)
+        self.assertIn(NEED_EXPORT, asks)
+
+    def test_lists_two_asks__when_needs_you_bullets_its_questions_with_stars(self):
+        """078-N8.2 — a `*` list item at the left margin is a question too — a brief bulleted with stars reads 0 asks (gate F1)."""
+        self.given_brief(BRIEF_NEEDS_STARS)
+
+        result = self.run_dash("--once", str(self.out))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        asks = self.asks()
+        self.assertRegex(asks, shows("2 asks"))
+        self.assertIn(NEED_SYNC, asks)
+        self.assertIn(NEED_EXPORT, asks)
 
 
 # ================================================================ P3 · one plan-usage line per page, read as run-cost.py's

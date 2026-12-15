@@ -26,8 +26,8 @@ Not for: chat replies, ledgers, decision logs, code comments (`comment-pass` own
 
 ## What the gate does
 
-Two passes over the doc, one ledger out. The caller applies the verdicts; the gate is
-read-only on the doc.
+Two passes over the doc, a third when the reader is the Owner, one ledger out. The caller
+applies the verdicts; the gate is read-only on the doc.
 
 ### Pass 1 — claim ledger
 
@@ -85,8 +85,23 @@ the pattern named.
   `cited`. Hedge claims about what a design cannot do and about future tickets; de-hedge
   statements about the current change.
 
-Never touched: any slot the project hook → Publishing reserves for the Owner's own words and
+Never touched in this pass: any slot the project hook → Publishing reserves for the Owner's own words and
 anything below it, code fences, tables, `## testing` sections, emoji, an AI-written label.
+
+### Pass 3 — plain words, when the caller names the Owner as the reader
+
+Run it when the caller's message carries `Reader: the Owner`. The rule is `robowright` →
+Contracts every role keeps, 12, and where this list and the rule differ, the rule wins. Every hit
+is a `rewrite`, tables included:
+
+- **Bare id.** An id of a unit, decision, finding, friction entry, door, review note, test,
+  mutation or section with no plain words beside it saying what it is. An id that follows its
+  plain words in parentheses, `Save notes as you type (U12)`, is not a hit; neither is an id
+  inside a code span, a command or a path.
+- **Path alias.** A placeholder standing for a path the document never writes out, such as `<S>`.
+- **In-page citation.** A citation column, or a per-row or per-sentence citation. An owner
+  brief's citations belong in its sources file, which the caller hands you beside it: check each
+  of its rows as Pass 1 checks a claim. An owner brief handed over without one is `BLOCKED`.
 
 ## Running it
 
@@ -112,6 +127,9 @@ Pass 2 — trim. Mark each hit cut / rewrite / keep with the pattern: selling, n
 first person in a team doc, sounds generated, over length, certainty without a citation.
 Cut sections whole before trimming sentences. Over a word cap named here is BLOCKED, not cut. Do not touch the Owner's reserved slot or anything under it,
 code fences, tables, testing sections, emoji.
+
+Reader: <the Owner | an agent | a teammate>. When it is the Owner, Pass 3 — plain words: mark
+every bare id, path alias and in-page citation rewrite, tables included.
 
 Output <out path>/DOC-GATE.md: the ledger as a table (claim · state · evidence), the trim
 verdicts as a list (quote · verdict · pattern), then one line: READY, or BLOCKED with the

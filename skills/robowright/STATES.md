@@ -351,8 +351,8 @@ stateDiagram-v2
 | State | Meaning |
 |---|---|
 | `stop-seen` (initial) | The roster shows stopped:&lt;code&gt;. The Lead reads stop_reason.detail, the ledger entry and HANDOFF.md open items. |
-| `lead-decides` | An execution-level call a commit on the same branch can undo before publish. Recorded before the resume, with the alternative and what would make it wrong. |
-| `owner-decides` | Anything on the floor: the budget cap, wall hours past the allowance, a product-visible change, schema or public API, reversing a settled decision, anything another person reads, plus the profile's Owner-only floor. Brought as one message: options, downstream cost, recommendation. |
+| `lead-decides` | A question on the Lead's layer (SKILL.md → Who decides a question). Recorded before the resume, with the alternative and what would make it wrong. |
+| `owner-decides` | Anything on the Owner's layer (SKILL.md → Who decides a question), which takes in the profile's Owner-only floor. Brought as one message: options, downstream cost, recommendation. |
 | `decision-recorded` | A Decided entry in LEDGER.md naming who decided, a DECISIONS.md entry, and the resume event applied with --by and --decision: the session is no longer stopped. |
 | `resumed` (terminal) | The Worker is awake in the phase it left and continues from HANDOFF.md FIRST ACTION. |
 | `rebrief-started` (terminal) | Handed to the rebrief machine. |

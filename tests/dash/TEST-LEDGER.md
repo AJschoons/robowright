@@ -1064,3 +1064,23 @@ acceptance line a bare `…`, every id hidden). Its baseline is the unfixed tree
 | # | round | mutation | predicted | reddened | result |
 |---|---|---|---|---|---|
 | 070M-14 | end-of-stack | `whole_labels` drops the `, …` after a cut first label | N4.4 | N4.4 | KILLED |
+
+## 078 · the owner brief's `## Needs you`
+
+Predicted before running. Run over `OwnerBriefAsks`. Rounds 1 and 2 each
+batched four mutations on disjoint statements with disjoint predicted sets.
+
+| # | round | mutation | predicted | reddened | result |
+|---|---|---|---|---|---|
+| 078M-1 | 1 | `needs_you_asks` collects every non-blank line, text still `line[2:]` | N2, N3.1 | N2, N3.1 | KILLED |
+| 078M-2 | 1 | the `nothing needs you` filter in `needs_you_asks` is removed | N3.2 | N3.2 | KILLED |
+| 078M-3 | 1 | `owner_brief_asks` returns None when the brief has neither heading | N3.3 | N3.3 | KILLED |
+| 078M-4 | 1 | `## Decide now` read first when present | N5 | N5 | KILLED |
+| 078M-5 | 2 | Needs you read to the end of the file, unbounded | N1, N2, N3.1, N3.2, N5, N6 | same | KILLED |
+| 078M-6 | 2 | the ask render drops `e()` | N7 | N7: the question's text parsed as an element | KILLED |
+
+N3.1, N3.2 and N3.3 were green at red; each is killed above. No tests deleted.
+
+078-N8.1 and 078-N8.2 are the regression tests for the U1 gate finding F1 (a `## Needs you` numbered or bulleted
+with `*` read 0 asks). Baseline on the unfixed tree, run over `OwnerBriefAsks`: both FAIL on `2 asks`,
+`Ran 17 tests` · `FAILED (failures=2)`. The unfixed reader is their kill; no further round was run.

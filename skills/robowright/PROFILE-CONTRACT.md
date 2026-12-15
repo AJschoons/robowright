@@ -34,8 +34,8 @@ other context. A section that does not apply says `None on this machine.` — it
    reads; a write to the git directory (commit, branch, rebase, push) is `rw-git` on every machine,
    since a session's sandbox denies that directory to everything else.
 5. **Owner-only floor** — the actions no role takes on this machine without the Owner's
-   explicit word, beyond the floor every profile shares (money, shipping a behaviour change,
-   schema or public API, reversing a settled decision, anything another person reads).
+   explicit word, beyond the Owner's layer every profile shares (`SKILL.md` → Who decides a
+   question).
 6. **Paths** — sessions root, the accounting root (`launch.json`'s `accounting_root`, else
    `accounting` beside the sessions root: the ledger `records.jsonl` and the launch index
    `launches.jsonl`), projects root, decision logs, inbox, and where owner briefs

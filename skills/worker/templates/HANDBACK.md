@@ -30,7 +30,8 @@ each unfixed one, the condition under which a later unit makes it live.
 | Ref | Question | Answer | Evidence |
 |---|---|---|---|
 
-Include `Assumed` ledger entries the Owner should ratify or reverse before the next brief.
+Include every `Assumed` entry the finish review should keep or undo before the next brief; a
+departure from a brief's `Planner` or `Lead` row names the row and its evidence path.
 
 ## 5. Structural facts the plan did not anticipate
 

@@ -20,5 +20,5 @@ entries you need), read code by hunk range, never whole files. You did not run t
 not trust its summaries; every claim you carry into INTAKE.md has a path or a quote beside it.
 
 Read-only on every file except `<session_dir>/INTAKE.md`. Never edit the plan, the worktree, or
-`run.json`; the Lead applies your sections and proposes reversed decisions to the Owner.
+`run.json`; the Lead applies your sections and proposes §2(b), the Owner's undone decisions, to the Owner.
 Report to the caller only.

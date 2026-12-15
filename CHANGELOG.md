@@ -58,3 +58,17 @@ hits, spend outliers) and writes nothing; `friction.py issue` is the only writer
 `/robowright-tune`, manual-only, groups that by cause and proposes a fix for what recurred or cost real time, to the
 builder's own setup, to Robowright, or as advice, and applies none of it. The Lead resolves the issue ids an
 accepted unit names, and suggests the skill at project end.
+
+Landed 2026-12-13: documents for the Owner in plain words. Every question is routed before it reaches the Owner, by
+the new "Who decides a question" section of the Robowright skill: the Owner's layer is a short, concrete list, a
+ratify-only question is the Lead's to decide and report, a design call inside an approved brief is the Planner's, and
+a status is never asked. "Reversing a settled decision" on the shared floor now means reversing a decision the Owner
+made, and "schema" a change to data a user already has. The owner brief opens with what changed, then at most three
+questions under `## Needs you`, then `## Decided for you`, `## Try it yourself` and a one-line `## Details`, under a
+300- or 600-word ceiling, with its citations in a sources file beside it and no code spot-check unless the Owner reads
+code; a unit with nothing for the Owner gets a five-line short form. The dashboard counts the
+questions under `## Needs you` and still reads `## Decide now` in an older brief. Contract 12 binds every Owner
+document to plain words, and the doc-gate flags a bare id, a path alias or a citation column when the reader is the
+Owner. `PROJECT.md` opens with a three-line `## Now` block the Lead rewrites at every launch, stop, intake and
+accept; a change description opens with the outcome, with the ids and verification after it and `## Friction` last; a manual pass keeps only
+the rows that need a human; and a file under `asks/` says in its first line that nothing in it needs the Owner.

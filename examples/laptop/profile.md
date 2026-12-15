@@ -167,9 +167,8 @@ roster is derived from disk on every call, so a fresh Lead loses nothing.
 
 ## 5. Owner-only floor
 
-Beyond the floor every profile shares — money, shipping a behaviour change, schema or public
-API, reversing a settled decision, anything another person reads — these are the Owner's alone
-on this machine:
+Beyond the Owner's layer every profile shares (`skills/robowright/SKILL.md` → Who decides a
+question), these are the Owner's alone on this machine:
 
 - **any push**, to any remote, on any branch
 - **any deploy**

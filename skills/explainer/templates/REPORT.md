@@ -2,8 +2,8 @@
 
 <date> · <tracker item, if there is one> · written by `explainer-<project>` from the project record
 
-> **Five-minute path (whoever is evaluating or inheriting the work):** §1, §2, §4 (table only), §5, §6.
-> **Twenty-minute path (maintaining engineers):** §3, §4, §7, §8, §9, with §1–2 for orientation.
+> **Five-minute path (whoever is evaluating or inheriting the work):** Summary, Why, Key decisions (the table only), Trade-offs, How it was built.
+> **Twenty-minute path (maintaining engineers):** What changed architecturally, Key decisions, What was verified, Known gaps, How to operate, with Summary and Why for orientation.
 
 ## 1. Summary
 
@@ -23,10 +23,10 @@
 
 ## 4. Key decisions
 
-Full record: `DECISIONS.md`. At most ten rows.
+Full record: `DECISIONS.md`. At most ten rows. A decision's id, where it is kept, follows its words in parentheses.
 
-| ID | Decision | Status | Alternatives rejected | Consequence |
-|---|---|---|---|---|
+| Decision | Status | Alternatives rejected | Consequence |
+|---|---|---|---|
 
 ## 5. Trade-offs
 

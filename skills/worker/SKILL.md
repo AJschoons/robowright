@@ -316,6 +316,12 @@ cites, verify it against the worktree and record corrections in the ledger under
   `rotate_sessions`, and the `verification` ceilings (`max_mutation_rounds_per_unit`,
   `whole_suite_runs_owed`, `max_extra_review_subagents`); a brief that omits a ceiling gets
   the template default, logged as `Assumed`.
+- Read the brief's Settled decisions by their `By` column (`robowright` → Who decides a
+  question). An `Owner` row, or a row with no `By`, is never reopened: a run that shows it
+  cannot hold is a `one-way-door` stop. A `Planner` or `Lead` row you depart from only on
+  evidence, a recorded run or check showing it cannot hold as written: take the nearest thing
+  that can, and log it `Assumed`, naming the row and the evidence path; the finish review rules
+  on it. A preference is not evidence.
 - Rewrite `HANDOFF.md`. Apply `state intake-complete` — it needs every unit to have an id
   and be `todo`.
 
@@ -603,7 +609,8 @@ to: the findings still to fix, the move and re-review still owed, or step 3 afte
 7. **Change description, doc-gate, publish.** Write the change description the project hook's
    Publishing section asks a finished change to carry — one per published unit, one for
    the whole change, or none — in the format that section defines (through the skill it
-   names, where it names one), saved under `<session_dir>/prs/`. Leave empty any slot that format reserves for the Owner. Beside it, the
+   names, where it names one), saved under `<session_dir>/prs/`, in plain words
+   (`robowright` → Contracts every role keeps, 12). Leave empty any slot that format reserves for the Owner. Beside it, the
    squash message for the whole change, at `<session_dir>/prs/<unit>/commit-message.txt`
    or wherever that section puts it: the hook's commit form, ending with the `Co-Authored-By`
    trailer, the file `accept.sh --message` takes. The change description names the full id of the reviewed tip and
@@ -611,7 +618,8 @@ to: the findings still to fix, the move and re-review still owed, or step 3 afte
    smoke pass is material for it — the enumerated walk, not the words "smoke tested". Then
    **`doc-gate`** on every such document and on `HANDOFF.md`: one fresh-context subagent per
    document, each one `reviewer-docs` (job: doc-gate), output to
-   `reviews/doc-gate-<name>.md`; apply the verdicts, carry every `ask` into the handoff as a
+   `reviews/doc-gate-<name>.md`, the change description's message carrying the line
+   `Reader: the Owner` (`HANDOFF.md`'s does not); apply the verdicts, carry every `ask` into the handoff as a
    question. A document with an open `ask` is not published. Then **publish**, only if
    `run.json.publish` names a strategy; `false` or `null` publishes nothing — exactly as the project hook's Publishing section says for the resolved strategy
    and nothing beyond it. Record in `run.json.publish` what publishing produced and what it
@@ -675,7 +683,9 @@ off` skips it, and the ledger says so; everything else runs it once `HANDOFF.md`
    file, or no `Verdict:` line, when it returns: spawn it once more; a second miss is
    `state stop --code verification-failed`.
 2. `state plan-review --verdict <the file's Verdict word>`. Ledger entry: the verdict, the
-   `Why:` line, the number of asks.
+   `Why:` line, the number of asks. Then one `Decided (Planner)` entry quoting every `## Asks`
+   row the review marked `decided` (`robowright` → Who decides a question), or none when it
+   decided none.
 3. By verdict:
    - `ship` → **Finish**.
    - `polish` at `lead` or `planner` delegation → **Polish**.
@@ -694,7 +704,7 @@ off` skips it, and the ledger says so; everything else runs it once `HANDOFF.md`
 
 The review's `## Polish` items, and nothing beyond them:
 
-1. Ledger entry `Decided (Planner)` quoting the items — the owner brief's **Key decisions**
+1. Ledger entry `Decided (Planner)` quoting the items — the owner brief's **Decided for you**
    row is read from it. When the Owner's apply sent the session here, the entry is
    `Decided (Owner)`, which that row leaves out: the call was the Owner's, not one made for them.
 2. Each item as one commit on the tip, subject `polish: <what>`, through the profile's commit

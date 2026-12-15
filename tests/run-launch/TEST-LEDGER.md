@@ -649,3 +649,14 @@ that suite's change, which has no ledger. Row ids are those of the fresh-resume 
 | FR-M13 | the fresh action chosen by whether `run.json` has a `session_id` | F9's plan, once it asserts the `action:` line | same | KILLED |
 
 No tests deleted.
+
+## 078 · the guide prompt names the brief, not its sections
+
+Predicted before running, round 2. Run over `DocumentOnlyTests`.
+
+| # | mutation | predicted | reddened | result |
+|---|---|---|---|---|
+| 078M-7 | the guide prompt drops `and never the diff` | G1 | G1 | KILLED |
+| 078M-8 | the guide prompt says `Hold it to the cap` | G2 | G2 | KILLED |
+
+G1 was green at red; 078M-7 is its kill. No tests deleted.

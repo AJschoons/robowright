@@ -152,10 +152,10 @@ may tighten it for a risky unit but never loosen it.
 | `lead` | Your floor, plus approval of a rebrief when a session has stopped three times | Projects where execution decisions can be made for you, but a rewritten brief should be seen before it runs |
 | `planner` (default) | Your floor, plus any rebrief the Planner is not confident in, and a second rebrief of the same work | Projects with a solid plan, where you want to return to finished work |
 
-**The Owner's floor does not move, whatever the level.** It covers the budget cap or more time
-than the brief allowed, shipping a behaviour change, a schema, public API or protocol change,
-reversing a settled decision, anything another person reads, and whatever this machine's
-profile adds under its Owner-only floor. No role makes those decisions for you, and a STOP file
+**The Owner's floor does not move, whatever the level.** In short it is money, time, what users
+see, other people, and undoing a decision you made, plus whatever this machine's profile adds
+under its Owner-only floor. The full list is the routing rule in the Robowright skill, "Who
+decides a question". No role makes those decisions for you, and a STOP file
 you wrote is only ever answered by you.
 
 The remaining settings are on by default and apply at every level. `owner_brief`
@@ -186,10 +186,22 @@ reaches you once, ranked by how confident the decider was, each with the conditi
 make it wrong. Overruling a decision is not a message to a session. It is a feedback brief,
 because undoing the decision is work.
 
-**Reviewing.** Read the owner brief first. It opens with what only you can decide, each with
-the Planner's or the Lead's recommendation, then the decisions made for you, what changed, and
-at most three lines to spot-check, each one a Reviewer held or the brief named as a hotspot. It
-is capped at 1,000 words, 400 for a small unit; the rest is behind the links in its last section.
+**Reviewing.** Read the owner brief first. It opens with what you or a user can now do, then
+at most three questions that are yours, each with the options and a recommendation, then the
+three decisions made for you with the most consequence, then up to three things to try yourself.
+It stays under 600 words, 300 for a small unit, and a unit with nothing for you gets five lines.
+The session folder in its last line holds the rest; the sources file beside it says where each
+sentence came from. Code lines with a question come only when the brief says you read code for
+that unit, or you ask the Lead for them.
+
+**Every other page written for you** follows the same plain words: an id appears only after
+words saying what it is. The three lines under `## Now` at the top of `PROJECT.md` say what is
+running, what waits on you and what is next, and the Lead rewrites them at every launch, stop,
+intake and accept. A question in the Lead's report takes the owner brief's form. The manual pass
+holds only rows that need you, or one line when nothing does. A change description opens with
+what you or a user can now do, then what is still owed, with the branch, the reviewed tip and the
+verification after them. The
+files under `asks/` in the project folder are input for agents, and each says so in its first line.
 
 **Stopping a session.** Write a `STOP` file in the session directory. A Worker treats that file
 as one of its seven stop reasons, and it is the only one no other role may answer: the session
@@ -253,7 +265,8 @@ its `Summary` cell, else its `Description`; its name is its `Name` cell, else it
 browser notifications and a project with no name show the folder), each session's `run.json`, `events.jsonl`, `LEDGER.md`
 and `HANDOFF.md`, and `records.jsonl` for spend. A session is filed under its `run.json.project`,
 else the project its directory name captures. A finished card adds its newest plan-review verdict
-and its owner brief's **Decide now** asks, the brief read from `launch.json`'s `review_guide_dir`
+and its owner brief's **Needs you** questions, or **Decide now** asks in a brief written
+before that section, the brief read from `launch.json`'s `review_guide_dir`
 (`reviews` when absent). The sessions root is `--runs-root`, else
 `$ROBOWRIGHT_SESSIONS_ROOT`, else `launch.json`'s `sessions_root`, or it refuses as the roster does;
 the projects root follows the same order, else the sessions root's parent. A project's spend line is

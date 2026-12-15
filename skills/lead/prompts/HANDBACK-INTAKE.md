@@ -24,8 +24,10 @@ Write <session_dir>/INTAKE.md with exactly these sections, under one page each:
    and a table of plan docs × stale mention counts (`grep -c`). Flag any old name that is now a
    different live type, so a blind replace would corrupt the docs.
 2. **Decisions.** (a) Brief decisions the session answered — D-ref, answer, evidence path.
-   (b) Ratified decisions the session or the Owner reversed — these are PROPOSED rows for the
-   Owner, never applied by the Lead. (c) `Assumed` entries that should become decisions before
+   (b) Decisions the Owner made, as `~/.claude/skills/robowright/SKILL.md` → Who decides a
+   question defines them, that the session or the Owner's review undid, and only those: these
+   are PROPOSED rows for the Owner, never applied by the Lead. Any other decision the session
+   departed from belongs in (c). (c) `Assumed` entries that should become decisions before
    the next brief. (d) Every `Decided (Lead)` and `(Planner)` entry, verbatim — these are the
    rows of the decision review the Owner reads at intake. Quote words; do not paraphrase intent.
 3. **Behaviour changes** found versus the brief's pre-accepted list — declared, undeclared,
@@ -41,9 +43,11 @@ Write <session_dir>/INTAKE.md with exactly these sections, under one page each:
    device findings. One line each, with where the evidence lives.
 7. **Follow-ups** — Parked items and pre-existing bugs, as candidate follow-up items: one line,
    the file, and `unrelated` or `structural` per the sizing-the-move rule.
-8. **Asks** — anything above that is the Owner's process, preference, or product call.
-   Questions, not assertions. Name a unit in an ask by its name, then its id,
-   `Save notes as you type (U12)` (`robowright` → Contracts every role keeps, 11).
+8. **Asks** — every open question above, each with the layer you propose for it from
+   `~/.claude/skills/robowright/SKILL.md` → Who decides a question: `Owner`, `Lead`, `Planner`
+   or `not a decision`, and the clause that places it there. Questions, not assertions. Name a
+   unit in an ask by its name, then its id, `Save notes as you type (U12)` (`robowright` →
+   Contracts every role keeps, 11).
 9. **System friction**, headed `## 9. System friction`, its entries numbered F1, F2, … afresh.
    Copy every HANDBACK §11 entry with a `- **Copies:** F<n>` line naming it, then read
    `events.jsonl` and `run.json` and add one entry, in the same form, for each thing they show
@@ -57,6 +61,7 @@ file except INTAKE.md.
 
 The Lead applies §1 and §4–§6 to the plan docs itself, proposes §2(b) to the Owner verbatim,
 files §7 however the profile's `lead.intake` duties say follow-ups are filed on this machine
-and only when the Owner says so, and carries every §8 item into the report as a question. §9
+and only when the Owner says so, and routes every §8 item by its layer (`lead` → `done` step 5):
+only the Owner's reach the report as questions. §9
 goes to the Owner as it stands; the Lead applies nothing from it.
 `doc-gate` runs on `PROJECT.md` after the edits, before the Owner reads it.

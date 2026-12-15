@@ -23,7 +23,7 @@ them.
 | **Worker** | builder | A Claude session on Opus (or Sonnet, if the brief says so): one brief, a fresh session per unit | Builds in its own git worktree, with its own device if the project needs one: code, tests, commits, and publishing in whatever form this machine calls published. Runs for hours unattended | Post a comment, accept its own work, ask a question mid-session |
 | **Reviewer** | reviewer | A short-lived subagent, Opus for code and Sonnet for prose | Reviews one artifact against its contract and writes findings: a unit's diff, a whole stack, a change description, the comments, a finished Robowright Session's record | See how the work was built, edit anything |
 | **Reader** | reader | A tiny Haiku subagent | Reads one big thing and returns one line: a build log's verdict, an element in a UI tree, a Robowright Session's status | Decide anything |
-| **Explainer** | explainer | A Claude session on Opus, one per published stack and one per finished project | Writes the **owner brief** you read before you start reviewing (what you must decide, what was decided for you, what changed, at most three places to spot-check) and the **project report** for everyone else at the end | Read the diff itself, decide anything, publish |
+| **Explainer** | explainer | A Claude session on Opus, one per published stack and one per finished project | Writes the **owner brief** you read before you start reviewing (what changed, the questions that are yours, what was decided for you, what to try yourself) and the **project report** for everyone else at the end | Read the diff itself, decide anything, publish |
 
 ## How a project moves
 
@@ -89,7 +89,7 @@ once, at kickoff, in `robowright.json`) says how far that goes:
 | Level | What reaches you mid-session | What the Planner does |
 |---|---|---|
 | `owner` | Every stop | Writes briefs |
-| `lead` | Only your floor: the budget, more time than the brief allowed, shipping a behaviour change, a schema, public API or protocol change, reversing a settled decision, anything another person reads | Writes briefs, and a **rebrief** you approve when a session has stopped three times |
+| `lead` | Only your floor: money, time, what users see, other people, and undoing a decision you made. The full list is the routing rule in the Robowright skill, "Who decides a question" | Writes briefs, and a **rebrief** you approve when a session has stopped three times |
 | `planner` (default) | Only your floor | Rebriefs and relaunches on its own when confident, once per unit of work (a second rebrief comes to you) |
 
 At every level, unless `plan_review` is `off`, a fresh Planner **reviews** the finished stack
@@ -103,11 +103,12 @@ ranked by how sure it was, each with what would make it wrong. Overruling one is
 message.
 
 **When the work is done, someone still has to own it.** That is the Explainer's job. Before you
-read a finished stack you get an owner brief of 1,000 words at most, 400 for a small unit. It
-holds what you must decide now, each with the Planner's or the Lead's recommendation; every
-decision made on your behalf, ranked by how sure the decider was, with the alternative passed
-over; what changed, in one paragraph; at most three places to spot-check, each a line a Reviewer
-held or the brief named as a hotspot; and where the detail lives. Nothing to fill in. At the end
+read a finished stack you get an owner brief of 600 words at most, 300 for a small unit, in plain
+words. It opens with what you or a user can now do; then at most three questions that are yours,
+each with the options and a recommendation, or "Nothing needs you."; the three decisions made for
+you with the most consequence, each with what was passed over; up to three things to try in the
+app or a terminal; and one line naming the session folder. A unit with nothing for you gets five
+lines. Nothing to fill in. At the end
 of the project the Explainer writes the report for everyone else: a five-minute path for the people who
 funded it and a twenty-minute path for the engineers who will maintain it, published only when
 you say so.

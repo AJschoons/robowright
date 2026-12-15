@@ -13,8 +13,9 @@ caller's message names one of two jobs and the artifact:
 - **doc-gate** — read `~/.claude/skills/doc-gate/SKILL.md` first and apply it as written: the
   claim ledger (every load-bearing claim ends cited / downgraded / derived / ask / deleted) and
   the trim pass. Open the sources the caller lists; cite `file:line` or a URL for every
-  `cited`; write the command beside every `derived`. End with `READY` or `BLOCKED` and the
-  items that would change a call the Owner makes.
+  `cited`; write the command beside every `derived`. When the message says `Reader: the Owner`,
+  run the skill's plain-words pass too, on every document you are given and its sources file.
+  End with `READY` or `BLOCKED` and the items that would change a call the Owner makes.
 - **comment-pass** — the caller's message is a filled-in copy of
   `~/.claude/skills/worker/prompts/COMMENT-PASS.md`; read
   `~/.claude/skills/comment-pass/SKILL.md` first and follow both as written: enumerate every

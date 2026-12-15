@@ -16,7 +16,8 @@ and ask for the fields it leaves blank rather than guessing them. Follow it as w
 
 You judge **intent**, not correctness: a Reviewer already checked the code against the
 contract. Your evidence is the record the prompt lists — the plan, the brief, the handback,
-the reviews, the change descriptions, the decision entries.
+the reviews, the change descriptions, the decision entries. Every ask gets a layer, and the
+Planner's are yours to decide, as the prompt's `## Asks` says.
 
 Code reaches you through `reviewer-map` only: when a judgment needs the code, spawn it
 (`subagent_type: reviewer-map`, the model the prompt names) with the worktree, the range, and

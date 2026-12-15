@@ -67,7 +67,8 @@ Depth: [`skills/lead/SKILL.md` → Launch hand-off](skills/lead/SKILL.md#launch-
 
 ## Watch it
 
-Ask the Lead, or read it from disk: the roster gives each Robowright Session a verdict, the dashboard
+Ask the Lead, or read it from disk: the three lines under `## Now` at the top of `PROJECT.md` say
+what is running, what waits on you and what is next, the roster gives each Robowright Session a verdict, the dashboard
 serves a read-only page per project on `127.0.0.1`, `session-state.py` gives one session's state and
 what may happen next, and its `LEDGER.md` what it did. The Lead hands you a watch command for each
 session it starts (`claude attach <id>`, `claude logs <id>` in the example profiles). To stop one,
@@ -130,7 +131,8 @@ For an ask the plan does not cover, the Lead writes a diagnosis note and asks a 
 brief. To re-cut the plan itself (new units, a renumbering), run a replan Planner, which grills the
 ask with you in the chat. If you have told the Lead what to change and to keep going, the Lead
 writes your words to an ask file and launches the replan from it; what the ask leaves open comes
-back to you. A Robowright Session that stopped three times gets a rebrief: a fresh Planner
+back to you, in the Lead's report. An ask file is input for an agent and says so in its first line;
+a question for you never goes in one. A Robowright Session that stopped three times gets a rebrief: a fresh Planner
 rewrites its brief.
 
 ```
@@ -199,7 +201,9 @@ Depth: [`skills/robowright-tune/SKILL.md`](skills/robowright-tune/SKILL.md), and
 To accept finished work, run the line the Lead hands you, the first form for a Robowright Session
 and the second for a direct build, with the full id of the reviewed tip; `-S` signs the squash. It
 prints the worktree teardown, which is yours to run. The Explainer writes an owner brief for you to
-read before each review; after the last unit, with `project_report` on, the Lead starts an Explainer
+read before each review: what changed first, then only the questions that are yours. A unit with
+nothing for you gets a five-line short form whose last line is an accept line, which is session
+text like any other. After the last unit, with `project_report` on, the Lead starts an Explainer
 in report mode, which writes `<project_dir>/REPORT.md`.
 
 Read the line before you run it. A line a Worker or a direct build wrote is session text: compose it

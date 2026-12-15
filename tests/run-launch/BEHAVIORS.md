@@ -536,3 +536,21 @@ for F11, a stub that registers the session it starts.
 | F10 | an id and `--fresh` together are refused | a recorded resume with `session_id` set | `--resume <UUID> --fresh --dry-run` | refused, naming `--fresh` and the UUID | the decision: an id and `--fresh` name a transcript and decline it in one line; the refusal says to drop one |
 | F11 | a fresh resume is recorded as a launch, and its session is pinned | F1's session; a stub that registers the session it starts | `--resume --fresh --yes`; then, separately, `--resume --dry-run` after it | the entry's heading reads `— resume (fresh session) via run-launch.sh`, with `- session name: worker-opus-sample-001-x` and no `- resumed session:`; `run.json.session_id` is the new id and the later plan carries `--resume=<that id>` | the decision: recorded as a launch is, the new id pinned so a later `--resume` finds it; the ledger heading at the base |
 | F12 | a live session in the worktree refuses a fresh resume | F1's session; a registry entry whose `cwd` is the worktree, pid live | `--resume --fresh --dry-run` | refused, `a live Claude session is already in <worktree>` | the decision: the live-session check runs as on every route; its message at the base |
+
+## The guide prompt names the brief, not its sections (078)
+
+From U1 of the owner-plain-words brief, written before the launcher change. The owner brief's sections and word
+ceiling move to the Explainer's template (D5), so the launcher's guide prompt names the brief's path and the Explainer's
+guide mode, and no section and no cap (D16). Fixture: `DocumentOnlyTests`; the suite's session `sample-001-x`, `phase`
+`done`, with an `INTAKE.md`; `--explainer guide --run-dir <session> --dry-run`. "The command" is the plan's `command:`
+line, backslashes removed as `doc_plan` removes them. Tests:
+`test_launcher__the_guide_prompt_names_the_owner_brief_the_guide_mode_and_its_limits` (G1) and
+`test_launcher__the_guide_prompt_names_no_brief_section_and_no_cap` (G2).
+
+| # | Rule | Given | When | Then | Expected value from |
+|---|---|---|---|---|---|
+| 078-G1 | the prompt names the brief, the mode and the limits | the fixture | `--dry-run` | exit 0; the command carries `/explainer guide `, `<project>/reviews/sample-001-x-owner-brief.md`, `never the diff` and `Do not push, post, launch`. Green at red; owes a kill | brief U1 rule 7: "contains the owner brief's path, `never the diff` and `Do not push, post, launch`"; D16: "names the brief's path and the Explainer's guide mode" |
+| 078-G2 | the prompt names no section and no cap | the fixture | `--dry-run` | exit 0; the command carries none of `Spot-check`, `Decide now`, `Key decisions`, `Where the detail lives`, `What changed`, `Needs you`, `Decided for you`, `Try it yourself`, and no `the cap` in any case | brief U1 rule 7: "contains neither `Spot-check` nor the words `the cap`"; D16: "no section and no cap". **Assumed (Q7)**: "no section" is no heading of the old or new brief by name, case-sensitive; "the cap" is matched as words in any case |
+
+Expected at red: G2 fails on its Then (the base prompt names `Spot-check` and "the cap"); G1 passes and owes its kill in
+`TEST-LEDGER.md`.

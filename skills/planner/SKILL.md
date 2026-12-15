@@ -249,6 +249,7 @@ Each question still open gets this pattern:
 **What the agent does**: creates `<project>/PROJECT.md` from `PROJECT-TEMPLATE.md`. Fills in:
 
 - Header (project name, tracker items in the project hook's **Naming** form, designs, flag key when the change ships behind a flag, related tech-debt)
+- Now: the three lines the Owner reads first, as of kickoff; the Lead rewrites them from then on (`lead` → The Now block)
 - For Future Agents (the onboarding + planning prompts)
 - Workflow rules
 - Status & Progress (one paragraph + deviation list)
@@ -393,8 +394,8 @@ For each unit, the planner agent drafts the kickoff prompt for a fresh task sess
 7. **Create the branch** — BEFORE the first commit, in the format the project hook's **Naming** section defines, based on the hook's `<base_ref>`. In a worktree the launcher made, the build is already on `robowright/<unit>`; a further branch is `rw-git switch -c robowright/<unit>-u<N>`, and every other write to the git directory is an `rw-git` subcommand too. Whether an unmerged predecessor's branch is a valid base, and when to prefer it, is per the project hook → **Publishing**
 8. **Execute one step at a time** — STOP between commits for review and iteration (matches the Owner's own rules, when the machine has them). Verify each step with the checks the exploration doc names, and present evidence (test output, build result, a screenshot), never a bare "it passed"
 9. **Adversarial diff review before the Owner's review** — a fresh-context subagent gets only the unit's full diff and its exploration doc, and verifies with file:line references that every implementation step landed, every listed risk's mitigation is actually present, and nothing outside the stated scope changed, plus a correctness pass on the changed lines. It also reads §9 and §10: a deferral or `known gap` whose subject is **structural** to the unit is a finding, not a note — the unit either does it or splits, it does not ship around it. Constrain it to correctness and stated requirements — a reviewer told to find gaps will otherwise invent style ones. Fix or consciously defer findings; record either way in the exploration doc's §10. **Fixes land as one commit on top**, not folded into origin commits, unless nothing is stacked above and the fold is a single fixup. A fix that fails review a second time is re-verified by running, not by reasoning; a third failure on the same finding means the approach is wrong — redesign, don't re-place. A fresh context isn't biased toward code it just wrote, which is the point. It closes with the Review Overlay, when a `reviewer.overlay` row names one (`PROFILE-CONTRACT.md` → Review Overlay) — recurring review comments as enumerations, findings-eligible items included, the paths pasted as `PROMPTS.md` item 6 says — so the Owner's first read of the change goes to judgment, not to typing them
-10. **Write the change description** — save it as `<project>/prs/<unit>.md`; its format, and whether a series carries a nav block, are per the project hook → **Publishing**. **Run `doc-gate` on it before saving** — it is the artifact the Owner has most often had to cut
-11. **Update PROJECT.md** when the unit is done — Status & Progress paragraph, Task Breakdown row status, Deviations list if the implementation diverged from the exploration doc, next unit identified. Re-read the file immediately before writing (the planner session edits it too). Then **end the session** — the next unit starts fresh
+10. **Write the change description** — save it as `<project>/prs/<unit>.md`; its format, and whether a series carries a nav block, are per the project hook → **Publishing**. **Run `doc-gate` on it before saving**, its message carrying the line `Reader: the Owner` — it is the artifact the Owner has most often had to cut
+11. **Update PROJECT.md** when the unit is done — the Now block, Status & Progress paragraph, Task Breakdown row status (its newest state first), Deviations list if the implementation diverged from the exploration doc, next unit identified. Re-read the file immediately before writing (the planner session edits it too). Then **end the session** — the next unit starts fresh
 
 **When the unit moves to "In Review":** sub-agent updates PROJECT.md and the corresponding exploration doc with anything that deviated from the planned approach. This keeps the living docs accurate so the next sub-agent isn't onboarded into stale assumptions.
 
@@ -539,6 +540,17 @@ When the Planner has Phase 1 output ready, it asks for the gut-call. Phase 2 ope
 
 ## A brief's settled decisions — every brief
 
+**Every row says who made it**, in the `By` column: `Owner` for a decision the record attributes
+to the Owner, `Planner` for a design call you made inside a plan the Owner approved, `Lead` for
+one the Lead decided. Which questions are whose is `robowright` → Who decides a question; a
+design call on your layer is decided in the brief, never handed up as a question. A Worker
+departs from a `Planner` or `Lead` row only on evidence, logged `Assumed` for the finish review
+to rule on; an `Owner` row it never reopens.
+
+**The `Owner reads code` row** in Run parameters is `no` unless a `planner.brief` duty calls
+for it, as a profile's learning-topics list does, or the Owner asks: then `yes`, and the owner
+brief carries `file:line` items with questions.
+
 **A settled decision about what a sentence says of a script's behaviour sets the sentence's
 bound, and the Worker writes the words.** When a decision dictates a doc line describing what a
 script does (`ARCHITECTURE.md` on what `install.sh --uninstall` removes), the decision writes
@@ -547,8 +559,8 @@ may leave unsaid. The unit's acceptance checks gain a scratch-run step that chec
 script run on a scratch tree built for those cases, each observed outcome set against the
 sentence, recorded in `evidence/` and re-run after every rewording. Fixed words are a claim the
 brief never ran: when a scratch run proves them false, the Worker's moves are a `one-way-door`
-stop or a departure the Owner ratifies after the fact, because reversing a settled decision is
-Owner-only.
+stop, when the row is the Owner's, or a departure logged `Assumed` with the scratch run as its
+evidence, when it is not.
 
 ## A brief's doc-gate — brief-only, work-order and rebrief sessions
 
@@ -720,22 +732,24 @@ it with `state plan-review`; `finish` is refused until the verdict settles:
 - `polish` — at most three bounded edits under `## Polish`, each with its file and the check
   that proves it. At `lead` and `planner` delegation the same session applies them as commits on
   its tip, gates them once (`reviews/polish-gate.md`), then finishes; the owner brief shows the
-  polish as a **Key decisions** row. At `owner` the session stops `one-way-door` with the items
+  polish under **Decided for you**. At `owner` the session stops `one-way-door` with the items
   for the Owner. Never new units, and never a second polish pass: what the first one does not
   cover is a follow-up unit.
 - `rebrief` — the stack does not do what the plan says. The session stops with the code
   `rebrief`, which is never resumed: a rebrief Planner answers it ("Rebrief session" above).
 
-Every `HANDBACK.md` §4 row (an `Assumed` to ratify or reverse) and §6 item gets a
-recommendation, with its reason in one clause. The asks intake finds later get the Lead's,
-appended under `## Asks after intake (Lead)`; the owner brief's **Decide now** carries both.
+Every `HANDBACK.md` §4 row (an `Assumed` to keep or undo) and §6 item gets a layer
+(`robowright` → Who decides a question), read at the session's delegation: the review decides
+the Planner's rows and recommends on the rest, with its reason in one clause. The Lead routes what is left at intake (`lead` →
+`done` step 5); only the Owner's layer reaches the owner brief's **Needs you**.
 
 **By hand (`plan_review: off`).** Nothing runs at `finish`. The Owner may start this pass after
 intake, per the profile's **Launch** section, with `/planner review <project> <session_dir>`,
 in a fresh session. It reads what the launcher's prompt names — `PROJECT.md`, `DECISIONS.md`,
 `INTAKE.md`, `reviews/end-of-stack.md` with any superseded `reviews/end-of-stack-<n>.md` and
 the ledger's `end-of-stack attempt` entries, `HANDBACK.md` and the change descriptions, never
-the diff — and writes the same file; every `INTAKE.md` §8 ask gets its recommendation. The
+the diff — and writes the same file; every `INTAKE.md` §8 ask gets its layer, decided or
+recommended as above. The
 session is already `done`, so `polish` is one brief, `<unit>-polish`, of at most three bounded
 units, launched under the delegation level, and `rebrief` is always the Owner's. Then the
 `DECISIONS.md` entry tagged `(Planner)` and end.
@@ -797,8 +811,9 @@ What it does, in order:
    stages, print one line for them to send the Lead — `replanned: <REPLAN path>; next brief:
    <unit>` — and end. The next brief comes from `/planner brief`, as always.
 
-**Launcher-started case.** The ask is the file `<project>/asks/<slug>-replan.md`: the Owner's words,
-and each change marked *decided* or *Lead's proposal*. Nobody waits in the chat, so the grilling runs
+**Launcher-started case.** The ask is the file `<project>/asks/<slug>-replan.md`: a first line
+naming you and saying nothing in it needs the Owner, then the Owner's words, and each change marked
+*decided* or *Lead's proposal*. Nobody waits in the chat, so the grilling runs
 from the ask and nothing blocks on an answer:
 
 - a question the ask settles is settled; a change marked *Lead's proposal*, and every question the ask

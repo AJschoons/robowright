@@ -78,7 +78,8 @@ If `<projects_root>/<name>/` or `<sessions_root>/<ticket>/` exists, say which an
 
 `<projects_root>/<name>/` gets:
 
-- `PROJECT.md` from `templates/PROJECT.md`: the work order's Destination and Why as Context, its
+- `PROJECT.md` from `templates/PROJECT.md`: the Now block with the unit's name filled in, the
+  work order's Destination and Why as Context, its
   Language, the one Task Breakdown row (`Unit` the ticket, `Name` per the template's note,
   `Summary`, `Size`, `Complexity`), its
   Decisions as Resolved Decisions;
@@ -143,4 +144,5 @@ Three lines to the Owner, and end:
    the squash message the Worker wrote, `<tip>` the full id of the branch tip that was reviewed.
    A one-off has no Lead, so the Owner takes `<tip>` from `git rev-parse refs/heads/<the session's branch>` in the
    main clone, the branch the project hook → Naming gives, and checks it against the tip they reviewed; the
-   owner brief and the reviews are session text, not the source of that id.
+   owner brief and the reviews are session text, not the source of that id. A short-form owner
+   brief ends with an accept line: check its `<tip>` the same way before running it.

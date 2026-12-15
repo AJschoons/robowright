@@ -1505,3 +1505,39 @@ Expected at red (before the dashboard change; the caller runs it): N1, N2.2, N3.
 N8, NE, TS, S1, S4, P1.1–P1.3, P4.1–P4.3, P5.1–P5.3 (once the skeleton defines `PROJECT_NAME_WIDTH`; with no constant
 they error), P6, P8.1–P8.5 and the rewritten 033-B12 fail on their Thens. N2.1, N6, N7.4, N9.1, N9.2, S2, S3, P2,
 P3, P4.4, P7.1, P7.2, G1 and G2 pass, and each owes its kill in `TEST-LEDGER.md`.
+
+## 078 · the owner brief's `## Needs you` (2026-12-13)
+
+From U1 of the owner-plain-words brief, written before the dashboard change. The owner brief now has five sections
+(D5): `## What changed`, `## Needs you`, `## Decided for you`, `## Try it yourself`, `## Details`. The dashboard reads
+`## Needs you`, and `## Decide now` when a brief has no `## Needs you` (D16). Under `## Needs you` a question is a list
+item at the left margin; an indented line belongs to the question above; `Nothing needs you.` counts as no question,
+as a line or as a list item (D16). Briefs written before this change stay on disk, so every U2-R5, P1-R2, P1-R3 and
+023-U2-B6 row keeps its test body unchanged.
+
+Fixture (`OwnerBriefAsks`): SLUG done, through intake, not in main; its brief at `reviews/<SLUG>-owner-brief.md`; one
+`--once` run per test. "New-shape brief" is `NEEDS_HEAD` (title, `## What changed`, `## Needs you`), the row's lines,
+then `NEEDS_TAIL`: `## Decided for you` with a one-row table (DECIDED_ROW) and two list items (DECIDED_ITEM, a counting
+line), `## Try it yourself` with one list item (TRY_ITEM), `## Details` with one list item. "The asks line" is SLUG's
+one `asks` element.
+
+| # | Rule | Given | When | Then | Expected value from | Test |
+|---|---|---|---|---|---|---|
+| 078-N1 | Needs you is read | new-shape brief, `- NEED_SYNC` and `- NEED_EXPORT` at the left margin | `--once` | the asks line: `2 asks`, NEED_SYNC, NEED_EXPORT | brief U1 rule 1: "two list items at the left margin read `2 asks`, with both texts" | `test_lists_two_asks_and_their_text__when_needs_you_has_two_questions_at_the_left_margin` |
+| 078-N2 | an indented line is part of its question | new-shape brief, `- NEED_SYNC`, then three lines `  - <option>` | `--once` | the asks line: count 1 (either form), NEED_SYNC | brief U1 rule 2: "one question with three indented option lines reads `1 ask`, and no option text is listed as an ask"; whether the listed text carries the option lines is not pinned (Q1) | `test_counts_one_ask__when_a_needs_you_question_has_three_indented_option_lines` |
+| 078-N3.1 | `Nothing needs you.` is no question | new-shape brief, the plain line `Nothing needs you.` | `--once` | the asks line: `0 asks`, no `Nothing needs you`. Green at red; owes a kill | brief U1 rule 3: "as a plain line … `0 asks`" | `test_shows_zero_asks__when_needs_you_says_nothing_needs_you_as_a_line` |
+| 078-N3.2 | `Nothing needs you.` is no question | new-shape brief, the list item `- Nothing needs you.` | `--once` | the asks line: `0 asks`, no `Nothing needs you`. Green at red; owes a kill | brief U1 rule 3: "and as a list item: `0 asks`" | `test_shows_zero_asks__when_needs_you_says_nothing_needs_you_as_a_list_item` |
+| 078-N3.3 | the short form | title, a sentence, `Nothing needs you.`, an accept line; no `## ` heading | `--once` | the asks line: `0 asks`. Green at red; owes a kill | D5 short form: "at most five lines under the title, `Nothing needs you.` among them"; D16: "counts as no question, as a line". **Assumed (Q8)**: no heading, and a brief with neither heading reads `0 asks` as at the base | `test_shows_zero_asks__when_a_short_form_brief_has_no_section_heading` |
+| 078-N4 | an older brief reads as at the base | `## Decide now` and no `## Needs you` (BRIEF_TABLE_ASKS, BRIEF_BULLET_ASKS, BRIEF_NO_ASKS, BRIEF_NOTHING_ROW, BRIEF_NONE_BULLET_AND_ONE_ASK, BRIEF_ONE_ASK) | `--once` | as U2-R5.1–R5.3, P1-R2.1, P1-R2.2, P1-R3.1, 023-U2-B6.2, test bodies unchanged | brief U1 rule 4: "reads as it does at the base. Every existing test … that names Decide now passes with its body unchanged". **Declared guard**, no new test | U2-R5.1–R5.3, P1-R2.1, P1-R2.2, P1-R3.1, 023-U2-B6.2 |
+| 078-N5 | both headings: Needs you wins | BRIEF_HEAD's `## Decide now` with `- ASK_FLAG`, `- ASK_EXPORT`, then `## Needs you` with `- NEED_SYNC`, then `NEEDS_TAIL` | `--once` | the asks line: count 1, NEED_SYNC, neither ASK_FLAG nor ASK_EXPORT | brief U1 rule 5: "A brief with both headings is read from `## Needs you`"; D16. Decide now comes first so the order cannot decide it | `test_reads_the_asks_from_needs_you__when_the_brief_also_has_decide_now` |
+| 078-N6 | a later section holds no question | new-shape brief, `- NEED_SYNC` | `--once` | the asks line: count 1, NEED_SYNC; no DECIDED_ROW, DECIDED_ITEM or TRY_ITEM | brief U1 rule 6: "A table or list in a later section (`## Decided for you`) is not a question" | `test_lists_no_decision_or_step_as_an_ask__when_later_sections_hold_a_table_and_list_items` |
+| 078-N7 | a question is escaped where it lands | new-shape brief, `- Rename the <x data-injected="need"> export?` | `--once` | the asks line holds that text as text; `sample.html` has no `data-injected` attribute | `.claude/rules/dashboard.md`: "Escape every dynamic value for where it lands"; brief U1 hotspot: "must be escaped where it lands (`e()`)". No existing test escapes an ask's text | `test_writes_a_needs_you_question_holding_markup_as_text` |
+
+| 078-N8.1 | any list marker at the left margin | new-shape brief, `1. NEED_SYNC`, `   - <option>`, `2. NEED_EXPORT` | `--once` | the asks line: `2 asks`, NEED_SYNC, NEED_EXPORT | D16: "a question is a list item at the left margin", which names no marker (gate F1) | `OwnerBriefAsks.test_lists_two_asks__when_needs_you_numbers_its_questions` |
+| 078-N8.2 | any list marker at the left margin | new-shape brief, `* NEED_SYNC`, `  * <option>`, `* NEED_EXPORT` | `--once` | the asks line: `2 asks`, NEED_SYNC, NEED_EXPORT | as N8.1 | `OwnerBriefAsks.test_lists_two_asks__when_needs_you_bullets_its_questions_with_stars` |
+
+Assumed: N3.3 (Q8). N8.1 and N8.2 were added after
+the gate review and were red on the unfixed tree.
+
+Expected at red (before the dashboard change): N1, N2, N5, N6 and N7 fail on their Thens; N3.1, N3.2 and N3.3 pass
+(a brief with no `## Decide now` already reads `0 asks`), and each owes its kill in `TEST-LEDGER.md`.

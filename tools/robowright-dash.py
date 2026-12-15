@@ -1082,15 +1082,33 @@ def project_spend(ledger: list, project: str, priced: bool) -> dict | None:
     return next((row for row in COST_ROLLUP.rollup(ledger, "project", priced) if row["key"] == project), None)
 
 
-def decide_now_asks(path: Path) -> list | None:
-    """The asks under an owner brief's `## Decide now`: each table body row's first cell and each `- ` bullet,
-    except the template's "Nothing" answer. None when there is no brief."""
+LIST_ITEM_AT_MARGIN = re.compile(r"(?:[-*+]|\d+[.)]) +(.*)")
+
+
+def owner_brief_asks(path: Path) -> list | None:
+    """The asks in an owner brief: from `## Needs you`, else from `## Decide now`. None when there is
+    no brief."""
     try:
         text = path.read_text()
     except OSError:
         return None
+    needs_you = section(text, "Needs you")
+    if needs_you is not None:
+        return needs_you_asks(needs_you)
+    return [a for a in decide_now_asks(section(text, "Decide now") or "")
+            if a.lower().removesuffix(".") not in ("nothing", "none")]
+
+
+def needs_you_asks(body: str) -> list:
+    """Each list item at the left margin, but `Nothing needs you.`; an indented line belongs to the question above it."""
+    items = [m.group(1).strip() for m in map(LIST_ITEM_AT_MARGIN.match, body.splitlines()) if m]
+    return [a for a in items if a.strip("*_ ").lower().removesuffix(".") != "nothing needs you"]
+
+
+def decide_now_asks(body: str) -> list:
+    """Each table body row's first cell and each `- ` bullet, at any indent."""
     asks, is_body = [], False
-    for line in (section(text, "Decide now") or "").splitlines():
+    for line in body.splitlines():
         stripped = line.strip()
         if stripped.startswith("- "):
             asks.append(stripped[2:].strip())
@@ -1102,7 +1120,7 @@ def decide_now_asks(path: Path) -> list | None:
                 asks.append(cells[0])
         else:
             is_body = False
-    return [a for a in asks if a.lower().removesuffix(".") not in ("nothing", "none")]
+    return asks
 
 
 def load_project(folder: Path, all_sessions: list, in_main: set, ledger: list | None, priced: bool, is_archived: bool) -> dict:
@@ -1113,7 +1131,7 @@ def load_project(folder: Path, all_sessions: list, in_main: set, ledger: list | 
     for s in sessions:
         s["spend"] = spend_of(ledger, {ticket_of(s)}, priced) if ledger is not None and ticket_of(s) else None
         if s.get("phase") == "done":
-            s["asks"] = decide_now_asks(folder / OWNER_BRIEF_DIR / f'{s["slug"]}-owner-brief.md')
+            s["asks"] = owner_brief_asks(folder / OWNER_BRIEF_DIR / f'{s["slug"]}-owner-brief.md')
     units = plan_units(text, name)
     ticketed = ticket_claims(units, sessions)
     claimed, hours_per_point = set(), []
