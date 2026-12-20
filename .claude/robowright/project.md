@@ -85,6 +85,7 @@ root and ends with the whole-tree scrub check, redirected to a log:
 | run roster | `python3 skills/lead/scripts/test_run_roster.py` | In tree |
 | budget modes | `python3 skills/lead/scripts/test_budget_modes.py` | In tree; one `ok` line per check |
 | accept | `python3 skills/lead/scripts/test_accept.py` | In tree; a synthetic repo under a scratch dir, never the main clone |
+| merged tree | `python3 skills/lead/scripts/test_merged_tree.py` | In tree; a synthetic repo under a scratch dir, never the main clone |
 | run cost | `python3 skills/worker/scripts/test_run_cost.py` | In tree |
 | cost rollup | `python3 skills/robowright/scripts/test_robowright_cost.py` | In tree |
 | pricing | `python3 skills/robowright/scripts/test_pricing.py` | In tree |
@@ -215,9 +216,10 @@ brief in the project folder's owner-brief directory.**
 
 **Nothing is pushed. No pull requests.**
 
-**Accepting.** Finished work is integrated into local `main` only when the Owner accepts it. A branch
-behind local `main` is rebased first; the script squashes it onto local `main`, fast-forwards, and prints the
-worktree teardown, which is the Owner's too. **The Owner pushes.** No role does.
+**Accepting.** Finished work is integrated into local `main` only when the Owner accepts it. The
+script squashes the branch onto local `main` and fast-forwards. When `main` has moved since the session was cut, it
+merges the branch onto it and never rebases; a conflict refuses and writes nothing, and the output says whether the
+Lead's gate run on the merged tree covers what landed. It prints the worktree teardown, which is the Owner's too. **The Owner pushes.** No role does.
 
 accept: ~/.claude/skills/lead/scripts/accept.sh -S --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt <session_dir> — the Owner runs it, `<tip>` the full id of the branch tip that was reviewed
 

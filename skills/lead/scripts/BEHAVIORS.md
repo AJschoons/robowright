@@ -233,3 +233,130 @@ the same 40 characters). Neither is settled word for word: D8 and D15 do not say
 "the name".
 Not pinned: a row whose cell count differs under a header with no `Name` column keeps today's reading (D4: "Plans
 written before this change keep working"); R10 is stated only for a `Name` header.
+
+## accept.sh · the session form merges onto a moved target
+
+    python3 skills/lead/scripts/test_accept.py MovedMainTests MovedMainOutputTests MovedMainMergeTests MovedMainPreflightTests UnrelatedMainTests HappyPathTests
+
+A done session whose main gained commits after it was cut is accepted: the session form merges the reviewed tip onto
+the moved main the way `--direct` does: git finds the merge base (nothing for the merge is read from `run.json`, which a session
+writes), the merge reads no attributes from a checkout, index or `core.attributesFile`, a conflict is refused `range-conflicts`, and the output carries
+`--direct`'s `main moved:` and `patch-id:` lines in place of `tree-identical`. An
+unmoved main behaves as before. "The cut" is `git merge-base main <tip>`.
+
+Fixture: the suite's session, its branch two commits ahead of main adding `title.txt` and `list.txt`. "Notes at the
+cut": `notes.txt` (eight lines) on main, the branch rebased onto it and spelling out line 6.
+
+| # | Given | When | Then | Source | Test |
+|---|---|---|---|---|---|
+| MV1 | main gains `CHANGELOG.md` after the cut | accept | exit 0; one commit on the moved main, its tree `CHANGELOG.md`, `README.md`, `list.txt`, `title.txt` | the brief's rule 1; replaces L2 (a refusal of the tip behind main), which the brief retires | `test_accept__a_main_with_a_commit_the_tip_lacks_gains_one_commit_holding_both` (L2, rewritten) |
+| MV2 | as MV1 | accept | `run.json.accepted.sha` is the new main | the brief's rule 1; `session-state.py accept --head` called unchanged | `test_accept__a_moved_main_records_the_merged_commit_as_accepted` |
+| MV3 | main gains `CHANGELOG.md`; `run.json.base_sha` names the tip | accept | exit 0; the tree holds `CHANGELOG.md` and the session's files | the brief: "The session form passes no merge base: git finds it. Nothing for the merge is read from `run.json`" | `test_accept__a_moved_main_merge_ignores_the_base_run_json_names` |
+| MV4 | notes at the cut; main spells out line 3, then commits `.gitattributes` naming a driver that always fails | accept | exit 0; `notes.txt` holds `line three` and `line six` | the brief's hotspot: the session form's merge takes `--direct`'s attributes-off flags (X15 for `--direct`) | `test_accept__a_moved_main_merge_runs_no_driver_the_main_checkout_names` |
+| MV5 | main adds `list.txt` with its own text | accept | `refused: range-conflicts:`, exit 2, nothing changed | the brief's rule 2; one refusal code for one cause, `--direct`'s | `test_accept__refused_range_conflicts_when_main_added_the_sessions_file_with_other_text` |
+| MV6 | notes at the cut; main rewrites line 6 | accept | `refused: range-conflicts:`, exit 2, nothing changed | the brief's rule 2: "the target changed the line the session changed" | `test_accept__refused_range_conflicts_when_main_changed_the_line_the_session_changed` |
+| MV7 | as MV1 | accept | `main moved: 1 commit since <cut>` | the brief's rule 3; the count's base is the merge base | `test_accept__a_moved_main_says_it_moved_one_commit_since_the_cut` |
+| MV8 | main gains `CHANGELOG.md` and `NEWS.md` | accept | exit 0; `main moved: 2 commits since <cut>` | the brief: the session form prints what `--direct` prints | `test_accept__a_main_moved_two_commits_says_two_commits_since_the_cut` |
+| MV9 | as MV1 | accept | `patch-id: same` | the brief's rule 3 | `test_accept__a_moved_main_says_the_landed_diff_is_the_branchs` |
+| MV10 | as MV1 | accept | exit 0; no `tree-identical` anywhere in the output | the brief's rule 3: `tree-identical: NO` with exit 1 would fail every merging accept | `test_accept__a_moved_main_prints_no_tree_identical_line` |
+| MV11 | main commits the session's `title.txt` text identically, under its own subject | accept | exit 0; `patch-id: DIFFERENT` | the brief's rule 3 | `test_accept__says_the_patch_id_differs_when_main_already_made_one_of_the_sessions_edits` |
+| MV12 | main at the cut | accept | no `main moved` and no `patch-id:` line; L1.5 still pins `tree-identical: yes` | the brief's rule 4: an unmoved main behaves exactly as before | `test_accept__prints_no_moved_main_line_when_main_has_not_moved` |
+| MV13 | main reset to a root commit: no commit in common with the tip | accept | nonzero; no `refused:` line; nothing changed; `accepted` unset | the brief's rule 5. **Assumed (Q1)**: not a refusal, since it is no conflict and the brief names no new code. **Assumed (Q2)**: nothing the snapshot reads changes | `test_accept__a_main_sharing_no_commit_with_the_tip_ends_nonzero_with_nothing_integrated` |
+| MV14 | main gains `CHANGELOG.md`; `README.md` edited uncommitted | accept | `refused: main-dirty:`, exit 2, nothing changed | the brief's goal: "every other preflight refusal stays" | `test_accept__a_moved_main_with_uncommitted_files_is_still_refused_main_dirty` |
+
+## accept.sh · the merged-tree record says whether a merging accept was gated
+
+    python3 skills/lead/scripts/test_accept.py GatedMergeTests MergedTreeRecordReadTests UnmovedMergedTreeRecordTests SessionAcceptedRecordTests DirectGatedTests DirectHappyPathTests
+
+When main moved, the tree a merging accept lands is not the tree that was reviewed. The Lead may run the hook's gates
+on that merged tree and write `MERGED-TREE.json` beside the `--message` file; accept never requires one. When main
+moved, accept prints one `gated:` line: `gated: yes`, naming the record, when the record names the tree, the target
+and the tip of this accept and lists one to eight gates that all passed; `gated: NO` otherwise, exit 0 either way. The
+record is session text: read without following a link or waiting on a FIFO, within `owner_git.read_entry`'s 4096
+bytes, every value held to its shape, nothing it holds deciding what is integrated. When main has not moved there is no
+`gated:` line. `ACCEPTED.json`, beside the message in both forms now, gains `onto` (main before the accept), `moved`
+and `gated` (null when not moved); `--direct` keeps `sha`, `at`, `base` and `tip`, the session form writes `sha`,
+`at`, `tip`.
+
+Fixture: the suite's session, its branch two commits ahead adding `title.txt` and `list.txt`; "moved" is main gaining
+`CHANGELOG.md` after the cut. "The gated record" names the tree the test's own `git merge-tree --write-tree` gives for
+main and the tip (the fixtures name no attribute), main, the tip, and two passing gates, `python-suites` and
+`conventions`, each with a verdict line and an absolute log path. The `gated: yes` / `gated: NO` wording is assumed
+(U2 spec, Q8).
+
+| # | Given | When | Then | Source | Test |
+|---|---|---|---|---|---|
+| G4.1 | moved; the gated record in prs/U1/ | accept | exit 0; one `gated: yes` line, naming the record's path | the brief's U2 rule 4 | `test_accept__a_gated_record_prints_one_line_saying_so_and_naming_the_record` |
+| G4.2 | as G4.1 | accept | ACCEPTED.json `moved` true, `gated` true | the brief's U2 rule 4; D13 | `test_accept__a_gated_record_is_recorded_moved_and_gated` |
+| G5.1 | moved; no record | accept | exit 0; one `gated: NO` line; ACCEPTED.json moved, not gated | U2 rule 5; D2: no record is required for a unit | `test_accept__a_moved_main_with_no_record_is_accepted_and_reads_not_gated` |
+| G5.2 | moved; the gated record naming the tip's own tree | accept | as G5.1 | U2 rule 5: "names another tree" | `test_accept__a_record_naming_the_tips_own_tree_reads_not_gated` |
+| G5.3 | moved; the gated record's `onto` the cut | accept | as G5.1 | U2 rule 5: "another … target" | `test_accept__a_record_naming_another_target_reads_not_gated` |
+| G5.4 | moved; the gated record's `tip` the tip's parent | accept | as G5.1 | U2 rule 5: "another … tip" | `test_accept__a_record_naming_another_tip_reads_not_gated` |
+| G5.5 | moved; `gates` empty | accept | as G5.1 | U2 rule 5: "lists no gate" | `test_accept__a_record_listing_no_gate_reads_not_gated` |
+| G5.6 | moved; gates pass, fail | accept | as G5.1 | U2 rule 5: "a gate that is `fail`"; D2a | `test_accept__a_record_with_a_failing_gate_after_a_passing_one_reads_not_gated` |
+| G5.7 | moved; gates pass, not-run with a reason | accept | as G5.1 | U2 rule 5: "or `not-run`"; D12 | `test_accept__a_record_with_a_gate_not_run_reads_not_gated` |
+| G5.8 | moved; a passing record naming the tip's tree | accept | main's tree holds `CHANGELOG.md`, `README.md`, `list.txt`, `title.txt` | invariant: "accept.sh integrates the same commit whatever MERGED-TREE.json holds" | `test_accept__a_record_naming_the_tips_own_tree_still_lands_the_merge` |
+| G6.1 | moved; MERGED-TREE.json a link to the gated record outside | accept | as G5.1 | U2 rule 6: "a link"; D9 | `test_accept__a_record_that_is_a_link_to_a_gated_record_reads_not_gated` |
+| G6.2 | moved; MERGED-TREE.json a FIFO | accept, 30 s timeout | as G5.1, within the timeout | U2 rule 6: "a FIFO"; D9: "without … waiting on a FIFO" | `test_accept__a_record_that_is_a_fifo_reads_not_gated_without_waiting` |
+| G6.3 | moved; the gated record padded to 4097 bytes | accept | as G5.1 | U2 rule 6: "too long"; D12: "within owner_git.read_entry's limit" (4096) | `test_accept__a_gated_record_one_byte_past_the_entry_limit_reads_not_gated` |
+| G6.4 | moved; the gated record padded to 4096 bytes | accept | `gated: yes` | D12; `owner_git.read_entry` returns the bytes up to ENTRY_LIMIT inclusive | `test_accept__a_gated_record_at_the_entry_limit_reads_gated` |
+| G6.5 | moved; the gated record's closing brace cut off | accept | as G5.1 | U2 rule 6: "not JSON" | `test_accept__a_record_that_is_not_json_reads_not_gated` |
+| G6.6 | moved; a JSON list holding the gated record | accept | as G5.1 | U2 rule 6: a value outside D12's shapes | `test_accept__a_record_that_is_a_json_list_reads_not_gated` |
+| G6.7 | moved; ESC and BEL in a gate line, a C1 in a gate name, as JSON escapes | accept | as G5.1; no ESC, BEL or C1 in stdout or stderr | U2 rule 6; D12: no control character | `test_accept__control_bytes_in_a_record_read_not_gated_and_are_not_printed` |
+| G6.8 | moved; nine passing gates | accept | as G5.1 | D12: "a list of 1 to 8 entries" | `test_accept__a_record_listing_nine_passing_gates_reads_not_gated` |
+| G6.9 | moved; one pass carrying a reason | accept | as G5.1 | D12: "`reason` present exactly when the verdict is `not-run`" | `test_accept__a_passing_gate_carrying_a_reason_reads_not_gated` |
+| G6.10 | moved; a gate named `Python-Suites` | accept | as G5.1 | D12: `^[a-z0-9]+(-[a-z0-9]+)*$` | `test_accept__a_gate_name_out_of_shape_reads_not_gated` |
+| G6.11 | moved; a 201-character gate line | accept | as G5.1 | D12: "at most 200 characters" | `test_accept__a_gate_line_of_201_characters_reads_not_gated` |
+| G6.12 | moved; a log `logs/python-suites.log` | accept | as G5.1 | D12: "`log` an absolute path" | `test_accept__a_relative_log_path_reads_not_gated` |
+| G6.13 | moved; a log with a `..` part | accept | as G5.1 | D12: "no `.`, `..` or empty part" | `test_accept__a_log_path_with_a_dot_dot_part_reads_not_gated` |
+| G6.14 | moved; ESC, BEL and a C1 raw in the file's gate line | accept | as G5.1; none of those bytes in stdout or stderr | U2 rule 6: "none of its bytes reach the terminal unstripped" | `test_accept__raw_control_bytes_in_a_record_file_read_not_gated_and_are_not_printed` |
+| G7.1 | main not moved; a passing record naming the tip's tree, main, the tip | accept | exit 0; no `gated:` line | U2 rule 7: "whatever the record says" | `test_accept__an_unmoved_main_prints_no_gated_line_beside_a_passing_record` |
+| G7.2 | as G7.1 | accept | ACCEPTED.json `moved` false, `gated` null | U2 rule 7; D13: "`null` when not" | `test_accept__an_unmoved_main_is_recorded_not_moved_and_gated_null` |
+| G9.1 | main not moved; no record | accept | prs/U1/ACCEPTED.json is exactly `{sha: new main, at (with offset), tip, onto: old main, moved: false, gated: null}` | U2 rule 9; D13: the session form writes `{sha, at, tip, onto, moved, gated}` | `test_accept__writes_the_accept_record_beside_the_message_with_sha_at_tip_onto_moved_and_gated` |
+| G9.2 | moved; no record | accept | ACCEPTED.json `onto` the moved main, `moved` true, `gated` false, sha and tip as G9.1 | D13: "`onto`, the target's id before the accept" | `test_accept__a_merging_accept_records_onto_as_main_before_the_accept` |
+| G9.3 | the message in prs/U2/ | accept | ACCEPTED.json in prs/U2/ naming the new main; none in prs/U1/ | D8, D14: the folder that holds the `--message` file | `test_accept__a_message_in_another_units_folder_gets_the_accept_record_there` |
+| G9.4 | prs/U1/ACCEPTED.json a link to a file outside the session | accept | `refused: record-unwritable:`, exit 2, nothing changed, the link's target unchanged | U2 rule 9; D14: "refuses `record-unwritable`, as `--direct` does" | `test_accept__a_link_at_the_accept_record_is_refused_record_unwritable_before_integrating` |
+| G9.5 | prs/U1/ read-only after the message is written | accept | nonzero; main at the squash; `run.json.accepted.sha` the squash; `Write it with: ` a line that writes the record | D14: written after `accept --head`; "dies with the line that writes it". **Assumed (Q13)**: `--direct`'s `Write it with: ` wording | `test_accept__an_accept_record_unwritable_after_the_fast_forward_prints_the_line_that_writes_it` |
+| X2 | main at `--base` (rewritten) | `--direct` | ACCEPTED.json exactly `{sha, at, base, tip, onto: base, moved: false, gated: null}` | D13: "`--direct` writes `{sha, at, base, tip, onto, moved, gated}`" | `test_direct__writes_the_accept_record_with_sha_at_base_tip_onto_moved_and_gated` |
+| G8.1 | main past `--base`; the gated record (merged from `--base`) in prs/<slug>/ | `--direct` | one `gated: yes` line naming the record | U2 rule 8 | `test_direct__a_gated_record_prints_one_line_saying_so_and_naming_the_record` |
+| G8.2 | as G8.1 | `--direct` | ACCEPTED.json moved true, gated true, onto the moved main; sha, base, tip as before | U2 rule 8; D13 | `test_direct__a_gated_record_is_recorded_moved_and_gated_onto_main_before_the_accept` |
+| G8.3 | main past `--base`; no record | `--direct` | exit 0; one `gated: NO`; moved, not gated | U2 rule 8 with rule 5; D2 | `test_direct__a_moved_main_with_no_record_is_accepted_and_reads_not_gated` |
+| G8.4 | main past `--base`; the one gate `fail` | `--direct` | as G8.3 | U2 rule 8 with rule 5 | `test_direct__a_record_with_a_failing_gate_reads_not_gated` |
+| G8.5 | main past `--base`; the record a link to the gated record outside | `--direct` | as G8.3 | U2 rule 8 with rule 6 | `test_direct__a_record_that_is_a_link_reads_not_gated` |
+| G8.6 | main at `--base`; a passing record naming the tip's tree | `--direct` | no `gated:` line; moved false, gated null | U2 rule 8 with rule 7; D4: moved as `--direct` tests it | `test_direct__main_at_the_base_prints_no_gated_line_and_records_not_moved` |
+| G8.7 | main and the branch share a README edit after `--base`, the branch reverts it, main then moves | `prepare --merge-base=<base>`, then `--direct` | prepare's `tree` is main's new tree (git's own base would give another) | U2 rule 8: "`prepare` given the build's `--merge-base`"; D10 | `test_direct__prepare_given_the_builds_merge_base_prints_the_tree_the_accept_lands` |
+
+## merged_tree.py · the scratch checkout of the merged tree, and the record of its gates
+
+    python3 skills/lead/scripts/test_merged_tree.py
+
+`merged_tree.py prepare --repo=<main clone> --tip=<commit> --into=<new folder> [--merge-base=<commit>]` clones the
+main clone into a folder that must not exist, merges the tip onto the main clone's checked-out branch there with the
+merge-tree call and `no_attributes` flags accept uses, leaves a checkout of the merged tree, and prints three lines:
+`tree <id>`, `onto <id>`, `tip <id>`. Nothing is written in the main clone. `merged_tree.py record --path=<file>
+--tree= --onto= --tip=` then, once per gate, `--gate=<name> --verdict=<pass|fail|not-run> --line= --log=` and
+`--reason=` for a not-run, writes `{tree, onto, tip, at, gates}` and prints `recorded: <path>`; any value outside
+D12's shapes, or a file past 4096 bytes, is refused naming the field and nothing is written. The CLI and output are
+assumed (U2 spec, Q1, Q4–Q6); no failure carries a `refused: <code>:` token.
+
+Fixture: `prepare` runs on test_accept.py's session fixture; "moved" is main gaining `CHANGELOG.md`. `record` runs on
+a scratch folder with made-up ids.
+
+| # | Given | When | Then | Source | Test |
+|---|---|---|---|---|---|
+| M1.1 | moved | prepare | exit 0; stdout exactly `tree <git's merge-tree of main and the tip>`, `onto <main>`, `tip <tip>` | U2 rule 1. **Assumed (Q1)**: the line format | `test_prepare__prints_the_merged_trees_id_then_the_targets_then_the_tips` |
+| M1.2 | moved | prepare | the folder holds `CHANGELOG.md`, `README.md`, `list.txt`, `title.txt` (beside `.git`), with main's and the session's text | U2 rule 1: "a checkout of the merged tree" | `test_prepare__leaves_a_checkout_of_the_merged_tree_in_the_folder` |
+| M1.3 | `notes.txt` edited on both sides; main's `.gitattributes` names `merge=binary` for it | prepare, then accept | prepare's `tree` is the tree accept lands | U2 rule 1 and its example; D10: "the same `merge-tree` call and flags accept uses" | `test_prepare__the_tree_it_prints_is_the_tree_accept_lands_past_a_merge_driver` |
+| M1.4 | moved | prepare | every file under the main clone's `.git` byte-identical | D10: "never in the main clone, whose git directory the Lead cannot write" | `test_prepare__writes_nothing_in_the_main_clones_git_directory` |
+| M2.1 | main adds `list.txt` with its own text | prepare | nonzero; the output names `list.txt`; no folder | U2 rule 2. **Assumed (Q2)**: "names the conflict" is the conflicting path | `test_prepare__a_conflicting_tip_ends_nonzero_naming_the_file_and_leaves_no_folder` |
+| M2.2 | moved; the folder exists, empty | prepare | nonzero; the folder still empty | U2 rule 2: "It refuses a folder that exists"; hotspot: "created fresh, never reused" | `test_prepare__an_empty_folder_that_exists_is_refused_and_left_empty` |
+| M3.1 | gates pass, fail, not-run with a reason | record | exit 0; the file is exactly `{tree, onto, tip, at (with offset), gates}`, each gate `{name, verdict, line, log}` and the not-run's `reason` | U2 rule 3. **Assumed (Q5)**: the keys `verdict` and `at` | `test_record__writes_the_ids_the_time_and_one_entry_per_gate` |
+| M3.2 | one passing gate | record | stdout `recorded: <path>` | **Assumed (Q4)** | `test_record__prints_the_path_it_wrote` |
+| M3.3 | a record already at the path | record | the file holds this run's tree | D8: "One file, replaced by each run" | `test_record__replaces_a_record_already_at_the_path` |
+| M3.4 | a 40-character name, 200-character line, 300-character log, 200-character reason | record | written as given | D12's limits, inclusive | `test_record__takes_each_value_at_its_longest` |
+| M3.5 | eight short gates | record | all eight written | D12: "1 to 8 entries" | `test_record__takes_eight_gates` |
+| M3.6 | `--verdict=passed` | record | nonzero; stderr names `verdict`; nothing written | U2 rule 3's example. **Assumed (Q6)**: the field is named | `test_record__a_verdict_of_passed_is_refused` |
+| M3.7 | a 39-character tree id | record | nonzero; names `tree`; nothing written | U2 rule 3's example; D12: full commit ids | `test_record__a_tree_id_of_39_characters_is_refused` |
+| M3.8 | a not-run with no reason | record | nonzero; names `reason`; nothing written | U2 rule 3's example | `test_record__a_gate_not_run_with_no_reason_is_refused` |
+| M3.9 | each of: a pass with a reason; onto of 39; tip a branch name; no gate; nine gates; `Python-Suites`; `python--suites`; a 41-character name; a 201-character line; BEL in a line; ESC in a reason; a 201-character reason; a relative log; a log with `..`, `.` or an empty part; a 301-character log | record | nonzero; names the field; nothing written | D12, each clause | `test_record__every_other_value_out_of_shape_is_refused` |
+| M3.10 | eight gates each at D12's longest, over 4096 bytes together | record | nonzero; nothing written | D12: "the whole file within `owner_git.read_entry`'s limit", "checked by the writer" | `test_record__eight_gates_at_their_longest_are_refused_past_the_entry_limit` |

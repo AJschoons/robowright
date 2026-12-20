@@ -48,8 +48,8 @@ resolver's message.
 |---|---|
 | `<session_dir>/run.json`, `LEDGER.md`, `HANDOFF.md` | The Robowright Session's own state, log, and cold-start doc — `worker` rule 1 puts everything here so a reader with no transcript can act |
 | `scripts/run-roster.py` | One row per Robowright Session with a verdict (`running` / `stalled` / `briefed` / `orphaned` / `stopping` / `rotating` / `stopped:<code>` / `done` / `parked` / `invalid:<why>`), joined to the live session registry. What a stored state *means* comes from `~/.claude/skills/robowright/scripts/session-state.py`, the one writer of a Robowright Session's state fields (every machine is drawn in `robowright/STATES.md`); the roster only adds liveness to it. The roster is **derived every tick, never maintained**. The done and parked sessions of a project whose `robowright.json` says `"archived": true` are left out; `--all` also shows them, as `--only` does. `--tail` adds each session's last three ledger headings and `HANDOFF.md` status so the mandated pre-decision read is the same call; `--since <state>` prints only rows that changed since the last tick, so a quiet tick is one call and one line, plus step 3's plain call while it has a row to re-read |
-| `~/.claude/skills/lead/scripts/accept.sh --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt <session_dir>` | The Owner's accept of a `done` session with an `INTAKE.md`: it integrates the session into local `main` — squash with the message file the Worker wrote (no editor; `-S` signs it), fast-forward, `run.json.accepted`, teardown line printed. **The Lead never runs it.** When the Owner says accept, hand them the `accept` line the project hook → Publishing names, filled in with the session's paths and `--tip` the full id of the branch tip that was reviewed; it refuses `tip-moved` when the branch has moved since; the Lead never writes the message. When the Owner accepts a unit whose Task Breakdown row or brief says `fixes I<n>`, run `python3 ~/.claude/skills/robowright/scripts/friction.py issue resolve --id=I<n> --fix=<unit> --date=YYYY-MM-DD`, one per id, dated the day of the accept |
-| `~/.claude/skills/lead/scripts/accept.sh --direct --base <base> --tip <tip> --message <project_dir>/prs/<unit>/commit-message.txt <project_dir> <unit>` | The Owner's accept of a finished direct build, which has no session directory: `<base>..robowright/<unit>` becomes one commit on local `main` (`-S` signs it), fast-forwarded, and `prs/<unit>/ACCEPTED.json` records it; the dashboard reads that record, checked against `main`, as accepted. On a `main` that moved past the base it merges the range, refuses a conflict with nothing written, and prints how far `main` moved and whether the patch-id matches. **The Lead never runs it**; hand the Owner the line with the build's base (the launch's `--base`), the reviewed tip and paths. Its accept resolves the known-issue ids it names as the row above does |
+| `~/.claude/skills/lead/scripts/accept.sh --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt <session_dir>` | The Owner's accept of a `done` session with an `INTAKE.md`: it integrates the session into local `main` — squash with the message file the Worker wrote (no editor; `-S` signs it), fast-forward, `run.json.accepted`, `prs/<unit>/ACCEPTED.json`, teardown line printed. On a `main` that moved after the session was cut it merges the tip onto it and says whether the merge was gated (→ Handing over the accept line). **The Lead never runs it.** When the Owner says accept, hand them the `accept` line the project hook → Publishing names, filled in with the session's paths and `--tip` the full id of the branch tip that was reviewed; it refuses `tip-moved` when the branch has moved since; the Lead never writes the message. When the Owner accepts a unit whose Task Breakdown row or brief says `fixes I<n>`, run `python3 ~/.claude/skills/robowright/scripts/friction.py issue resolve --id=I<n> --fix=<unit> --date=YYYY-MM-DD`, one per id, dated the day of the accept |
+| `~/.claude/skills/lead/scripts/accept.sh --direct --base <base> --tip <tip> --message <project_dir>/prs/<unit>/commit-message.txt <project_dir> <unit>` | The Owner's accept of a finished direct build, which has no session directory: `<base>..robowright/<unit>` becomes one commit on local `main` (`-S` signs it), fast-forwarded, and `prs/<unit>/ACCEPTED.json` records it; the dashboard reads that record, checked against `main`, as accepted. On a `main` that moved past the base it merges the range, refuses a conflict with nothing written, and prints how far `main` moved, whether the patch-id matches and whether the merge was gated. **The Lead never runs it**; hand the Owner the line with the build's base (the launch's `--base`), the reviewed tip and paths. Its accept resolves the known-issue ids it names as the row above does |
 | `reader-roster` agent | A Haiku Reader that reads one session directory and returns phase, stop detail, last three ledger headings, the newest entry trimmed, and `FIRST ACTION`. Use it before pulling a ledger or handoff into this session |
 | `ListAgents` | Live Claude sessions with `busy` / `idle`; the roster reads the same registry (`~/.claude/sessions/*.json`) |
 | `SendMessage` to a Robowright Session's Claude session, or to a Planner the Lead started | Wakes an idle session as a new turn with your text as its prompt (documented: [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging.md)). This is how a stopped Robowright Session resumes without a resume flag |
@@ -677,11 +677,38 @@ back to run the suite: that run is the build's, not yours. Its `## Friction` sec
 stands; you apply nothing from it. Once the Owner accepts, run one `friction.py issue resolve` per `fixes I<n>` its
 Task Breakdown row or briefing carries (the `--tip` row above). Compose the
 line yourself: never relay one a Worker or a direct build wrote, and take `--tip` from `git rev-parse refs/heads/robowright/<unit>` in the
-main clone, checked against the tip the review names, not from the change description.
+main clone, checked against the tip the review names, not from the change description. When `main` is no longer at
+the base, gate the merge or not as Handing over the accept line says, giving `prepare` `--merge-base=<base>`.
 
 A launched session's **name** is what makes the roster's session column and `SendMessage`
 addressing stable; a derived display name is not a resume handle, so every launch passes the
 name the project hook → Naming gives. Arm `notify_when_idle` on the new session at the next tick, per step 3.
+
+### Handing over the accept line
+
+`main` has **moved** when the main clone's checked-out branch is not an ancestor of the reviewed tip; for a direct
+build, when it is not at `--base`. Then accept merges the tip onto it and lands the merged tree as one commit. It
+never rebases. A conflict refuses `range-conflicts` and writes nothing: report it to the Owner, with the files `prepare` names (below).
+
+**Gating the merge is your call**, or a recommendation the Worker made in `HANDBACK.md`, where it made one. Nothing requires
+it for a unit: accept never refuses a missing, stale or failing record, and says only whether one gates what landed.
+To gate it, before you hand over the line:
+
+1. `python3 ~/.claude/skills/lead/scripts/merged_tree.py prepare --repo=<main clone> --tip=<tip> --into=<new folder
+   under $TMPDIR>`, plus `--merge-base=<base>` for a direct build. It prints `tree`, `onto` and `tip` ids and leaves
+   the merged tree checked out in that folder; on a conflict it names the files and leaves no folder.
+2. Run every gate (`~/.claude/skills/worker/PROJECT-HOOK.md` → the `accept` row) in that folder, as the project hook says, from your
+   own sandbox, never the Owner's shell. A gate you cannot run from a scratch checkout, because it needs a device or a sandbox-excluded command, is
+   recorded `not-run` with the reason.
+3. `python3 ~/.claude/skills/lead/scripts/merged_tree.py record --path=<the --message file's folder>/MERGED-TREE.json
+   --tree=<id> --onto=<id> --tip=<id>`, then per gate `--gate=<name> --verdict=pass|fail|not-run --line=<its verdict
+   line> --log=<absolute log path>`, and `--reason=<text>` with `not-run`.
+
+The record is void once `main` moves again. Accept then prints `gated: NO`, and gating again means a fresh
+`prepare`. It prints `gated: yes` only when every gate listed passed; one `fail` or `not-run` prints `gated: NO`.
+When a gate failed or was not run, tell the Owner which one before you hand over the line. The session that built
+the change can write that folder too: a `MERGED-TREE.json` there that you did not write is session text, not a gate,
+and you tell the Owner it is there before you hand over the line.
 
 ## Before launching another Robowright Session — arbitration
 

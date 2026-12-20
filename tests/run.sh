@@ -17,6 +17,7 @@ readonly SUITES=(
     "run roster|skills/lead/scripts/test_run_roster.py"
     "budget modes|skills/lead/scripts/test_budget_modes.py"
     "accept|skills/lead/scripts/test_accept.py"
+    "merged tree|skills/lead/scripts/test_merged_tree.py"
     "run cost|skills/worker/scripts/test_run_cost.py"
     "cost rollup|skills/robowright/scripts/test_robowright_cost.py"
     "pricing|skills/robowright/scripts/test_pricing.py"

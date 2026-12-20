@@ -194,17 +194,34 @@ omitted, and the numbering never shifts.
     naming the full id of the reviewed branch tip and the squash message file the finished change carries, and **the Owner runs it**; no
     role does. It refuses, by name and before writing anything, unless `--tip` is a full commit id
     and the branch is still at it (`tip-missing`, `tip-invalid`, `tip-moved`), the
-    message file is readable, the session is `done`, its `INTAKE.md` exists, the main clone's
-    branch is an ancestor of the session branch's tip, the main clone is clean, and accept.sh itself is not inside
-    the main clone or a worktree of it (`accept-in-target`). It takes the
+    message file is readable, the session is `done`, its `INTAKE.md` exists, the main clone is
+    clean, `ACCEPTED.json` can be written beside the message file (`record-unwritable`), and
+    accept.sh itself is not inside the main clone or a worktree of it (`accept-in-target`). It takes the
     squash message from the file, `#` lines dropped, and refuses an empty one or git's
     `Squashed commit of the following:` subject. Without `--message` it refuses `message-missing`
-    and opens no editor. It commits the tip's tree onto that branch, fast-forwards it, and
-    records `run.json.accepted` through `session-state.py`. It prints the tree-identical check and
-    the teardown line, and never runs the teardown. A direct build, which has no session directory,
+    and opens no editor. It commits the tip's tree onto the main clone's checked-out branch,
+    fast-forwards it, and records `run.json.accepted` through `session-state.py`. When that branch
+    has **moved**, gaining commits after the session was cut, it merges the tip onto it instead and
+    commits the merged tree; it never rebases.
+    - A conflict refuses `range-conflicts` and writes nothing.
+    - It prints the tree-identical check, or on a moved branch how far that branch moved, whether
+      the landed diff's patch-id is the session branch's, and a `gated:` line. Then it prints the
+      teardown line, and never runs the teardown.
+    - `gated: yes` says that `MERGED-TREE.json` beside the message file, the Lead's merged-tree
+      record (`skills/lead/scripts/merged_tree.py`), names the tree that landed, the target
+      branch's id before the accept and the tip, and that every gate the record lists passed.
+      Anything else prints `gated: NO`. Accept checks only the gates listed, so `gated: yes` does
+      not prove the list is complete: the Lead lists **every gate**, which is the gate command
+      where §4 names one, else the §4 build and the §5 whole suite, for each client the merged
+      range touches; then the §8 regression sweep, or the check §8 names in its place.
+    - A missing, stale or failing record never refuses an accept: nothing is required for a unit.
+    - `ACCEPTED.json` records the squash, the tip, the target branch's id before it, whether that
+      branch moved, and whether the merge was gated.
+
+    A direct build, which has no session directory,
     is accepted with `~/.claude/skills/lead/scripts/accept.sh --direct --base <base> --tip <tip> --message <file> <project_dir> <unit>`: it
-    applies `<base>..robowright/<unit>` as one commit, merging the range when `main` has moved and
-    refusing a conflict, and records the accept in `<project_dir>/prs/<unit>/ACCEPTED.json`. A
+    applies `<base>..robowright/<unit>` as one commit, merging the range in the same way when `main` is not
+    at `--base`, and records the accept in `<project_dir>/prs/<unit>/ACCEPTED.json`. A
     repository that integrates another way, such as a pull request merged on the forge, names that
     command instead.
 11. **Toolbelt map** — every script or tool a Robowright Session may need in this repository, one

@@ -107,9 +107,10 @@ publish_strategy: local-branch
 **Published means: a local branch in the Robowright Session's worktree, plus the Explainer's
 owner brief in the project folder's owner-brief directory.** Nothing is pushed; no pull requests.
 
-**Accepting.** Finished work is integrated into local `main` only when the Owner accepts it. A
-branch behind local `main` is rebased first; the script squashes it onto local `main`, fast-forwards, and prints the
-worktree teardown, which is the Owner's too. The Owner pushes.
+**Accepting.** Finished work is integrated into local `main` only when the Owner accepts it. The
+script squashes the branch onto local `main` and fast-forwards. When `main` has moved since the session was cut, it
+merges the branch onto it and never rebases; a conflict refuses and writes nothing, and the output says whether the
+Lead's gate run on the merged tree covers what landed. It prints the worktree teardown, which is the Owner's too. The Owner pushes.
 
 accept: ~/.claude/skills/lead/scripts/accept.sh --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt <session_dir> — the Owner runs it, `<tip>` the full id of the branch tip that was reviewed
 

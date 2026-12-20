@@ -83,6 +83,17 @@ folded back into the plan, so reviewing one stack and ratifying the next brief o
 project hook may narrow this (→ Publishing): where only accepted work is a valid base, a brief that
 depends on the stack under review waits until you accept it.
 
+**When `main` moved before you accept.** Other work may land on `main` while a session runs. The
+accept line then merges the session's work onto the newer `main` and lands it as one commit; it
+does not refuse. If the two changed the same lines, it stops with nothing changed and says the
+two conflict. It also prints how many commits `main` gained and a line that starts `gated:`.
+`gated: yes` means a record file, saved in the same folder as the commit message file, names
+exactly the merged result that landed, and every check it lists passed. The script does not check
+who wrote that record or whether it lists every check the project has. The Lead writes it, and
+tells you when a record it did not write is there. `gated: NO` means no such record covers the merged
+result. That is allowed for a unit and the accept still goes through. Ask the Lead before you
+accept if you want the merged result checked first.
+
 ## Decisions, in order
 
 | When | What reaches you | What you are deciding | Where it is recorded |

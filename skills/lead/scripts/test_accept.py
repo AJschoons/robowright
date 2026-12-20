@@ -26,6 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ACCEPT = HERE / "accept.sh"
 SESSION_STATE = HERE.parent.parent / "robowright" / "scripts" / "session-state.py"
+MERGED_TREE = HERE / "merged_tree.py"
 BRANCH = "robowright/sample-001-notes"
 # accept()'s and direct()'s default: --tip names the branch's tip at the call.
 TIP_NOW = object()
@@ -59,6 +60,11 @@ def git_calls(log: Path) -> list:
 def runs_in(call: list, path: Path) -> bool:
     """A call that runs git inside `path`: `-C <path>` among its global options."""
     return any(call[i] == "-C" and os.path.realpath(call[i + 1]) == os.path.realpath(path) for i in range(len(call) - 1))
+
+
+def gated_lines(text: str) -> list:
+    """The lines of `text` that say whether a merging accept was gated."""
+    return [line for line in text.splitlines() if line.startswith("gated:")]
 
 
 def subcommand(call: list) -> str:
@@ -163,15 +169,16 @@ class AcceptCase(unittest.TestCase):
 
     # ------------------------------------------------------------ when / then
 
-    def accept(self, *options, message=EDITED, cwd=None, tip=TIP_NOW):
+    def accept(self, *options, message=EDITED, cwd=None, tip=TIP_NOW, timeout=None):
         """accept.sh with `options`, `--message` naming a file holding `message` unless `message` is None, and `--tip`
-        naming the session branch's tip now (or `tip`; none when None), run from `cwd` (the scratch root unless given)."""
+        naming the session branch's tip now (or `tip`; none when None), run from `cwd` (the scratch root unless given),
+        failing the test past `timeout` seconds when given."""
         if tip is not None:
             options = ("--tip", self.branch_tip() if tip is TIP_NOW else tip, *options)
         if message is not None:
             options = ("--message", str(self.message_file(message)), *options)
         done = subprocess.run(["bash", str(ACCEPT), *options, str(self.dir)], capture_output=True, text=True,
-                              env=self.accept_env(), cwd=cwd or self.tmp.name)
+                              env=self.accept_env(), cwd=cwd or self.tmp.name, timeout=timeout)
         return done.returncode, done.stdout, done.stderr
 
     def branch_tip(self):
@@ -228,6 +235,46 @@ class AcceptCase(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         return err
 
+    # ------------------------------------------------------------ the merged-tree record
+
+    def merged_tree_of(self, merge_base=None):
+        """The tree git merges the branch's tip onto main to, read with the test's own git: the fixtures name no
+        attribute, so it is the tree a merging accept lands. `merge_base`, when given, goes in as --merge-base=."""
+        options = [f"--merge-base={merge_base}"] if merge_base else []
+        return self.git(self.main, "merge-tree", "--write-tree", "--no-messages", *options, "main", BRANCH).splitlines()[0]
+
+    def gate(self, name, verdict="pass", **extra):
+        """One gate as a merged-tree record lists it: a name, a verdict, the verdict line and the log's path; `extra`
+        adds a reason or replaces any of them."""
+        return dict({"name": name, "verdict": verdict, "line": f"{name}: Ran 3 tests, OK",
+                     "log": str(self.root / "logs" / f"{name}.log")}, **extra)
+
+    def gated_record(self, **values):
+        """A merged-tree record that is gated for an accept run now: the tree of the tip merged onto main, main, the
+        tip, and two passing gates; `values` replace any of them."""
+        record = {"tree": self.merged_tree_of(), "onto": self.git(self.main, "rev-parse", "main"), "tip": self.branch_tip(),
+                  "at": "2026-01-02T03:04:05+00:00", "gates": [self.gate("python-suites"), self.gate("conventions")]}
+        record.update(values)
+        return record
+
+    def given_merged_tree_record(self, value, folder=None):
+        """MERGED-TREE.json beside the message, in `folder` (the session's unit folder unless given): `value` as JSON,
+        or its text as is when it is a str. Returns the record's path."""
+        path = (folder or self.unit_folder) / "MERGED-TREE.json"
+        path.write_text(value if isinstance(value, str) else json.dumps(value) + "\n")
+        return path
+
+    def accepted_record(self, folder=None):
+        """ACCEPTED.json in `folder`, the session's unit folder unless given."""
+        return json.loads(((folder or self.unit_folder) / "ACCEPTED.json").read_text())
+
+    def the_gated_line(self, out, err):
+        """The one `gated:` line accept printed, on stdout; fails when there is none, more than one, or one on stderr."""
+        self.assertEqual(gated_lines(err), [], err)
+        lines = gated_lines(out)
+        self.assertEqual(len(lines), 1, out)
+        return lines[0]
+
 
 class HappyPathTests(AcceptCase):
     """L1 · a done session with an intake, a tip ahead of main, a clean main clone and a message file is integrated."""
@@ -270,6 +317,12 @@ class HappyPathTests(AcceptCase):
         self.assertIn(f"worktree remove {self.worktree}", self.out)
         self.assertTrue(self.worktree.is_dir())
         self.assertEqual(self.git(self.main, "rev-parse", BRANCH), self.tip)
+
+    def test_accept__prints_no_moved_main_line_when_main_has_not_moved(self):
+        """MV12 main still where the session was cut: no `main moved` and no `patch-id:` line — the Owner would read a merge report for an accept that merged nothing."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertNotIn("main moved", self.out + self.err)
+        self.assertNotIn("patch-id:", self.out + self.err)
 
 
 class TeardownTests(AcceptCase):
@@ -372,12 +425,7 @@ exec {REAL_GIT}"""))
 
 
 class RefusalTests(AcceptCase):
-    """L2–L8 · each preflight refuses by name, exit 2, and changes nothing."""
-
-    def test_accept__refused_when_main_has_a_commit_the_tip_lacks(self):
-        """L2 a tip behind main is refused main-not-ancestor — the squash would silently revert main's newer commit."""
-        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
-        self.assert_refused("main-not-ancestor")
+    """L3–L8 · each preflight refuses by name, exit 2, and changes nothing."""
 
     def test_accept__refused_when_the_main_worktree_is_dirty(self):
         """L3 a modified tracked file in the main clone is refused main-dirty — the fast-forward would run over the Owner's uncommitted work."""
@@ -395,7 +443,7 @@ class RefusalTests(AcceptCase):
         self.assert_refused("phase-not-done")
 
     def test_accept__refused_when_the_session_is_already_accepted(self):
-        """L7 a second accept of an accepted session is refused already-accepted — it was refused main-not-ancestor, whose rebase advice leads to an empty squash that overwrites accepted (gate F3)."""
+        """L7 a second accept of an accepted session is refused already-accepted — main, at the first squash, is past the tip, and an accept that ran anyway would land an empty commit and overwrite accepted (gate F3)."""
         code, _, err = self.accept()
         self.assertEqual(code, 0, err)
         self.assert_refused("already-accepted")
@@ -407,6 +455,165 @@ class RefusalTests(AcceptCase):
         self.assertEqual(code, 1, err)
         self.assertIn("is not readable JSON", err)
         self.assertNotIn("refused:", err)
+
+
+class MovedMainTests(AcceptCase):
+    """MV1, MV2, MV7, MV9, MV10 · main gained CHANGELOG.md after the session was cut: the tip is merged onto it as one
+    commit, and the output says how far main moved and whether the landed diff is the branch's."""
+
+    def setUp(self):
+        super().setUp()
+        self.cut = self.git(self.main, "rev-parse", "main")
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+        self.moved = self.git(self.main, "rev-parse", "main")
+        self.code, self.out, self.err = self.accept()
+
+    def test_accept__a_main_with_a_commit_the_tip_lacks_gains_one_commit_holding_both(self):
+        """MV1 a moved main gains one commit on the moved main whose tree holds main's CHANGELOG.md and the session's two files — the squash of the tip's tree would silently revert main's newer commit, and a refusal leaves a finished session unaccepted."""
+        self.assertEqual(self.code, 0, self.err)
+        new = self.git(self.main, "rev-parse", "main")
+        self.assertEqual(self.git(self.main, "rev-list", "--parents", "-n", "1", new).split(), [new, self.moved])
+        self.assertEqual(sorted(self.git(self.main, "ls-tree", "--name-only", new).split()),
+                         ["CHANGELOG.md", "README.md", "list.txt", "title.txt"])
+
+    def test_accept__a_moved_main_records_the_merged_commit_as_accepted(self):
+        """MV2 run.json.accepted.sha is the commit the merging accept landed — the roster and intake would read a landed session as awaiting acceptance."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertEqual((self.run_json().get("accepted") or {}).get("sha"), self.git(self.main, "rev-parse", "main"))
+
+    def test_accept__a_moved_main_says_it_moved_one_commit_since_the_cut(self):
+        """MV7 the output says `main moved: 1 commit since <cut>`, the cut being the merge base of main and the tip — the Owner is not told the landed tree is not the reviewed one."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertIn(f"main moved: 1 commit since {self.cut}", self.out)
+
+    def test_accept__a_moved_main_says_the_landed_diff_is_the_branchs(self):
+        """MV9 main editing beside the change prints `patch-id: same` — the Owner cannot tell the landed diff is the reviewed one."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertIn("patch-id: same", self.out)
+
+    def test_accept__a_moved_main_prints_no_tree_identical_line(self):
+        """MV10 a merging accept exits 0 and prints no `tree-identical` line — `tree-identical: NO` with exit 1 would fail every merging accept."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertNotIn("tree-identical", self.out + self.err)
+
+
+class MovedMainOutputTests(AcceptCase):
+    """MV8, MV11 · how far main moved, counted from the cut, and a landed diff that is not the branch's."""
+
+    def test_accept__a_main_moved_two_commits_says_two_commits_since_the_cut(self):
+        """MV8 main gaining CHANGELOG.md and NEWS.md prints `main moved: 2 commits since <cut>` — a count from another base tells the Owner the wrong distance."""
+        cut = self.git(self.main, "rev-parse", "main")
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+        self.commit(self.main, "NEWS.md", "news: a second commit the session never saw")
+        code, out, err = self.accept()
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"main moved: 2 commits since {cut}", out)
+
+    def test_accept__says_the_patch_id_differs_when_main_already_made_one_of_the_sessions_edits(self):
+        """MV11 main committing the session's title.txt identically integrates, exit 0, and prints `patch-id: DIFFERENT` — the Owner reads `same` for a commit that is not the reviewed change."""
+        # The session's text under main's own subject: the session's commit itself would make main an ancestor of the tip.
+        (self.main / "title.txt").write_text(f"{FIRST_SUBJECT}\n")
+        self.git(self.main, "add", "title.txt")
+        self.git(self.main, "commit", "-q", "-m", "notes: the title, made on main")
+        code, out, err = self.accept()
+        self.assertEqual(code, 0, err)
+        self.assertIn("patch-id: DIFFERENT", out)
+
+
+class MovedMainMergeTests(AcceptCase):
+    """MV3–MV6 · the merge onto a moved main: git finds the base, no attribute from a checkout, index or core.attributesFile steers it, a conflict is refused."""
+
+    def given_notes_at_the_cut(self):
+        """notes.txt, eight lines, committed on main; the branch rebased onto it and spelling out line 6; run.json naming
+        the new tip."""
+        (self.main / "notes.txt").write_text(NOTES)
+        self.git(self.main, "add", "notes.txt")
+        self.git(self.main, "commit", "-q", "-m", "notes: eight lines")
+        self.git(self.worktree, "rebase", "-q", "main")
+        (self.worktree / "notes.txt").write_text(NOTES.replace("line 6\n", "line six\n"))
+        self.git(self.worktree, "commit", "-q", "-am", "notes: spell out six")
+        self.given_session(phase="done")
+
+    def main_edits_notes(self, old, new, subject):
+        (self.main / "notes.txt").write_text(NOTES.replace(old, new))
+        self.git(self.main, "commit", "-q", "-am", subject)
+
+    def given_base_sha(self, commit):
+        """run.json's `base_sha`, the field session-state.py's `rebase` writes, set to `commit` and baselined again."""
+        run = self.run_json()
+        run["base_sha"] = commit
+        (self.dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
+        done = subprocess.run([sys.executable, str(SESSION_STATE), str(self.dir), "adopt", "--by", "owner", "--reason", "fixture"],
+                              capture_output=True, text=True, env=self.env())
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def landed_names(self):
+        return sorted(self.git(self.main, "ls-tree", "--name-only", "main").split())
+
+    def test_accept__a_moved_main_merge_ignores_the_base_run_json_names(self):
+        """MV3 run.json.base_sha naming the session's tip, on a main moved by CHANGELOG.md, still lands main's file and the session's — a session could choose what the merge drops by writing its base."""
+        tip = self.branch_tip()
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+        self.given_base_sha(tip)
+        code, _, err = self.accept()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.landed_names(), ["CHANGELOG.md", "README.md", "list.txt", "title.txt"])
+
+    def test_accept__a_moved_main_merge_runs_no_driver_the_main_checkout_names(self):
+        """MV4 a `.gitattributes` on main naming a merge driver that always fails for notes.txt, main spelling out line 3 beside the session's line 6, lands both edits — the merge would run a driver main's checkout names, as the Owner."""
+        self.given_notes_at_the_cut()
+        self.main_edits_notes("line 3\n", "line three\n", "notes: spell out three")
+        (self.main / ".gitattributes").write_text("notes.txt merge=refuses\n")
+        self.git(self.main, "add", ".gitattributes")
+        self.git(self.main, "commit", "-q", "-m", "attributes: a merge driver for notes")
+        self.git(self.main, "config", "merge.refuses.driver", "false")
+        code, _, err = self.accept()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.git(self.main, "show", "main:notes.txt"),
+                         "line 1\nline 2\nline three\nline 4\nline 5\nline six\nline 7\nline 8")
+
+    def test_accept__refused_range_conflicts_when_main_added_the_sessions_file_with_other_text(self):
+        """MV5 main adding list.txt with its own text after the cut is refused range-conflicts, nothing written anywhere — a half-applied merge would leave the Owner's main mid-conflict, or drop one side's line."""
+        self.commit(self.main, CONFLICTING, "changelog: a commit the session never saw")
+        self.assert_refused("range-conflicts")
+
+    def test_accept__refused_range_conflicts_when_main_changed_the_line_the_session_changed(self):
+        """MV6 main rewriting line 6, the line the session spelled out, is refused range-conflicts, nothing written anywhere — one side's edit to that line would be lost."""
+        self.given_notes_at_the_cut()
+        self.main_edits_notes("line 6\n", "line 6, edited on main\n", "notes: edit line 6 on main")
+        self.assert_refused("range-conflicts")
+
+
+class MovedMainPreflightTests(AcceptCase):
+    """MV14 · a moved main keeps every other preflight refusal."""
+
+    def test_accept__a_moved_main_with_uncommitted_files_is_still_refused_main_dirty(self):
+        """MV14 main moved by CHANGELOG.md and an uncommitted README.md edit in the main clone is refused main-dirty — the fast-forward would run over the Owner's uncommitted work."""
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+        (self.main / "README.md").write_text("an edit the Owner has not committed\n")
+        self.assert_refused("main-dirty")
+
+
+class UnrelatedMainTests(AcceptCase):
+    """MV13 · a merge that fails for a reason other than a conflict integrates nothing."""
+
+    def given_main_with_no_common_commit(self):
+        """main reset to a root commit holding README.md and CHANGELOG.md: no commit in common with the session's tip."""
+        self.git(self.main, "checkout", "-q", "--orphan", "sample-unrelated")
+        self.commit(self.main, "CHANGELOG.md", "changelog: a history the session never shared")
+        self.git(self.main, "branch", "-f", "main", "sample-unrelated")
+        self.git(self.main, "checkout", "-q", "main")
+        self.git(self.main, "branch", "-D", "sample-unrelated")
+
+    def test_accept__a_main_sharing_no_commit_with_the_tip_ends_nonzero_with_nothing_integrated(self):
+        """MV13 a main with no commit in common with the tip ends nonzero with no refusal line, main, run.json and the unit folder unchanged, and accepted unset (assumed Q1, Q2) — a squash of unrelated trees would land, or the failure would read as a conflict to rebase away."""
+        self.given_main_with_no_common_commit()
+        before = self.snapshot()
+        code, _, err = self.accept()
+        self.assertNotEqual(code, 0, err)
+        self.assertNotIn("refused:", err)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(self.run_json().get("accepted"))
 
 
 class TipTests(AcceptCase):
@@ -793,12 +1000,13 @@ class DirectHappyPathTests(DirectCase):
         self.assertEqual(self.git(self.main, "rev-parse", f"{new}^{{tree}}"), self.git(self.main, "rev-parse", f"{self.tip}^{{tree}}"))
         self.assertEqual(self.git(self.main, "log", "-1", "--format=%B", "main").strip(), EDITED.strip())
 
-    def test_direct__writes_the_accept_record_with_sha_at_base_and_tip(self):
-        """X2 prs/<slug>/ACCEPTED.json holds sha (the new main), at, base and tip, and nothing else (assumed Q3) — the dashboard has no record to verify, so the build never reads landed."""
+    def test_direct__writes_the_accept_record_with_sha_at_base_tip_onto_moved_and_gated(self):
+        """X2 prs/<slug>/ACCEPTED.json holds sha (the new main), at, base, tip, onto (main before the accept, here the base), moved false and gated null, and nothing else — the dashboard has no record to verify, so the build never reads landed, or the Owner's record cannot say the merge was gated."""
         self.assertEqual(self.code, 0, self.err)
         record = self.record()
-        self.assertEqual(sorted(record), ["at", "base", "sha", "tip"])
-        self.assertEqual((record["sha"], record["base"], record["tip"]), (self.git(self.main, "rev-parse", "main"), self.base, self.tip))
+        self.assertEqual(sorted(record), ["at", "base", "gated", "moved", "onto", "sha", "tip"])
+        self.assertEqual((record["sha"], record["base"], record["tip"], record["onto"], record["moved"], record["gated"]),
+                         (self.git(self.main, "rev-parse", "main"), self.base, self.tip, self.base, False, None))
         self.assertIsNotNone(datetime.fromisoformat(record["at"]).tzinfo)
 
     def test_direct__prints_the_teardown_and_never_runs_it(self):
@@ -1259,6 +1467,375 @@ class DirectTagTests(DirectCase):
         code, out, err = self.direct()
         self.assertEqual(code, 0, err)
         self.assertIn(f"in {self.main}", out)
+
+
+
+# ------------------------------------------------------------------ the merged-tree record (G4–G9)
+
+class MovedMainCase(AcceptCase):
+    """main gained CHANGELOG.md after the session was cut, so the accept merges the tip onto it."""
+
+    def setUp(self):
+        super().setUp()
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+        self.moved = self.git(self.main, "rev-parse", "main")
+
+    def assert_not_gated(self, code, out, err):
+        """Exit 0, one line saying the merge was not gated, and ACCEPTED.json beside the message saying moved and not
+        gated. The `gated: NO` wording is assumed (Q8)."""
+        self.assertEqual(code, 0, err)
+        line = self.the_gated_line(out, err)
+        self.assertTrue(line.startswith("gated: NO"), line)
+        record = self.accepted_record()
+        self.assertEqual((record.get("moved"), record.get("gated")), (True, False))
+
+
+class GatedMergeTests(MovedMainCase):
+    """G4, G5 · a merging accept says in one line whether MERGED-TREE.json beside the message gates the tree it lands,
+    and ACCEPTED.json says so; it exits 0 either way."""
+
+    def test_accept__a_gated_record_prints_one_line_saying_so_and_naming_the_record(self):
+        """G4.1 a record naming the merged tree, main and the tip, with two passing gates, prints one `gated: yes` line naming the record's path (assumed Q8) — the Owner cannot tell the landed tree was the one gated, or which record says so."""
+        path = self.given_merged_tree_record(self.gated_record())
+        code, out, err = self.accept()
+        self.assertEqual(code, 0, err)
+        line = self.the_gated_line(out, err)
+        self.assertTrue(line.startswith("gated: yes"), line)
+        self.assertIn(str(path), line)
+
+    def test_accept__a_gated_record_is_recorded_moved_and_gated(self):
+        """G4.2 the same record leaves ACCEPTED.json beside the message saying moved true and gated true — the fact is lost once the terminal is closed."""
+        self.given_merged_tree_record(self.gated_record())
+        code, _, err = self.accept()
+        self.assertEqual(code, 0, err)
+        record = self.accepted_record()
+        self.assertEqual((record.get("moved"), record.get("gated")), (True, True))
+
+    def test_accept__a_moved_main_with_no_record_is_accepted_and_reads_not_gated(self):
+        """G5.1 no MERGED-TREE.json: exit 0, one `gated: NO` line, ACCEPTED.json moved and not gated — accept would require a record for a unit, or say nothing of an ungated merge."""
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_record_naming_the_tips_own_tree_reads_not_gated(self):
+        """G5.2 a record naming the tip's tree, not the merged one, reads not gated — a gate run on the reviewed tree would vouch for a tree that never lands."""
+        self.given_merged_tree_record(self.gated_record(tree=self.git(self.main, "rev-parse", f"{BRANCH}^{{tree}}")))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_record_naming_another_target_reads_not_gated(self):
+        """G5.3 a record whose onto is the cut, not main now, reads not gated — a record from before main moved again would read as gating this merge."""
+        self.given_merged_tree_record(self.gated_record(onto=self.git(self.main, "rev-parse", "main~1")))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_record_naming_another_tip_reads_not_gated(self):
+        """G5.4 a record whose tip is the tip's parent reads not gated — a gate run before the last commit would read as gating it."""
+        self.given_merged_tree_record(self.gated_record(tip=self.git(self.main, "rev-parse", f"{BRANCH}~1")))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_record_listing_no_gate_reads_not_gated(self):
+        """G5.5 a record with an empty gates list reads not gated — a record that ran nothing would read as passing everything."""
+        self.given_merged_tree_record(self.gated_record(gates=[]))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_record_with_a_failing_gate_after_a_passing_one_reads_not_gated(self):
+        """G5.6 gates pass then fail read not gated, and the accept still exits 0 — a failed gate would read as gated, or refuse a unit the Lead judged fit."""
+        self.given_merged_tree_record(self.gated_record(gates=[self.gate("python-suites"), self.gate("conventions", "fail")]))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_record_with_a_gate_not_run_reads_not_gated(self):
+        """G5.7 gates pass then not-run, with its reason, read not gated — a gate the Lead could not run would read as passed."""
+        self.given_merged_tree_record(self.gated_record(gates=[
+            self.gate("python-suites"), self.gate("device-smoke", "not-run", reason="the scratch checkout reaches no device")]))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_record_naming_the_tips_own_tree_still_lands_the_merge(self):
+        """G5.8 a passing record naming the tip's tree still lands the merged tree, CHANGELOG.md and the session's files — a record a session writes would choose what is integrated, here a squash that reverts main's commit."""
+        self.given_merged_tree_record(self.gated_record(tree=self.git(self.main, "rev-parse", f"{BRANCH}^{{tree}}")))
+        code, _, err = self.accept()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(sorted(self.git(self.main, "ls-tree", "--name-only", "main").split()),
+                         ["CHANGELOG.md", "README.md", "list.txt", "title.txt"])
+
+
+class MergedTreeRecordReadTests(MovedMainCase):
+    """G6 · MERGED-TREE.json is session text: one that is a link, a FIFO, too long, not JSON, or holding a value out of
+    shape reads as not gated, and none of its bytes reach the terminal unstripped."""
+
+    def given_record_of_size(self, size):
+        """The gated record, padded with spaces after its JSON to exactly `size` bytes."""
+        text = json.dumps(self.gated_record())
+        text += " " * (size - len(text.encode()) - 1) + "\n"
+        self.assertEqual(len(text.encode()), size)
+        return self.given_merged_tree_record(text)
+
+    def test_accept__a_record_that_is_a_link_to_a_gated_record_reads_not_gated(self):
+        """G6.1 MERGED-TREE.json a link to a gated record outside the folder reads not gated — a session could point accept at any file the Owner can read."""
+        outside = self.root / "elsewhere"
+        outside.mkdir()
+        target = outside / "MERGED-TREE.json"
+        target.write_text(json.dumps(self.gated_record()) + "\n")
+        (self.unit_folder / "MERGED-TREE.json").symlink_to(target)
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_record_that_is_a_fifo_reads_not_gated_without_waiting(self):
+        """G6.2 MERGED-TREE.json a FIFO reads not gated within the timeout — accept would wait on a writer that never comes."""
+        os.mkfifo(self.unit_folder / "MERGED-TREE.json")
+        code, out, err = self.accept(timeout=30)
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_gated_record_one_byte_past_the_entry_limit_reads_not_gated(self):
+        """G6.3 the gated record padded to 4097 bytes, one past owner_git's ENTRY_LIMIT, reads not gated — accept would read an unbounded file a session wrote."""
+        self.given_record_of_size(4097)
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_gated_record_at_the_entry_limit_reads_gated(self):
+        """G6.4 the gated record padded to exactly 4096 bytes reads gated — a record within the limit D12 sets would read not gated."""
+        self.given_record_of_size(4096)
+        code, out, err = self.accept()
+        self.assertEqual(code, 0, err)
+        self.assertTrue(self.the_gated_line(out, err).startswith("gated: yes"), out)
+
+    def test_accept__a_record_that_is_not_json_reads_not_gated(self):
+        """G6.5 the gated record with its closing brace cut off reads not gated, exit 0 — a broken record would fail a clean accept."""
+        self.given_merged_tree_record(json.dumps(self.gated_record())[:-1] + "\n")
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_record_that_is_a_json_list_reads_not_gated(self):
+        """G6.6 a JSON list holding the gated record reads not gated, exit 0 — a record of another shape would fail a clean accept or read as gated."""
+        self.given_merged_tree_record([self.gated_record()])
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__control_bytes_in_a_record_read_not_gated_and_are_not_printed(self):
+        """G6.7 a gate line holding ESC and BEL and a gate name holding a C1 control read not gated, and none of those bytes reaches stdout or stderr — a record could hide or rewrite what the Owner reads."""
+        self.given_merged_tree_record(self.gated_record(gates=[
+            self.gate("python-suites", line="Ran 3 tests\x1b[2J, OK\x07"), self.gate("conventions\u009b2J")]))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+        for control in ("\x1b", "\x07", "\u009b"):
+            self.assertNotIn(control, out + err)
+
+    def test_accept__raw_control_bytes_in_a_record_file_read_not_gated_and_are_not_printed(self):
+        """G6.14 the gated record with ESC, BEL and a C1 control written raw into a gate line, not as JSON escapes, reads not gated, and none of those bytes reaches stdout or stderr — a reader that printed the file's text could hide or rewrite what the Owner reads."""
+        text = json.dumps(self.gated_record(gates=[self.gate("python-suites", line="Ran 3 tests MARK, OK")]))
+        self.given_merged_tree_record(text.replace("MARK", "\x1b[2J\x07\u009b2J") + "\n")
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+        for control in ("\x1b", "\x07", "\u009b"):
+            self.assertNotIn(control, out + err)
+
+    def test_accept__a_record_listing_nine_passing_gates_reads_not_gated(self):
+        """G6.8 nine passing gates, one past D12's eight, read not gated — accept would take a record no writer could produce."""
+        self.given_merged_tree_record(self.gated_record(gates=[self.gate(f"suite-{n}") for n in range(1, 10)]))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_passing_gate_carrying_a_reason_reads_not_gated(self):
+        """G6.9 a pass with a reason, which only a not-run carries, reads not gated — a gate the Lead could not run, its verdict edited to pass, would read as gated."""
+        self.given_merged_tree_record(self.gated_record(gates=[self.gate("python-suites", reason="ran it twice")]))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_gate_name_out_of_shape_reads_not_gated(self):
+        """G6.10 a gate named `Python-Suites`, outside `^[a-z0-9]+(-[a-z0-9]+)*$`, reads not gated — a name accept never checked reaches the Owner's terminal."""
+        self.given_merged_tree_record(self.gated_record(gates=[self.gate("Python-Suites")]))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_gate_line_of_201_characters_reads_not_gated(self):
+        """G6.11 a verdict line of 201 characters, one past D12's 200, reads not gated — accept would print an unbounded line a session wrote."""
+        self.given_merged_tree_record(self.gated_record(gates=[self.gate("python-suites", line="x" * 201)]))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_relative_log_path_reads_not_gated(self):
+        """G6.12 a log `logs/python-suites.log`, not absolute, reads not gated — the record points at no file the Owner can find."""
+        self.given_merged_tree_record(self.gated_record(gates=[self.gate("python-suites", log="logs/python-suites.log")]))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+    def test_accept__a_log_path_with_a_dot_dot_part_reads_not_gated(self):
+        """G6.13 a log path with a `..` part reads not gated — the path the Owner reads is not the file it names."""
+        self.given_merged_tree_record(self.gated_record(gates=[
+            self.gate("python-suites", log=f"{self.root}/logs/../python-suites.log")]))
+        code, out, err = self.accept()
+        self.assert_not_gated(code, out, err)
+
+
+class UnmovedMergedTreeRecordTests(AcceptCase):
+    """G7 · main has not moved: no gated line whatever the record says, and ACCEPTED.json says not moved."""
+
+    def setUp(self):
+        super().setUp()
+        self.given_merged_tree_record(self.gated_record(tree=self.git(self.main, "rev-parse", f"{BRANCH}^{{tree}}")))
+        self.code, self.out, self.err = self.accept()
+
+    def test_accept__an_unmoved_main_prints_no_gated_line_beside_a_passing_record(self):
+        """G7.1 a record naming the tip's tree, main and the tip, all passing, on an unmoved main prints no `gated:` line — the Owner would read a merge report for an accept that merged nothing."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertEqual(gated_lines(self.out) + gated_lines(self.err), [])
+
+    def test_accept__an_unmoved_main_is_recorded_not_moved_and_gated_null(self):
+        """G7.2 the same accept leaves ACCEPTED.json moved false and gated null — a record would say an unmerged accept was gated, or not."""
+        self.assertEqual(self.code, 0, self.err)
+        record = self.accepted_record()
+        self.assertEqual((record.get("moved"), record.get("gated")), (False, None))
+
+
+class SessionAcceptedRecordTests(AcceptCase):
+    """G9 · the session form writes ACCEPTED.json in the unit folder holding the --message file on every accept, and
+    refuses record-unwritable before integrating when it could not."""
+
+    def test_accept__writes_the_accept_record_beside_the_message_with_sha_at_tip_onto_moved_and_gated(self):
+        """G9.1 an unmoved accept leaves prs/U1/ACCEPTED.json holding sha (the new main), at, tip, onto (main before the accept), moved false and gated null, and nothing else — the session's accept leaves no record beside its message, or one the dashboard misreads."""
+        old_main = self.git(self.main, "rev-parse", "main")
+        tip = self.branch_tip()
+        code, _, err = self.accept()
+        self.assertEqual(code, 0, err)
+        record = self.accepted_record()
+        self.assertEqual(sorted(record), ["at", "gated", "moved", "onto", "sha", "tip"])
+        self.assertEqual((record["sha"], record["tip"], record["onto"], record["moved"], record["gated"]),
+                         (self.git(self.main, "rev-parse", "main"), tip, old_main, False, None))
+        self.assertIsNotNone(datetime.fromisoformat(record["at"]).tzinfo)
+
+    def test_accept__a_merging_accept_records_onto_as_main_before_the_accept(self):
+        """G9.2 main moved by CHANGELOG.md, no record: ACCEPTED.json holds sha (the new main), the tip, onto the moved main (not the cut), moved true and gated false — the record would name the wrong target."""
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+        moved = self.git(self.main, "rev-parse", "main")
+        tip = self.branch_tip()
+        code, _, err = self.accept()
+        self.assertEqual(code, 0, err)
+        record = self.accepted_record()
+        self.assertEqual(sorted(record), ["at", "gated", "moved", "onto", "sha", "tip"])
+        self.assertEqual((record["sha"], record["tip"], record["onto"], record["moved"], record["gated"]),
+                         (self.git(self.main, "rev-parse", "main"), tip, moved, True, False))
+
+    def test_accept__a_message_in_another_units_folder_gets_the_accept_record_there(self):
+        """G9.3 a --message in prs/U2/ leaves ACCEPTED.json in prs/U2/ and none in prs/U1/ — the record lands beside a message the accept never read."""
+        other = self.dir / "prs" / "U2"
+        other.mkdir()
+        message = other / "commit-message.txt"
+        message.write_text(EDITED)
+        code, _, err = self.accept("--message", str(message), message=None)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.accepted_record(other)["sha"], self.git(self.main, "rev-parse", "main"))
+        self.assertFalse((self.unit_folder / "ACCEPTED.json").exists())
+
+    def test_accept__a_link_at_the_accept_record_is_refused_record_unwritable_before_integrating(self):
+        """G9.4 prs/U1/ACCEPTED.json a link to a file outside the session is refused record-unwritable, exit 2, nothing written anywhere and the link's target unchanged — accept would write through a link the session planted, or integrate and then fail to record."""
+        elsewhere = self.root / "elsewhere.json"
+        elsewhere.write_text("{}\n")
+        (self.unit_folder / "ACCEPTED.json").symlink_to(elsewhere)
+        self.assert_refused("record-unwritable")
+        self.assertEqual(elsewhere.read_text(), "{}\n")
+
+    def test_accept__an_accept_record_unwritable_after_the_fast_forward_prints_the_line_that_writes_it(self):
+        """G9.5 a read-only unit folder, which the preflight check passes: nonzero exit, main at the squash, run.json.accepted naming it, and the error carries the line that writes ACCEPTED.json (assumed Q13) — main moved and nothing says how to record it."""
+        self.message_file(EDITED)
+        self.unit_folder.chmod(0o555)
+        tip = self.branch_tip()
+        code, _, err = self.accept("--message", str(self.message_path()), message=None)
+
+        self.assertNotEqual(code, 0, err)
+        squash = self.git(self.main, "rev-parse", "main")
+        self.assertEqual((self.run_json().get("accepted") or {}).get("sha"), squash)
+        match = re.search(r"Write it with: (.*)$", err, re.M)
+        self.assertIsNotNone(match, err)
+        words = shlex.split(match.group(1))
+        cut = words.index("|")
+        self.unit_folder.chmod(0o755)
+        printed = subprocess.run(words[:cut], capture_output=True, check=True).stdout
+        subprocess.run(words[cut + 1:], input=printed, capture_output=True, check=True)
+        self.assertEqual((self.accepted_record()["sha"], self.accepted_record()["tip"]), (squash, tip))
+
+
+class DirectGatedTests(DirectCase):
+    """G8 · G4–G7 for --direct: moved when main is past --base, MERGED-TREE.json beside the message in prs/<slug>/,
+    and prepare given the build's --merge-base."""
+
+    def given_moved_and_recorded(self, **values):
+        """main moved by CHANGELOG.md, and a record gated for the range merged onto it from --base; `values` replace
+        any of the record's."""
+        self.moved = self.given_main_moved()
+        record = self.gated_record(tree=self.merged_tree_of(self.base))
+        record.update(values)
+        return self.given_merged_tree_record(record, folder=self.records)
+
+    def assert_not_gated(self, code, out, err):
+        self.assertEqual(code, 0, err)
+        line = self.the_gated_line(out, err)
+        self.assertTrue(line.startswith("gated: NO"), line)
+        self.assertEqual((self.record().get("moved"), self.record().get("gated")), (True, False))
+
+    def test_direct__a_gated_record_prints_one_line_saying_so_and_naming_the_record(self):
+        """G8.1 main past --base and a gated record in prs/<slug>/ print one `gated: yes` line naming it (assumed Q8) — a direct build's merge would never read gated."""
+        path = self.given_moved_and_recorded()
+        code, out, err = self.direct()
+        self.assertEqual(code, 0, err)
+        line = self.the_gated_line(out, err)
+        self.assertTrue(line.startswith("gated: yes"), line)
+        self.assertIn(str(path), line)
+
+    def test_direct__a_gated_record_is_recorded_moved_and_gated_onto_main_before_the_accept(self):
+        """G8.2 the same accept leaves ACCEPTED.json with moved true, gated true, onto the moved main, and base, tip and sha as before — the direct record would lose the gate, or name the base as the target."""
+        self.given_moved_and_recorded()
+        code, _, err = self.direct()
+        self.assertEqual(code, 0, err)
+        record = self.record()
+        self.assertEqual((record["moved"], record["gated"], record["onto"], record["base"], record["tip"], record["sha"]),
+                         (True, True, self.moved, self.base, self.tip, self.git(self.main, "rev-parse", "main")))
+
+    def test_direct__a_moved_main_with_no_record_is_accepted_and_reads_not_gated(self):
+        """G8.3 main past --base and no record: exit 0, one `gated: NO` line, ACCEPTED.json moved and not gated — a direct build would need a record to land."""
+        self.given_main_moved()
+        code, out, err = self.direct()
+        self.assert_not_gated(code, out, err)
+
+    def test_direct__a_record_with_a_failing_gate_reads_not_gated(self):
+        """G8.4 a record whose one gate failed reads not gated — a failed gate on a direct build would read as gated."""
+        self.given_moved_and_recorded(gates=[self.gate("python-suites", "fail")])
+        code, out, err = self.direct()
+        self.assert_not_gated(code, out, err)
+
+    def test_direct__a_record_that_is_a_link_reads_not_gated(self):
+        """G8.5 prs/<slug>/MERGED-TREE.json a link to a gated record outside reads not gated — the direct reader would follow a link the build planted."""
+        path = self.given_moved_and_recorded()
+        target = self.root / "elsewhere.json"
+        path.rename(target)
+        path.symlink_to(target)
+        code, out, err = self.direct()
+        self.assert_not_gated(code, out, err)
+
+    def test_direct__main_at_the_base_prints_no_gated_line_and_records_not_moved(self):
+        """G8.6 main at --base, a passing record naming the tip's tree, the base and the tip: no `gated:` line, ACCEPTED.json moved false and gated null — the Owner reads a merge report for an accept that merged nothing."""
+        self.given_merged_tree_record(self.gated_record(tree=self.git(self.main, "rev-parse", f"{BRANCH}^{{tree}}")),
+                                      folder=self.records)
+        code, out, err = self.direct()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(gated_lines(out) + gated_lines(err), [])
+        self.assertEqual((self.record()["moved"], self.record()["gated"]), (False, None))
+
+    def test_direct__prepare_given_the_builds_merge_base_prints_the_tree_the_accept_lands(self):
+        """G8.7 the branch reverts a README edit main and it share after --base, and main then moves: `prepare --merge-base=<base>` prints the tree `--direct` lands, where git's own merge base gives another — every direct merge would read not gated."""
+        self.commit(self.main, "README.md", "readme: the second edition")
+        self.git(self.worktree, "rebase", "-q", "main")
+        self.commit(self.worktree, "README.md", "readme: the sample app")
+        self.given_main_moved()
+        prepared = subprocess.run([sys.executable, str(MERGED_TREE), "prepare", f"--repo={self.main}", f"--tip={self.branch_tip()}",
+                                   f"--into={self.root / 'merged'}", f"--merge-base={self.base}"],
+                                  capture_output=True, text=True, env=self.env(), cwd=self.tmp.name, timeout=120)
+        self.assertEqual(prepared.returncode, 0, prepared.stderr)
+        code, _, err = self.direct()
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"tree {self.git(self.main, 'rev-parse', 'main^{tree}')}", prepared.stdout.splitlines())
 
 
 if __name__ == "__main__":

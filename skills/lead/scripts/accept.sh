@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # accept.sh [-S|--sign] --tip <commit> --message <file> <session_dir> — integrates a finished Robowright Session: one
-# squash commit carrying the session branch tip's tree, parented on the main clone's checked-out
-# branch, which then fast-forwards to it. The Owner runs the installed copy, never one inside the clone it
-# integrates; a Lead or a Worker hands the Owner the line, with --message naming a file that holds the
-# squash message. -S signs the squash with the main clone's own signing configuration.
+# squash commit carrying the session branch tip's tree, or that tip merged onto the main clone's checked-out branch when
+# that moved, parented on that branch, which then fast-forwards to it. The Owner runs the installed copy, never one
+# inside the clone it integrates; a Lead or a Worker hands the Owner the line, with --message naming a file that holds
+# the squash message. -S signs the squash with the main clone's own signing configuration.
 #
 # accept.sh --direct [-S|--sign] --base <commit> --tip <commit> --message <file> <project_dir> <slug> — the same for a
 # direct build, which has no session folder: the range <base>..robowright/<slug> becomes one commit on the
@@ -35,14 +35,20 @@
 #   worktree-foreign-gitdir  a listed worktree whose .git names another repository's git dir
 #   accept-in-target         accept.sh, resolved, is inside the main clone or a worktree it lists; run the installed copy
 #   tip-moved                the session branch's tip is not --tip
-#   main-not-ancestor        the main clone's branch is not an ancestor of the session branch's tip
 #   main-dirty               `git status --porcelain --ignore-submodules=all` in the main clone prints anything
+#   record-unwritable        session_write.py would refuse to write ACCEPTED.json beside the --message file
 # `#` lines are dropped from the message, and it is refused, exit 2, nothing integrated:
 #   message-empty        nothing is left
 #   message-git-default  the first line is git's `Squashed commit of the following:`
+# then, when the main clone's branch is not an ancestor of the tip (it moved after the session was cut):
+#   range-conflicts      the tip does not merge cleanly onto it, git finding the merge base
+# A moved branch gets the tip merged in by `merge-tree`, as --direct does; else the commit carries the tip's tree.
 # Session-written text is printed with its control bytes removed. After the fast-forward,
-# run.json.accepted is written through session-state.py's `accept` event, the tree-identical check is
-# printed, and so is the teardown line, which this script never runs. Its `branch -D` names every unit branch of the
+# run.json.accepted is written through session-state.py's `accept` event, then the tree-identical check, or on a moved
+# branch how far it moved and whether the patch-id is the branch's, is printed, and so is the teardown line, which this
+# script never runs. ACCEPTED.json beside the --message file records the squash, the tip, main before it, whether main
+# moved and, when it did, whether MERGED-TREE.json there gates the merged tree (merged_tree.py); that record is read only
+# after the fast-forward, and never refuses an accept. Its `branch -D` names every unit branch of the
 # session that the tip holds; a unit branch holding a commit the tip lacks is printed as kept instead.
 
 set -uo pipefail
@@ -58,6 +64,7 @@ readonly INSTALLED='~/.claude/skills/lead/scripts/accept.sh'
 readonly SESSION_STATE="$SCRIPTS/session-state.py"
 readonly OWNER_GIT="$SCRIPTS/owner_git.py"
 readonly SESSION_WRITE="$SCRIPTS/session_write.py"
+readonly MERGED_TREE="$(dirname "$SELF")/merged_tree.py"
 # A unit name `robowright/<slug>` takes as one branch segment, as BRANCH_SLUG in tools/robowright-dash.py.
 readonly SLUG_FORM='^[A-Za-z0-9]+([._-][A-Za-z0-9]+)*$'
 # A full commit id, SHA-1 or SHA-256.
@@ -196,6 +203,88 @@ hardened_git() {
     (( ${#GIT[@]} > 1 )) && $is_env || die "owner_git.py printed no git options: nothing was run"
 }
 
+# Into $main_off, the options under which a git call in the main clone $1 reads no attributes from a checkout, its
+# index or core.attributesFile.
+attributes_off() {
+    main_off=()
+    while IFS= read -r flag; do main_off+=("$flag"); done < <(python3 "$OWNER_GIT" attributes "$1")
+    (( ${#main_off[@]} > 0 )) || die "no git call runs in $1 without --attr-source: nothing was integrated"
+}
+
+# Into $tree, the tree of the tip $3 merged onto $2 in the main clone $1, under $main_off; $5, when given, is the
+# --merge-base= option, else git finds the base. A conflict is refused range-conflicts with $4 as its text.
+merge_onto() {
+    local main_clone=$1 onto=$2 tip=$3 conflict=$4 merged
+    attributes_off "$main_clone"
+    merged=$("${GIT[@]}" "${main_off[@]}" -C "$main_clone" merge-tree --write-tree --no-messages ${5+"$5"} "$onto" "$tip")
+    case $? in
+        0) tree=$(printf '%s\n' "$merged" | head -n 1) ;;
+        1) refuse range-conflicts "$conflict" ;;
+        *) die "merge-tree failed in $main_clone: nothing integrated" ;;
+    esac
+}
+
+# Prints how far main moved from the base $2 to $3, and whether the diff the squash $5 landed is the tip $4's diff from
+# $2; $1 the main clone, $6 the branch and $7 main's branch. Reads $main_off.
+report_moved() {
+    local main_clone=$1 base=$2 main_sha=$3 tip=$4 squash=$5 branch=$6 main_branch=$7 moved branch_id squash_id
+    moved=$("${GIT[@]}" -C "$main_clone" rev-list --count "$base..$main_sha") || die "rev-list failed in $main_clone"
+    echo "main moved: $moved commit$([[ "$moved" == 1 ]] || echo s) since $base" | show
+    branch_id=$("${GIT[@]}" "${main_off[@]}" -C "$main_clone" diff-tree -p -U0 --no-ext-diff --no-textconv "$base" "$tip" \
+        | "${GIT[@]}" -C "$main_clone" patch-id --stable | cut -d' ' -f1)
+    squash_id=$("${GIT[@]}" "${main_off[@]}" -C "$main_clone" diff-tree -p -U0 --no-ext-diff --no-textconv "$main_sha" "$squash" \
+        | "${GIT[@]}" -C "$main_clone" patch-id --stable | cut -d' ' -f1)
+    if [[ -n "$branch_id" && "$branch_id" == "$squash_id" ]]; then
+        echo "patch-id: same ($squash_id): the integrated diff is the branch's" | show
+    else
+        echo "patch-id: DIFFERENT ($main_branch ${squash_id:-none}, $branch ${branch_id:-none}): read git show $squash against the branch" | show
+    fi
+}
+
+# `yes` when the merged-tree record $1 gates the tree $2 landed on $3 from the tip $4, else `no`; the record is session
+# text, so merged_tree.py checks its shape and prints none of it.
+merged_gated() {
+    local verdict
+    verdict=$(python3 -I "$MERGED_TREE" gated --path="$1" --tree="$2" --onto="$3" --tip="$4" 2>/dev/null)
+    [[ "$verdict" == yes ]] && echo yes || echo no
+}
+
+# The one line saying whether the merge was gated: $1 is merged_gated's verdict, $2 the record's path.
+report_gated() {
+    if [[ "$1" == yes ]]; then
+        echo "gated: yes: $2 says every gate it lists passed on the tree that landed, onto $main_branch at its id before the accept, from the tip accepted" | show
+    else
+        echo "gated: NO: no record at $2 names the tree that landed with every gate passing; the merge was not gated" | show
+    fi
+}
+
+# ACCEPTED.json's JSON: $1 sha, $2 tip, $3 main before the accept, $4 moved (true|false), $5 gated (yes|no, or empty when
+# main did not move), and $6, given only by --direct, its base.
+accepted_json() {
+    python3 -I -c '
+import json, sys
+from datetime import datetime, timezone
+sha, tip, onto, moved, gated = sys.argv[1:6]
+record = {"sha": sha, "at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")}
+if len(sys.argv) > 6:
+    record["base"] = sys.argv[6]
+record.update(tip=tip, onto=onto, moved=moved == "true", gated={"yes": True, "no": False}.get(gated))
+print(json.dumps(record))
+' "$@"
+}
+
+# Writes the accept record $2 at $1 through session_write.py, or dies saying the squash $3 is on main, what $4 that
+# leaves unrecorded, and the line that writes it.
+write_accepted() {
+    local record=$1 accepted=$2 squash=$3 unrecorded=$4
+    if ! printf '%s\n' "$accepted" | python3 "$SESSION_WRITE" replace "$record"; then
+        local rewrite
+        printf -v rewrite "printf '%%s\\\\n' %q | python3 %q replace %q" "$accepted" "$SESSION_WRITE" "$record"
+        die "$squash is on $main_branch but $record was not written; $unrecorded. Write it with: $rewrite"
+    fi
+    echo "recorded: $record" | show
+}
+
 # Into $teardown_branches, the session's unit branches in the main clone $1 that the tip $3 holds: robowright/<slug> and
 # robowright/<slug>-u<N>, as rw-git owns them, <slug> the session folder's name; into $kept_branches, those it does not.
 # Only the worktree's branch $2 when <slug> is out of shape or $2 is not one of them.
@@ -293,18 +382,14 @@ direct_accept() {
     fi
     take_message "$main_clone"
 
-    local main_off=() tree merged
-    while IFS= read -r flag; do main_off+=("$flag"); done < <(python3 "$OWNER_GIT" attributes "$main_clone")
-    (( ${#main_off[@]} > 0 )) || die "no git call runs in $main_clone without --attr-source: nothing was integrated"
+    local tree
     if [[ "$main_sha" == "$base" ]]; then
+        attributes_off "$main_clone"
         tree=$("${GIT[@]}" -C "$main_clone" rev-parse --verify "$tip^{tree}") || die "$tip has no tree: nothing integrated"
     else
-        merged=$("${GIT[@]}" "${main_off[@]}" -C "$main_clone" merge-tree --write-tree --no-messages --merge-base="$base" "$main_sha" "$tip")
-        case $? in
-            0) tree=$(printf '%s\n' "$merged" | head -n 1) ;;
-            1) refuse range-conflicts "$base..$branch conflicts with $main_branch ($main_sha): nothing integrated; rebase $branch onto $main_branch first" ;;
-            *) die "merge-tree failed in $main_clone: nothing integrated" ;;
-        esac
+        merge_onto "$main_clone" "$main_sha" "$tip" \
+            "$base..$branch conflicts with $main_branch ($main_sha): nothing integrated; rebase $branch onto $main_branch first" \
+            --merge-base="$base"
     fi
 
     local squash
@@ -314,35 +399,20 @@ direct_accept() {
         || die "$main_branch did not fast-forward to $squash: nothing integrated, and $squash is unreferenced"
     echo "integrated: $squash on $main_branch in $main_clone" | show
 
-    local accepted
-    accepted=$(python3 -I -c '
-import json, sys
-from datetime import datetime, timezone
-at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
-print(json.dumps({"sha": sys.argv[1], "at": at, "base": sys.argv[2], "tip": sys.argv[3]}))
-' "$squash" "$base" "$tip") || die "$squash is on $main_branch but its record could not be built; the dashboard reads this build as not accepted"
-    if ! printf '%s\n' "$accepted" | python3 "$SESSION_WRITE" replace "$record"; then
-        local rewrite
-        printf -v rewrite "printf '%%s\\\\n' %q | python3 %q replace %q" "$accepted" "$SESSION_WRITE" "$record"
-        die "$squash is on $main_branch but $record was not written; the dashboard reads this build as not accepted. Write it with: $rewrite"
+    local moved=false gated="" accepted
+    if [[ "$main_sha" != "$base" ]]; then
+        moved=true
+        gated=$(merged_gated "$(dirname "$record")/MERGED-TREE.json" "$tree" "$main_sha" "$tip")
     fi
-    echo "recorded: $record" | show
+    accepted=$(accepted_json "$squash" "$tip" "$main_sha" "$moved" "$gated" "$base") \
+        || die "$squash is on $main_branch but its record could not be built; the dashboard reads this build as not accepted"
+    write_accepted "$record" "$accepted" "$squash" "the dashboard reads this build as not accepted"
 
-    if [[ "$main_sha" == "$base" ]]; then
-        echo "main at the base: $squash carries the tree of $branch at $tip" | show
+    if $moved; then
+        report_moved "$main_clone" "$base" "$main_sha" "$tip" "$squash" "$branch" "$main_branch"
+        report_gated "$gated" "$(dirname "$record")/MERGED-TREE.json"
     else
-        local moved branch_id squash_id
-        moved=$("${GIT[@]}" -C "$main_clone" rev-list --count "$base..$main_sha") || die "rev-list failed in $main_clone"
-        echo "main moved: $moved commit$([[ "$moved" == 1 ]] || echo s) since $base" | show
-        branch_id=$("${GIT[@]}" "${main_off[@]}" -C "$main_clone" diff-tree -p -U0 --no-ext-diff --no-textconv "$base" "$tip" \
-            | "${GIT[@]}" -C "$main_clone" patch-id --stable | cut -d' ' -f1)
-        squash_id=$("${GIT[@]}" "${main_off[@]}" -C "$main_clone" diff-tree -p -U0 --no-ext-diff --no-textconv "$main_sha" "$squash" \
-            | "${GIT[@]}" -C "$main_clone" patch-id --stable | cut -d' ' -f1)
-        if [[ -n "$branch_id" && "$branch_id" == "$squash_id" ]]; then
-            echo "patch-id: same ($squash_id): the integrated diff is the branch's" | show
-        else
-            echo "patch-id: DIFFERENT ($main_branch ${squash_id:-none}, $branch ${branch_id:-none}): read git show $squash against the branch" | show
-        fi
+        echo "main at the base: $squash carries the tree of $branch at $tip" | show
     fi
 
     echo "teardown is the Owner's; accept.sh never runs it:"
@@ -403,14 +473,28 @@ main_sha=$("${GIT[@]}" -C "$main_clone" rev-parse --verify HEAD) || die "$main_c
 tip=$("${GIT[@]}" -C "$main_clone" rev-parse --verify --end-of-options "$branch^{commit}") || die "$branch does not resolve in $main_clone"
 check_tip_moved "$tip" "$branch"
 
-"${GIT[@]}" -C "$main_clone" merge-base --is-ancestor "$main_sha" "$tip" \
-    || refuse main-not-ancestor "$main_branch ($main_sha) is not an ancestor of $branch ($tip): the squash would revert what $main_branch gained since; rebase the session branch first"
+# Moved: main gained commits the tip lacks, so the tip is merged onto it. Nothing for the merge is read from run.json.
+is_moved=false
+"${GIT[@]}" -C "$main_clone" merge-base --is-ancestor --end-of-options "$main_sha" "$tip" 2>/dev/null || is_moved=true
 status=$("${GIT[@]}" -C "$main_clone" status --porcelain --ignore-submodules=all) || die "git status failed in $main_clone"
 [[ -z "$status" ]] || refuse main-dirty "$main_clone has uncommitted or untracked files: $main_branch fast-forwards only over a clean tree"
+unit_folder=$(dirname "$message_file")
+accept_record="$unit_folder/ACCEPTED.json"
+python3 "$SESSION_WRITE" check "$accept_record" 2>/dev/null \
+    || refuse record-unwritable "$accept_record could not be written (a link, or not a file): nothing was integrated"
 
 take_message "$main_clone"
 
-squash=$(printf '%s\n' "$message" | "${GIT[@]}" -C "$main_clone" commit-tree ${sign[@]+"${sign[@]}"} "$tip^{tree}" -p "$main_sha" -F -) \
+if $is_moved; then
+    merge_onto "$main_clone" "$main_sha" "$tip" \
+        "$branch ($tip) conflicts with $main_branch ($main_sha), which moved after the session was cut: nothing integrated"
+    cut=$("${GIT[@]}" -C "$main_clone" merge-base --end-of-options "$main_sha" "$tip") \
+        || die "$main_branch and $branch have no merge base in $main_clone: nothing integrated"
+else
+    tree=$("${GIT[@]}" -C "$main_clone" rev-parse --verify "$tip^{tree}") || die "$tip has no tree: nothing integrated"
+fi
+
+squash=$(printf '%s\n' "$message" | "${GIT[@]}" -C "$main_clone" commit-tree ${sign[@]+"${sign[@]}"} "$tree" -p "$main_sha" -F -) \
     || die "commit-tree failed: nothing integrated"
 "${GIT[@]}" -C "$main_clone" merge --ff-only --quiet "$squash" \
     || die "$main_branch did not fast-forward to $squash: nothing integrated, and $squash is unreferenced"
@@ -419,13 +503,24 @@ echo "integrated: $squash on $main_branch in $main_clone" | show
 python3 "$SESSION_STATE" "$session_dir" accept --head "$squash" \
     || die "$squash is on $main_branch but run.json.accepted was not written; apply: python3 $SESSION_STATE $session_dir accept --head $squash"
 
-main_tree=$("${GIT[@]}" -C "$main_clone" rev-parse "HEAD^{tree}")
-tip_tree=$("${GIT[@]}" -C "$main_clone" rev-parse "$tip^{tree}")
-if [[ "$main_tree" == "$tip_tree" ]]; then
-    echo "tree-identical: yes ($main_branch has $main_tree, the tree of $branch at $tip)" | show
+gated=""
+$is_moved && gated=$(merged_gated "$unit_folder/MERGED-TREE.json" "$tree" "$main_sha" "$tip")
+accepted=$(accepted_json "$squash" "$tip" "$main_sha" "$is_moved" "$gated") \
+    || die "$squash is on $main_branch but $accept_record could not be built; run.json.accepted names it"
+write_accepted "$accept_record" "$accepted" "$squash" "run.json.accepted names it"
+
+if $is_moved; then
+    report_moved "$main_clone" "$cut" "$main_sha" "$tip" "$squash" "$branch" "$main_branch"
+    report_gated "$gated" "$unit_folder/MERGED-TREE.json"
 else
-    echo "tree-identical: NO ($main_branch has $main_tree, $branch at $tip has $tip_tree)" | show
-    exit 1
+    main_tree=$("${GIT[@]}" -C "$main_clone" rev-parse "HEAD^{tree}")
+    tip_tree=$("${GIT[@]}" -C "$main_clone" rev-parse "$tip^{tree}")
+    if [[ "$main_tree" == "$tip_tree" ]]; then
+        echo "tree-identical: yes ($main_branch has $main_tree, the tree of $branch at $tip)" | show
+    else
+        echo "tree-identical: NO ($main_branch has $main_tree, $branch at $tip has $tip_tree)" | show
+        exit 1
+    fi
 fi
 
 collect_unit_branches "$main_clone" "$branch" "$tip"

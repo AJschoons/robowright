@@ -200,7 +200,13 @@ Depth: [`skills/robowright-tune/SKILL.md`](skills/robowright-tune/SKILL.md), and
 
 To accept finished work, run the line the Lead hands you, the first form for a Robowright Session
 and the second for a direct build, with the full id of the reviewed tip; `-S` signs the squash. It
-prints the worktree teardown, which is yours to run. The Explainer writes an owner brief for you to
+prints the worktree teardown, which is yours to run. If `main` gained commits after the work was
+started, the line merges the work onto `main` as it is now. If both changed the same lines, it stops
+and changes nothing. Its `gated:` line says whether a record file, saved in the same folder as
+the commit message file, names exactly that merged result with every check it lists passing. The
+Lead writes that record when it gates the merge, and tells you when one it did not write is there.
+`gated: NO` is not an error. It means no such record covers that result, and the accept still
+goes through. The Explainer writes an owner brief for you to
 read before each review: what changed first, then only the questions that are yours. A unit with
 nothing for you gets a five-line short form whose last line is an accept line, which is session
 text like any other. After the last unit, with `project_report` on, the Lead starts an Explainer
