@@ -216,9 +216,11 @@ brief in the project folder's owner-brief directory.**
 
 **Nothing is pushed. No pull requests.**
 
-**Accepting.** Finished work is integrated into local `main` only when the Owner accepts it. The
-script squashes the branch onto local `main` and fast-forwards. When `main` has moved since the session was cut, it
-merges the branch onto it and never rebases; a conflict refuses and writes nothing, and the output says whether the
+**Accepting.** Finished work is integrated into local `main`, or into the project branch the project declares for
+this repository (`robowright.json.repos[].base`), only when the Owner accepts it. The script squashes the branch onto
+that target and moves it. The Lead adds `--onto=<the project branch>` to the line below; accept refuses a line that
+disagrees with the project's declaration and writes nothing, and an accept onto a project branch leaves `main` where
+it was. When the target has moved since the session was cut, it merges the branch onto it and never rebases; a conflict refuses and writes nothing, and the output says whether the
 Lead's gate run on the merged tree covers what landed. It prints the worktree teardown, which is the Owner's too. **The Owner pushes.** No role does.
 
 accept: ~/.claude/skills/lead/scripts/accept.sh -S --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt <session_dir> — the Owner runs it, `<tip>` the full id of the branch tip that was reviewed
@@ -245,8 +247,8 @@ It carries no accept line. Beside it, the squash
 message at `<session_dir>/prs/<unit>/commit-message.txt`: one message for the whole change,
 following §9's subject, body and `Co-Authored-By` trailer, the file `accept.sh --message` takes.
 **Review-size ceiling:** under 300 lines of core logic per change, a ceiling and not a target.
-**Base for the next brief:** local `main`, always; a predecessor branch not yet in `main` is not a
-valid base.
+**Base for the next brief:** local `main`, or the project branch the project declares for this
+repository; a predecessor branch not yet in that branch is not a valid base.
 
 Plus, for this repository: **a change that moves, adds, or deletes installed files says so in
 the change description under an "after accepting" heading** — the Owner re-runs `install.sh`

@@ -47,6 +47,10 @@ pass if not run — with the reason given. These are not done; plan around them.
 Landmines (one line, the file), invariants and the grep or test that enforces each,
 verification lanes that worked, surfaces that are unreachable and why, device findings.
 
+Where the accept may merge onto a target that moved, and a merge could break what the change relies on, recommend
+here that the Lead gate the merge, naming the gate and why (`lead` → Handing over the accept line). A recommendation,
+never a requirement.
+
 ## 8. Where the artifacts are
 
 | | |

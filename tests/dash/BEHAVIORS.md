@@ -1541,3 +1541,40 @@ the gate review and were red on the unfixed tree.
 
 Expected at red (before the dashboard change): N1, N2, N5, N6 and N7 fail on their Thens; N3.1, N3.2 and N3.3 pass
 (a brief with no `## Decide now` already reads `0 asks`), and each owes its kill in `TEST-LEDGER.md`.
+
+## 080 · work is judged landed against the project's declared base, and the label names it
+
+Dashboard fixture defaults (`ProjectBranchCase`): `launch.json` naming both scratch roots and listing `sample-repo` in
+`repos`; project `sample` (U1 `first`); `sample-repo` at `<base>/repos/sample-repo` with `main` (one commit),
+`integration/sample` one commit ahead of `main`, and `robowright/sample-001-first` one commit ahead of the branch the row
+cuts it from (default `integration/sample`), fast-forwarded into the branch the row names, if any; `robowright.json`'s
+entry for it declares `base` `integration/sample` unless the row says otherwise. The session `sample-001-first` is done
+and through intake. Judgments read the text summary's U1 line (`complete`, `awaiting acceptance`, `with the Lead`);
+labels read the project page's `Awaiting acceptance` alert from `--once`.
+
+| # | Rule | Given | When | Then | Expected value from | Test |
+|---|---|---|---|---|---|---|
+| 080-D1 | R4 | a direct build (change description, worktree outside on its branch) cut from `integration/sample`, its change squashed onto `integration/sample`, `main` not holding it; `prs/sample-001-first/ACCEPTED.json` names that commit | the dashboard reads `sample` | U1 reads `complete` | U4-4: "a direct build accepted onto `integration/sample`, with `main` not holding the commit, reads complete" | `ProjectBranchLanding.test_reads_a_direct_build_complete__when_its_record_names_a_commit_on_the_declared_base` |
+| 080-D2 | R4 | D1, the entry declaring no `base` (the record still says `branch: integration/sample`) | reads `sample` | U1 reads `with the Lead`, not `complete` | U4-4: "the same record in a project with no declared base reads … not landed, as today"; today = 055-A2 (the behavior before this change); Assumed Q12 | `…test_reads_a_direct_build_with_the_lead__when_its_project_declares_no_base` |
+| 080-D3 | R4 | a launched session, its worktree the listed main clone, its branch fast-forwarded into `integration/sample` only | reads `sample` | `complete` | U4-4; D21: "judges 'in main' against the project's declared base" (`is_in_main`, `:670`) | `…test_reads_a_session_complete__when_its_branch_is_in_the_declared_base` |
+| 080-D4 | R4 | D3, the entry declaring no `base` | reads `sample` | `awaiting acceptance` | U4-4: "as today"; Goal: "A project with no declared base behaves exactly as today" | `…test_reads_a_session_awaiting_acceptance__when_its_project_declares_no_base` |
+| 080-D5 | R4 | declared `integration/sample`; the branch cut from `main` and fast-forwarded into `main` only | reads `sample` | `awaiting acceptance` | U4-4: "against the project's declared base"; Assumed Q11 | `…test_reads_a_session_awaiting_acceptance__when_its_branch_is_in_main_but_not_the_declared_base` |
+| 080-D6 | R4 | D3's branch, the session's worktree path gone, the branch still held | reads `sample` | `complete` | D21; hotspot: "`:650-658` and its callers (`:670`, `:768`, `:794`) — one of them judging against the base ref while another uses the declared base shows a unit landed and not landed at once" (`is_branch_in_main`) | `…test_reads_a_session_complete__when_its_worktree_is_gone_and_its_branch_is_in_the_declared_base` |
+| 080-D7 | R4 | D3, plus `launch.json` `worktrees` for `sample-repo`: `branch` `robowright/{session}`, `base` `main`, the worktree at `<root>/sample-001-first` | reads `sample` | `complete` | D21: "where there is one, before the `worktrees` base and `origin/HEAD`" | `…test_reads_a_session_complete__when_the_declared_base_and_a_worktrees_base_differ` |
+| 080-D8 | R4 | the entry's `base` `a..b` (refused); the branch cut from and fast-forwarded into `main` | reads `sample` | `complete` | Assumed Q8 | `…test_reads_a_session_complete_in_main__when_the_declaration_is_refused` |
+| 080-L1 | R5 | declared `integration/sample`; U1 built (branch in neither) | `--once` | the alert's muted span reads `sample · 1 unit built, not in integration/sample yet` | U4-5: "a project with a declared base shows that branch"; D21: "a label that says 'main' names that branch instead" | `ProjectBranchLabel.test_names_the_declared_base_on_the_awaiting_acceptance_line` |
+| 080-L2 | R5 | L1, the entry declaring no `base` | `--once` | the page holds `<span class="muted">sample · 1 unit built, not in main yet</span>` | U4-5: "A project with none shows today's text, byte for byte"; the base's `robowright-dash.py:2158-2159` (P8.3) | `…test_keeps_todays_awaiting_acceptance_line_byte_for_byte__when_no_base_is_declared` |
+| 080-L3 | R5 | declared `integration/<i>x</i>&"q"` (passes the branch-name check) | `--once` | the page holds `not in integration/&lt;i&gt;x&lt;/i&gt;&amp;&quot;q&quot; yet` and no `<i>` | U4-5: "escaped as `.claude/rules/dashboard.md` says"; dashboard rule: "HTML text or a quoted attribute: `e()`" (`html.escape`) | `…test_escapes_the_declared_base_on_the_awaiting_acceptance_line` |
+| 080-L4 | R5 | `robowright.json` names `sample-repo` (declaring `integration/sample`) then trusted `other` (declaring none) | `--once` | muted span `sample · 1 unit built, not in integration/sample or main yet` | Assumed Q9 | `…test_names_each_branch__when_the_projects_repositories_land_on_different_branches` |
+| 080-L5 | R5 | the entry's `base` `a..b` (refused) | `--once` | muted span `sample · 1 unit built, not in main yet` | Assumed Q8 | `…test_keeps_todays_awaiting_acceptance_line__when_the_declaration_is_refused` |
+
+Green at red, expected (they pin what must not change, and owe a kill at step 5): 080-R1, R3, R4, D2, D4, D8
+(judged against `main` today), L2, L5. The negative record rows R9–R11, R13 and R15 also assert the cell still says
+`accepted 1a2b3c4`, so they are red until R1 exists. D5 is red at red: today it reads `complete` against `main`.
+
+Assumed (no answer in the contract):
+- Q8 — a declaration `owner_git.declared_base` refuses reads as none, for the judgment and the label.
+- Q9 — the label names each trusted repository's landing branch (its declared base, else `main`) in `robowright.json`
+  order, joined by ` or `.
+- Q11 — with a declared base, work in `main` but not in it has not landed.
+- Q12 — rule 4's "as today" for a project with no declared base is today's `with the Lead` (055-A2).

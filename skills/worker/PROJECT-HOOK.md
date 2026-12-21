@@ -169,7 +169,9 @@ omitted, and the numbering never shifts.
     lines); `## Friction` last, where one is owed. It never carries an accept line. Then: where the squash message file sits beside it (the core's is
     `<session_dir>/prs/<unit>/commit-message.txt`, in section 9's commit form with its
     trailers); the review-size ceiling for one change; and whether a predecessor
-    branch not yet in `main` is a valid base for the next brief. Plus what publishing obliges on top
+    branch not yet in `main` is a valid base for the next brief. Where a project declares a base for the
+    repository (`robowright.json.repos[].base`, its project branch), that branch stands in for `main` in this
+    answer, and a brief is cut from it. Plus what publishing obliges on top
     of that: cross-client port obligations, stamps or manifests that may only advance after
     an accept, generated artifacts that must travel with the change.
 
@@ -189,21 +191,32 @@ omitted, and the numbering never shifts.
     or `false` or `null` for no publishing.
 
     **The `accept` row.** The section carries one line, `accept: <command> — <who runs it>`, naming
-    how finished work is integrated into this repository's `main`. The core ships
+    how finished work is integrated into its target branch (`main` unless the project declares a base). The core ships
     `~/.claude/skills/lead/scripts/accept.sh --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt <session_dir>`,
     naming the full id of the reviewed branch tip and the squash message file the finished change carries, and **the Owner runs it**; no
-    role does. It refuses, by name and before writing anything, unless `--tip` is a full commit id
+    role does. The branch it lands on, the **target**, is the one `--onto=<branch>` names, else the main clone's
+    checked-out branch. A project that declares a base for the repository has its units accepted onto that project
+    branch, so the Lead adds `--onto=<that branch>` to the line; accept refuses `onto-mismatch`, writing nothing, when
+    the line's `--onto` is not the session's project's declared base, or when it carries one and the project declares
+    none. `onto-invalid` and `onto-missing` refuse a name that fails the branch-name check or names no local branch.
+    The declaration is only compared with the line, never used as the target. An accept onto a project branch leaves
+    the repository's base ref (section 1) where it was.
+
+    It refuses, by name and before writing anything, unless `--tip` is a full commit id
     and the branch is still at it (`tip-missing`, `tip-invalid`, `tip-moved`), the
-    message file is readable, the session is `done`, its `INTAKE.md` exists, the main clone is
-    clean, `ACCEPTED.json` can be written beside the message file (`record-unwritable`), and
+    message file is readable, the session is `done`, its `INTAKE.md` exists, the checkout that holds
+    the target is clean (`main-dirty` for the main clone, `onto-dirty` for a linked worktree; a target nothing holds
+    needs neither), `ACCEPTED.json` can be written beside the message file (`record-unwritable`), and
     accept.sh itself is not inside the main clone or a worktree of it (`accept-in-target`). It takes the
     squash message from the file, `#` lines dropped, and refuses an empty one or git's
     `Squashed commit of the following:` subject. Without `--message` it refuses `message-missing`
-    and opens no editor. It commits the tip's tree onto the main clone's checked-out branch,
-    fast-forwards it, and records `run.json.accepted` through `session-state.py`. When that branch
-    has **moved**, gaining commits after the session was cut, it merges the tip onto it instead and
+    and opens no editor. It commits the tip's tree onto the target, advances the target in the
+    checkout that holds it (by `update-ref` from the id it read, when nothing holds it), and records
+    `run.json.accepted` through `session-state.py`. When the target has **moved**, gaining commits after the session was cut, it merges the tip onto it instead and
     commits the merged tree; it never rebases.
-    - A conflict refuses `range-conflicts` and writes nothing.
+    - A conflict refuses `range-conflicts` and writes nothing. A session is then carried over by a follow-up
+      direct build cut from the target, accepted with `--direct`, after which the Owner records the session with
+      `session-state.py <session_dir> accept --head <that commit>` (`lead` → Handing over the accept line).
     - It prints the tree-identical check, or on a moved branch how far that branch moved, whether
       the landed diff's patch-id is the session branch's, and a `gated:` line. Then it prints the
       teardown line, and never runs the teardown.
@@ -216,12 +229,13 @@ omitted, and the numbering never shifts.
       range touches; then the §8 regression sweep, or the check §8 names in its place.
     - A missing, stale or failing record never refuses an accept: nothing is required for a unit.
     - `ACCEPTED.json` records the squash, the tip, the target branch's id before it, whether that
-      branch moved, and whether the merge was gated.
+      branch moved, whether the merge was gated, and the target's name, `branch`.
+    - Every output line that names the target names its branch: `integrated: <id> on <branch>`, `<branch> moved:`.
 
     A direct build, which has no session directory,
-    is accepted with `~/.claude/skills/lead/scripts/accept.sh --direct --base <base> --tip <tip> --message <file> <project_dir> <unit>`: it
-    applies `<base>..robowright/<unit>` as one commit, merging the range in the same way when `main` is not
-    at `--base`, and records the accept in `<project_dir>/prs/<unit>/ACCEPTED.json`. A
+    is accepted with `~/.claude/skills/lead/scripts/accept.sh --direct --base <base> --tip <tip> --message <file> [--onto=<branch>] <project_dir> <unit>`: it
+    applies `<base>..robowright/<unit>` as one commit, merging the range in the same way when the target is not
+    at `--base`, `--onto` held to the base `<project_dir>` declares as above, and records the accept in `<project_dir>/prs/<unit>/ACCEPTED.json`. A
     repository that integrates another way, such as a pull request merged on the forge, names that
     command instead.
 11. **Toolbelt map** — every script or tool a Robowright Session may need in this repository, one

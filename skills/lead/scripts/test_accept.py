@@ -1001,12 +1001,12 @@ class DirectHappyPathTests(DirectCase):
         self.assertEqual(self.git(self.main, "log", "-1", "--format=%B", "main").strip(), EDITED.strip())
 
     def test_direct__writes_the_accept_record_with_sha_at_base_tip_onto_moved_and_gated(self):
-        """X2 prs/<slug>/ACCEPTED.json holds sha (the new main), at, base, tip, onto (main before the accept, here the base), moved false and gated null, and nothing else — the dashboard has no record to verify, so the build never reads landed, or the Owner's record cannot say the merge was gated."""
+        """X2 prs/<slug>/ACCEPTED.json holds sha (the new main), at, base, tip, onto (main before the accept, here the base), moved false, gated null and branch `main`, and nothing else (U2 rule 6) — the dashboard has no record to verify, the Owner's record cannot say the merge was gated, or the roster cannot say which branch the build landed on."""
         self.assertEqual(self.code, 0, self.err)
         record = self.record()
-        self.assertEqual(sorted(record), ["at", "base", "gated", "moved", "onto", "sha", "tip"])
-        self.assertEqual((record["sha"], record["base"], record["tip"], record["onto"], record["moved"], record["gated"]),
-                         (self.git(self.main, "rev-parse", "main"), self.base, self.tip, self.base, False, None))
+        self.assertEqual(sorted(record), ["at", "base", "branch", "gated", "moved", "onto", "sha", "tip"])
+        self.assertEqual((record["sha"], record["base"], record["tip"], record["onto"], record["moved"], record["gated"], record.get("branch")),
+                         (self.git(self.main, "rev-parse", "main"), self.base, self.tip, self.base, False, None, "main"))
         self.assertIsNotNone(datetime.fromisoformat(record["at"]).tzinfo)
 
     def test_direct__prints_the_teardown_and_never_runs_it(self):
@@ -1695,28 +1695,28 @@ class SessionAcceptedRecordTests(AcceptCase):
     refuses record-unwritable before integrating when it could not."""
 
     def test_accept__writes_the_accept_record_beside_the_message_with_sha_at_tip_onto_moved_and_gated(self):
-        """G9.1 an unmoved accept leaves prs/U1/ACCEPTED.json holding sha (the new main), at, tip, onto (main before the accept), moved false and gated null, and nothing else — the session's accept leaves no record beside its message, or one the dashboard misreads."""
+        """G9.1 an unmoved accept leaves prs/U1/ACCEPTED.json holding sha (the new main), at, tip, onto (main before the accept), moved false, gated null and branch `main`, and nothing else (U2 rule 6) — the session's accept leaves no record beside its message, one the dashboard misreads, or one that cannot say which branch it landed on."""
         old_main = self.git(self.main, "rev-parse", "main")
         tip = self.branch_tip()
         code, _, err = self.accept()
         self.assertEqual(code, 0, err)
         record = self.accepted_record()
-        self.assertEqual(sorted(record), ["at", "gated", "moved", "onto", "sha", "tip"])
-        self.assertEqual((record["sha"], record["tip"], record["onto"], record["moved"], record["gated"]),
-                         (self.git(self.main, "rev-parse", "main"), tip, old_main, False, None))
+        self.assertEqual(sorted(record), ["at", "branch", "gated", "moved", "onto", "sha", "tip"])
+        self.assertEqual((record["sha"], record["tip"], record["onto"], record["moved"], record["gated"], record.get("branch")),
+                         (self.git(self.main, "rev-parse", "main"), tip, old_main, False, None, "main"))
         self.assertIsNotNone(datetime.fromisoformat(record["at"]).tzinfo)
 
     def test_accept__a_merging_accept_records_onto_as_main_before_the_accept(self):
-        """G9.2 main moved by CHANGELOG.md, no record: ACCEPTED.json holds sha (the new main), the tip, onto the moved main (not the cut), moved true and gated false — the record would name the wrong target."""
+        """G9.2 main moved by CHANGELOG.md, no record: ACCEPTED.json holds sha (the new main), the tip, onto the moved main (not the cut), moved true, gated false and branch `main` (U2 rule 6) — the record would name the wrong target."""
         self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
         moved = self.git(self.main, "rev-parse", "main")
         tip = self.branch_tip()
         code, _, err = self.accept()
         self.assertEqual(code, 0, err)
         record = self.accepted_record()
-        self.assertEqual(sorted(record), ["at", "gated", "moved", "onto", "sha", "tip"])
-        self.assertEqual((record["sha"], record["tip"], record["onto"], record["moved"], record["gated"]),
-                         (self.git(self.main, "rev-parse", "main"), tip, moved, True, False))
+        self.assertEqual(sorted(record), ["at", "branch", "gated", "moved", "onto", "sha", "tip"])
+        self.assertEqual((record["sha"], record["tip"], record["onto"], record["moved"], record["gated"], record.get("branch")),
+                         (self.git(self.main, "rev-parse", "main"), tip, moved, True, False, "main"))
 
     def test_accept__a_message_in_another_units_folder_gets_the_accept_record_there(self):
         """G9.3 a --message in prs/U2/ leaves ACCEPTED.json in prs/U2/ and none in prs/U1/ — the record lands beside a message the accept never read."""
@@ -1836,6 +1836,904 @@ class DirectGatedTests(DirectCase):
         code, _, err = self.direct()
         self.assertEqual(code, 0, err)
         self.assertIn(f"tree {self.git(self.main, 'rev-parse', 'main^{tree}')}", prepared.stdout.splitlines())
+
+
+# ------------------------------------------------------------------ a project branch (PB-A rows, BEHAVIORS.md)
+
+PROJECT_BRANCH = "integration/sample"
+
+
+class DeclaredBaseCase(AcceptCase):
+    """The helpers a project's declaration needs; the declaration itself is each subclass's or test's."""
+
+    def given_declared(self, base, project="sample"):
+        """projects/<project>/robowright.json naming the main clone, its entry declaring `base`; None declares none."""
+        entry = {"name": "sample", "path": str(self.main), "origin": "git@example.invalid:sample.git"}
+        if base is not None:
+            entry["base"] = base
+        folder = self.projects / project
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "robowright.json").write_text(json.dumps({"project": project, "repos": [entry]}) + "\n")
+
+    def given_run_project(self, project):
+        """run.json's `project` set to `project` and baselined again."""
+        run = self.run_json()
+        run["project"] = project
+        (self.dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
+        done = subprocess.run([sys.executable, str(SESSION_STATE), str(self.dir), "adopt", "--by", "owner", "--reason", "fixture"],
+                              capture_output=True, text=True, env=self.env())
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def rev(self, branch):
+        """The id of refs/heads/<branch> in the main clone."""
+        return self.git(self.main, "rev-parse", "--verify", f"refs/heads/{branch}")
+
+    def assert_one_commit_on(self, branch, old):
+        """`branch` is exactly one commit past `old`, parented on it; returns that commit."""
+        new = self.rev(branch)
+        self.assertEqual(self.git(self.main, "rev-list", "--count", f"{old}..{new}"), "1")
+        self.assertEqual(self.git(self.main, "rev-parse", f"{new}^"), old)
+        return new
+
+
+class ProjectBranchCase(DeclaredBaseCase):
+    """Project `sample` declares integration/sample for the main clone: the project branch, one commit (PROJECT.md)
+    past the commit the session was first cut from; the session's branch rebased onto it; main one commit
+    (CHANGELOG.md) past that cut on its own. The main clone has main checked out, and nothing holds the project branch."""
+
+    def setUp(self):
+        super().setUp()
+        self.git(self.main, "switch", "-q", "-c", PROJECT_BRANCH)
+        self.commit(self.main, "PROJECT.md", "project: the sample project's first commit")
+        self.git(self.main, "switch", "-q", "main")
+        self.git(self.worktree, "rebase", "-q", PROJECT_BRANCH)
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit on main the project branch never saw")
+        self.given_session(phase="done")
+        self.given_declared(PROJECT_BRANCH)
+
+
+class ProjectBranchAcceptTests(ProjectBranchCase):
+    """PB-A1 to PB-A4 · a line carrying --onto=integration/sample lands the session on the project branch, which nothing
+    holds, and leaves main and the main clone alone."""
+
+    def setUp(self):
+        super().setUp()
+        self.old_project = self.rev(PROJECT_BRANCH)
+        self.old_main = self.rev("main")
+        self.code, self.out, self.err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+    def test_accept__onto_the_project_branch_lands_one_commit_on_its_old_id(self):
+        """PB-A1 integration/sample gains exactly one commit, parented on its old id — the unit lands on main, or replays or drops the project's commits (U1 rule 6)."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assert_one_commit_on(PROJECT_BRANCH, self.old_project)
+
+    def test_accept__onto_the_project_branch_leaves_main_and_the_main_clones_files_alone(self):
+        """PB-A2 main keeps its id, and the main clone stays on main with its own files and a clean status — an accept onto a project branch moves the base ref, or rewrites the Owner's checkout (U1 rule 6)."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertEqual(self.rev("main"), self.old_main)
+        self.assertEqual(self.git(self.main, "symbolic-ref", "--short", "HEAD"), "main")
+        self.assertEqual(self.git(self.main, "status", "--porcelain"), "")
+        self.assertEqual(sorted(p.name for p in self.main.iterdir() if p.name != ".git"), ["CHANGELOG.md", "README.md"])
+
+    def test_accept__onto_the_project_branch_records_the_landed_commit_as_accepted(self):
+        """PB-A3 run.json.accepted.sha is integration/sample's new id — the session reads accepted on a commit no branch the line named holds (U1 rule 6)."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertEqual(self.run_json()["accepted"]["sha"], self.rev(PROJECT_BRANCH))
+
+    def test_accept__onto_the_project_branch_says_the_tree_is_identical(self):
+        """PB-A4 the output carries `tree-identical: yes` — the check reads the main clone's HEAD, compares main's tree, and exits 1 on a clean accept (U1 rule 6)."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertTrue(any(line.startswith("tree-identical: yes") for line in self.out.splitlines()), self.out)
+
+
+class ProjectBranchPreflightTests(ProjectBranchCase):
+    """PB-A5 to PB-A10 · the main clone's clean check plays no part on an unheld target, and --onto is held to the
+    branch-name check and to an existing branch before anything is read from the session."""
+
+    def test_accept__onto_an_unheld_project_branch_ignores_an_untracked_file_in_the_main_clone(self):
+        """PB-A5 an untracked draft.txt in the main clone does not refuse the accept, and stays — the Owner must clean a checkout the accept never touches (U1 rule 7; D13)."""
+        (self.main / "draft.txt").write_text("a draft the Owner keeps in the main clone\n")
+        old = self.rev(PROJECT_BRANCH)
+
+        code, _, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assert_one_commit_on(PROJECT_BRANCH, old)
+        self.assertTrue((self.main / "draft.txt").is_file())
+
+    def test_accept__refused_onto_invalid_for_a_name_the_branch_name_check_refuses(self):
+        """PB-A6 --onto= -x, a..b, x@{-1} or empty is refused onto-invalid with nothing changed — a name git reads as a flag, a range or a reflog entry reaches git as the Owner (U1 rule 8; D12; assumed Q7 for the empty value)."""
+        for value in ("-x", "a..b", "x@{-1}", ""):
+            with self.subTest(onto=value):
+                self.assert_refused("onto-invalid", f"--onto={value}")
+
+    def test_accept__onto_invalid_is_refused_before_run_json_is_read(self):
+        """PB-A7 with run.json at end-of-stack, --onto=a..b is refused onto-invalid, not phase-not-done — the name is checked only after session text is read (U1 rule 8)."""
+        self.given_session(phase="end-of-stack")
+
+        self.assert_refused("onto-invalid", "--onto=a..b")
+
+    def test_accept__refused_onto_missing_for_a_branch_no_repository_holds(self):
+        """PB-A8 --onto=integration/missing is refused onto-missing with nothing changed — accept creates the branch, or fails later with something written (U1 rule 8, assumed Q9)."""
+        self.assert_refused("onto-missing", "--onto=integration/missing")
+
+    def test_accept__refused_onto_missing_for_a_name_only_a_tag_holds(self):
+        """PB-A9 a tag release/sample and no such branch: --onto=release/sample is refused onto-missing — the tag's commit is read as the target, or a branch is made beside it (U1 rule 8; the refs/heads/ invariant; assumed Q9)."""
+        self.git(self.main, "tag", "release/sample", "main")
+
+        self.assert_refused("onto-missing", "--onto=release/sample")
+
+    def test_accept__onto_missing_is_refused_before_run_json_is_read(self):
+        """PB-A10 with run.json at end-of-stack, --onto=integration/missing is refused onto-missing, not phase-not-done — the branch is looked for only after session text is read (U1 rule 8, assumed Q9)."""
+        self.given_session(phase="end-of-stack")
+
+        self.assert_refused("onto-missing", "--onto=integration/missing")
+
+
+class ProjectBranchMismatchTests(ProjectBranchCase):
+    """PB-A11, PB-A12, PB-A14, PB-A20 · a line that disagrees with the project's declaration refuses onto-mismatch, exit
+    2, with the target, run.json and the unit folder unchanged."""
+
+    def test_accept__refused_onto_mismatch_when_a_declaring_projects_line_carries_no_onto(self):
+        """PB-A11 no --onto, with integration/sample declared, is refused onto-mismatch — a forgotten --onto lands the project's unit on main (U1 rule 9; D10)."""
+        self.assert_refused("onto-mismatch")
+
+    def test_accept__refused_onto_mismatch_when_the_line_names_main_over_the_declared_base(self):
+        """PB-A12 --onto=main, with integration/sample declared, is refused onto-mismatch — a line naming the base ref lands a project's unit there (U1 rule 9)."""
+        self.assert_refused("onto-mismatch", "--onto=main")
+
+    def test_accept__refused_onto_mismatch_after_the_declaration_was_edited_to_another_base(self):
+        """PB-A14 robowright.json edited to declare release/sample, a branch too: the line's --onto=integration/sample is refused onto-mismatch — an edit to a file a session can write redirects, or is ignored by, the Owner's line (U1 rule 9; D10)."""
+        self.git(self.main, "branch", "release/sample", "main")
+        self.given_declared("release/sample")
+
+        self.assert_refused("onto-mismatch", f"--onto={PROJECT_BRANCH}")
+
+    def test_accept__refused_onto_mismatch_when_the_declared_base_fails_the_branch_name_check(self):
+        """PB-A20 a declared base of a..b and no --onto is refused onto-mismatch — a declaration out of shape reads as none, and the unit lands on main (D12; D10's why; assumed Q6)."""
+        self.given_declared("a..b")
+
+        self.assert_refused("onto-mismatch")
+
+
+class NoDeclarationOntoTests(DeclaredBaseCase):
+    """PB-A13, PB-A15 · a project that declares no base takes no --onto (D10, a Planner clause: Q10)."""
+
+    def setUp(self):
+        super().setUp()
+        self.git(self.main, "branch", PROJECT_BRANCH, "main")
+
+    def test_accept__refused_onto_mismatch_when_a_project_declaring_none_names_a_branch(self):
+        """PB-A13 --onto=integration/sample, with no declaration, is refused onto-mismatch — a line lands a project's unit on a branch its project never declared (U1 rule 9; D10, Q10)."""
+        self.assert_refused("onto-mismatch", f"--onto={PROJECT_BRANCH}")
+
+    def test_accept__refused_onto_mismatch_when_a_project_declaring_none_names_main(self):
+        """PB-A15 --onto=main, with no declaration, is refused onto-mismatch — the line's form differs by project with no rule for when (D10: "the line must carry no --onto", Q10)."""
+        self.assert_refused("onto-mismatch", "--onto=main")
+
+
+class StandaloneSessionTests(DeclaredBaseCase):
+    """PB-A16, PB-A17 · a session in no project folder: projects/sample removed, the main clone named by projects/keeper,
+    which declares none; a branch integration/sample at main."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(self.projects / "sample")
+        self.given_declared(None, project="keeper")
+        self.git(self.main, "branch", PROJECT_BRANCH, "main")
+
+    def test_accept__refused_onto_mismatch_when_a_standalone_sessions_line_names_a_branch(self):
+        """PB-A16 --onto=integration/sample for a standalone session is refused onto-mismatch — a session no project declares for lands wherever its line says (D10, Q10)."""
+        self.assert_refused("onto-mismatch", f"--onto={PROJECT_BRANCH}")
+
+    def test_accept__a_standalone_session_with_no_onto_lands_on_main_as_today(self):
+        """PB-A17 with no --onto, the standalone session lands one commit on main and says `tree-identical: yes` — a session in no project folder is refused for want of a declaration (D10; U1 rule 11)."""
+        old_main = self.rev("main")
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assert_one_commit_on("main", old_main)
+        self.assertTrue(any(line.startswith("tree-identical: yes") for line in out.splitlines()), out)
+
+
+class AsTodayEdgeTests(DeclaredBaseCase):
+    """PB-A22, PB-A23 · a project with no declared base, accepted with no --onto, lands on the checked-out branch on two spellings the
+    fixture's resolved paths hide: a session folder named through a link, and a tag named like the checked-out branch."""
+
+    def test_accept__a_session_folder_named_through_a_linked_root_is_accepted_as_today(self):
+        """PB-A22 the session folder spelled through a link to the sessions root, no declaration, no --onto: exit 0 and main one commit ahead — the declaration's reader refuses the link and the accept is refused onto-mismatch (U1 rule 11; gate F1)."""
+        linked = self.root / "linked-sessions"
+        linked.symlink_to(self.dir.parent)
+        old_main = self.rev("main")
+        self.dir = linked / self.dir.name
+
+        code, _, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assert_one_commit_on("main", old_main)
+
+    def test_accept__a_tag_named_like_the_checked_out_branch_is_accepted_as_today(self):
+        """PB-A23 a tag `main` beside the checked-out branch main, no declaration, no --onto: exit 0 and the branch main one commit ahead — `symbolic-ref --short` prints heads/main, and the target is read as a branch that does not exist (U1 rule 11; gate F2)."""
+        self.git(self.main, "tag", "main", "main")
+        old_main = self.rev("main")
+
+        code, _, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assert_one_commit_on("main", old_main)
+
+
+class RunJsonProjectTests(DeclaredBaseCase):
+    """PB-A18, PB-A19 · the session's project is run.json.project when that is a non-empty string: the folder's group
+    `sample` declares integration/sample, run.json names `other`, which declares team-a/epic_1; both branches at main."""
+
+    def setUp(self):
+        super().setUp()
+        self.git(self.main, "branch", PROJECT_BRANCH, "main")
+        self.git(self.main, "branch", "team-a/epic_1", "main")
+        self.given_declared(PROJECT_BRANCH)
+        self.given_declared("team-a/epic_1", project="other")
+        self.given_run_project("other")
+
+    def test_accept__run_json_project_picks_the_declaration_and_the_line_lands_there(self):
+        """PB-A18 --onto=team-a/epic_1 is accepted, team-a/epic_1 gains one commit on its old id, and integration/sample keeps its id — the folder's group overrides run.json's project, and the line naming that project's branch is refused (U1 rule 10; D11)."""
+        old_epic, old_project = self.rev("team-a/epic_1"), self.rev(PROJECT_BRANCH)
+
+        code, _, err = self.accept("--onto=team-a/epic_1")
+
+        self.assertEqual(code, 0, err)
+        self.assert_one_commit_on("team-a/epic_1", old_epic)
+        self.assertEqual(self.rev(PROJECT_BRANCH), old_project)
+
+    def test_accept__run_json_project_over_the_folder_group_refuses_the_groups_branch(self):
+        """PB-A19 --onto=integration/sample, the folder group's declaration, is refused onto-mismatch — two readers of a session's project disagree, and the line is compared with the wrong declaration (U1 rule 10; D11)."""
+        self.assert_refused("onto-mismatch", f"--onto={PROJECT_BRANCH}")
+
+
+
+# ------------------------------------------------------------------ the target named wherever it is held (PB-A24 on)
+
+# `main` used as a word: not inside a longer name or a path segment, and not `main clone`, the checkout's name.
+MAIN_WORD = re.compile(r"(?<![\w.-])main(?![\w.-]| clone)")
+FOLLOW_UP = "follow-up build"
+NEWS_SUBJECT = "news: a commit on the project branch the session never saw"
+HOLDER = "sample-project"
+
+
+def lines_naming_main(text: str, root: Path) -> list:
+    """The lines of `text` that use `main` as a word, once the scratch root's path is taken out of them."""
+    return [line for line in text.splitlines() if MAIN_WORD.search(line.replace(str(root), "<root>"))]
+
+
+class TargetCase(DeclaredBaseCase):
+    """The helpers the target's holders need: a project branch moved by hand, a linked worktree holding it, a git that
+    moves it as another process would, and the lines a refusal or an accept prints."""
+
+    def given_project_branch(self):
+        """ProjectBranchCase's fixture, for a case that cannot inherit it: integration/sample one commit (PROJECT.md) past
+        main, the session's branch rebased onto it, main one commit (CHANGELOG.md) past the cut on its own, and the
+        project declaring integration/sample. Returns the cut."""
+        cut = self.rev("main")
+        self.git(self.main, "switch", "-q", "-c", PROJECT_BRANCH)
+        self.commit(self.main, "PROJECT.md", "project: the sample project's first commit")
+        self.git(self.main, "switch", "-q", "main")
+        self.git(self.worktree, "rebase", "-q", PROJECT_BRANCH)
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit on main the project branch never saw")
+        self.given_session(phase="done")
+        self.given_declared(PROJECT_BRANCH)
+        return cut
+
+    def given_project_branch_commit(self, name, subject):
+        """One commit on integration/sample writing `name`, made while nothing holds it; returns the branch's new id."""
+        self.git(self.main, "switch", "-q", PROJECT_BRANCH)
+        self.commit(self.main, name, subject)
+        self.git(self.main, "switch", "-q", "main")
+        return self.rev(PROJECT_BRANCH)
+
+    def given_holder(self):
+        """A linked worktree of the main clone, <root>/sample-project, with integration/sample checked out."""
+        self.holder = self.root / HOLDER
+        self.git(self.main, "worktree", "add", "-q", str(self.holder), PROJECT_BRANCH)
+        return self.holder
+
+    def given_target_moves_before_the_write(self, branch=PROJECT_BRANCH):
+        """The first `update-ref` accept.sh runs first moves `branch` to a child of its id, as another process would
+        between accept's read and its write; returns that child."""
+        old = self.rev(branch)
+        other = self.git(self.main, "commit-tree", f"{old}^{{tree}}", "-p", old, "-m", "project: a commit another process made")
+        mark = self.root / "move-once"
+        mark.write_text("")
+        (self.root / "bin" / "git").write_text(RECORDING_GIT.replace(f"exec {REAL_GIT}", f"""case " $* " in
+  *" update-ref "*) if [ -f {shlex.quote(str(mark))} ]; then
+    rm -f {shlex.quote(str(mark))}
+    {REAL_GIT} -C {shlex.quote(str(self.main))} update-ref refs/heads/{branch} {other}
+  fi ;;
+esac
+exec {REAL_GIT}"""))
+        return other
+
+    def files(self, where):
+        """The names in the checkout `where`, but its .git."""
+        return sorted(p.name for p in Path(where).iterdir() if p.name != ".git")
+
+    def refusal_line(self, err, name):
+        """The one stderr line carrying `refused: <name>: `."""
+        lines = [line for line in err.splitlines() if f"refused: {name}: " in line]
+        self.assertEqual(len(lines), 1, err)
+        return lines[0]
+
+
+class MainTargetOutputTests(TargetCase):
+    """PB-A24 to PB-A26 · on a target called main with no --onto, the lines that name it are exactly those below, and
+    no other line names it (U2 rule 5); and an unmoved accept prints `recorded:`."""
+
+    def test_accept__an_unmoved_accept_on_main_names_main_only_in_todays_two_lines(self):
+        """PB-A24 the lines naming main are exactly `integrated: <squash> on main in <main clone>` and `tree-identical: yes (main has <tree>, the tree of <branch> at <tip>)`, and none on stderr — renaming the target in the output changes every accept onto main (U2 rule 5)."""
+        tip = self.branch_tip()
+        tip_tree = self.git(self.main, "rev-parse", f"{tip}^{{tree}}")
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        squash = self.rev("main")
+        self.assertEqual(lines_naming_main(out, self.root),
+                         [f"integrated: {squash} on main in {self.main}",
+                          f"tree-identical: yes (main has {tip_tree}, the tree of {BRANCH} at {tip})"])
+        self.assertEqual(lines_naming_main(err, self.root), [])
+
+    def test_accept__an_unmoved_session_accept_prints_the_path_it_recorded(self):
+        """PB-A25 an unmoved session accept prints the line `recorded: <unit folder>/ACCEPTED.json` — the Owner is not told where the accept record went (U2 rule 11; D22)."""
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"recorded: {self.unit_folder / 'ACCEPTED.json'}", out.splitlines())
+
+    def test_accept__main_dirty_on_main_reads_as_today(self):
+        """PB-A26 an untracked file in the main clone, holding main, is refused with the line `... main fast-forwards only over a clean tree` — the refusal text changes for a project with no declaration (U2 rule 5)."""
+        (self.main / "draft.txt").write_text("a draft the Owner keeps in the main clone\n")
+
+        err = self.assert_refused("main-dirty")
+
+        self.assertEqual(self.refusal_line(err, "main-dirty"),
+                         f"refused: main-dirty: {self.main} has uncommitted or untracked files: main fast-forwards only over a clean tree")
+
+
+class MainMovedOutputTests(TargetCase):
+    """PB-A27 to PB-A30 · main moved by CHANGELOG.md after the cut, no --onto: the moved accept's lines that name the
+    target are exactly those below (U2 rule 5)."""
+
+    def setUp(self):
+        super().setUp()
+        self.cut = self.rev("main")
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+
+    def test_accept__a_moved_accept_on_main_names_main_only_in_todays_two_lines(self):
+        """PB-A27 with no record, the lines naming main are exactly `integrated: <squash> on main in <main clone>` and `main moved: 1 commit since <cut>` — a moved accept onto main prints other words (U2 rule 5)."""
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(lines_naming_main(out, self.root),
+                         [f"integrated: {self.rev('main')} on main in {self.main}", f"main moved: 1 commit since {self.cut}"])
+        self.assertEqual(lines_naming_main(err, self.root), [])
+
+    def test_accept__a_moved_accept_on_main_with_no_record_prints_todays_not_gated_line(self):
+        """PB-A28 with no record, the gated line is exactly `gated: NO: no record at <unit folder>/MERGED-TREE.json names the tree that landed with every gate passing; the merge was not gated` — the not-gated line on main prints other words (U2 rule 5)."""
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.the_gated_line(out, err),
+                         f"gated: NO: no record at {self.unit_folder / 'MERGED-TREE.json'} names the tree that landed with every "
+                         f"gate passing; the merge was not gated")
+
+    def test_accept__a_gated_accept_on_main_prints_todays_gated_line(self):
+        """PB-A29 with the gated record, the gated line is exactly `gated: yes: <path> says every gate it lists passed on the tree that landed, onto main at its id before the accept, from the tip accepted` — the gated line on main prints other words (U2 rule 5)."""
+        path = self.given_merged_tree_record(self.gated_record())
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.the_gated_line(out, err),
+                         f"gated: yes: {path} says every gate it lists passed on the tree that landed, onto main at its id "
+                         f"before the accept, from the tip accepted")
+
+    def test_accept__a_different_patch_id_on_main_reads_as_today(self):
+        """PB-A30 main making the session's title.txt edit identically prints exactly `patch-id: DIFFERENT (main <id>, <branch> <id>): read git show <squash> against the branch` — the differing patch-id line on main prints other words (U2 rule 5)."""
+        self.commit(self.main, "title.txt", FIRST_SUBJECT)
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        squash = self.rev("main")
+        lines = [line for line in out.splitlines() if line.startswith("patch-id:")]
+        self.assertEqual(len(lines), 1, out)
+        self.assertRegex(lines[0], rf"^patch-id: DIFFERENT \(main [0-9a-f]{{40}}, {re.escape(BRANCH)} [0-9a-f]{{40}}\): "
+                                   rf"read git show {squash} against the branch$")
+
+
+class SessionConflictNextStepTests(TargetCase):
+    """PB-A31 · the session form's conflict refusal on main names the follow-up build cut from the target, and tells the
+    finished session nothing about a rebase (U2 rule 12; D19)."""
+
+    def test_accept__a_conflict_on_main_names_a_follow_up_build_cut_from_main_and_no_rebase(self):
+        """PB-A31 main adding list.txt with its own text is refused range-conflicts, nothing written, and the line names a follow-up build cut from main and says nothing of a rebase — the Owner is told to rebase a finished session, which no transition allows (U2 rule 12; D19; assumed Q3, Q4)."""
+        self.commit(self.main, CONFLICTING, "list: main's own list")
+
+        err = self.assert_refused("range-conflicts")
+
+        line = self.refusal_line(err, "range-conflicts")
+        self.assertIn(FOLLOW_UP, line)
+        self.assertIn("cut from main", line)
+        self.assertNotRegex(line, r"(?i)rebase")
+
+
+class ProjectBranchOutputTests(ProjectBranchCase, TargetCase):
+    """PB-A32 to PB-A34 · an unmoved accept onto integration/sample, which nothing holds: the lines name the branch, no
+    line names main, and the accept record says where it landed."""
+
+    def test_accept__an_unmoved_accept_onto_the_project_branch_names_it_in_both_lines(self):
+        """PB-A32 the output carries `integrated: <squash> on integration/sample in <main clone>` and `tree-identical: yes (integration/sample has <tree>, the tree of <branch> at <tip>)` — the Owner reads a landing on main (U2 rule 5; D14)."""
+        tip = self.branch_tip()
+        tip_tree = self.git(self.main, "rev-parse", f"{tip}^{{tree}}")
+
+        code, out, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        lines = out.splitlines()
+        self.assertIn(f"integrated: {self.rev(PROJECT_BRANCH)} on {PROJECT_BRANCH} in {self.main}", lines)
+        self.assertIn(f"tree-identical: yes ({PROJECT_BRANCH} has {tip_tree}, the tree of {BRANCH} at {tip})", lines)
+
+    def test_accept__an_unmoved_accept_onto_the_project_branch_names_main_in_no_line(self):
+        """PB-A33 no line of stdout or stderr uses main as a word, but for `main clone` — a line still names main as the target (U2 rule 5; D14; assumed Q2)."""
+        code, out, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(lines_naming_main(out + err, self.root), [])
+
+    def test_accept__an_accept_onto_the_project_branch_records_the_branch(self):
+        """PB-A34 ACCEPTED.json holds sha, at, tip, onto, moved, gated and branch `integration/sample`, with sha its new id and onto its old one — the roster and the dashboard cannot say where the unit landed (U2 rule 6; D15)."""
+        old = self.rev(PROJECT_BRANCH)
+
+        code, _, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        record = self.accepted_record()
+        self.assertEqual(sorted(record), ["at", "branch", "gated", "moved", "onto", "sha", "tip"])
+        self.assertEqual((record.get("branch"), record["sha"], record["onto"], record["moved"]),
+                         (PROJECT_BRANCH, self.rev(PROJECT_BRANCH), old, False))
+
+
+class ProjectBranchMovedOutputTests(ProjectBranchCase, TargetCase):
+    """PB-A35 to PB-A40 · integration/sample gained NEWS.md after the session was rebased onto it, and nothing holds it:
+    the merging accept's lines name integration/sample, and none names main."""
+
+    def setUp(self):
+        super().setUp()
+        self.cut = self.rev(PROJECT_BRANCH)
+        self.moved = self.given_project_branch_commit("NEWS.md", NEWS_SUBJECT)
+
+    def project_record(self):
+        """The gated record for this accept: the test's own merge-tree of integration/sample and the tip, its id, the tip."""
+        merged = self.git(self.main, "merge-tree", "--write-tree", "--no-messages", PROJECT_BRANCH, BRANCH).splitlines()[0]
+        return self.gated_record(tree=merged, onto=self.moved)
+
+    def test_accept__a_moved_project_branch_says_how_far_it_moved_by_its_name(self):
+        """PB-A35 the output carries `integration/sample moved: 1 commit since <cut>` — the Owner reads `main moved` for a branch main never was (U2 rule 5's example; D14)."""
+        code, out, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"{PROJECT_BRANCH} moved: 1 commit since {self.cut}", out.splitlines())
+
+    def test_accept__a_moved_project_branch_accept_names_main_in_no_line(self):
+        """PB-A36 no line of stdout or stderr uses main as a word, but for `main clone` — `main moved:` survives on a project branch (U2 rule 5: "no line of that accept uses `main` as the name of the target"; assumed Q2)."""
+        code, out, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(lines_naming_main(out + err, self.root), [])
+
+    def test_accept__a_moved_project_branch_prints_the_patch_id_line(self):
+        """PB-A37 the output carries one `patch-id: same` line — the merging accept onto a project branch says nothing of whether the landed diff is the reviewed one (U2 rule 5's example)."""
+        code, out, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len([line for line in out.splitlines() if line.startswith("patch-id: same")]), 1, out)
+
+    def test_accept__a_gated_record_onto_the_project_branch_prints_a_gated_line_naming_it(self):
+        """PB-A38 a gated record for integration/sample's id and the merged tree prints one `gated: yes` line saying `onto integration/sample at its id before the accept` — the gated line names main, or reads not gated (U2 rule 5's example; D14; assumed Q1)."""
+        self.given_merged_tree_record(self.project_record())
+
+        code, out, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        line = self.the_gated_line(out, err)
+        self.assertTrue(line.startswith("gated: yes"), line)
+        self.assertIn(f"onto {PROJECT_BRANCH} at its id before the accept", line)
+
+    def test_accept__a_different_patch_id_on_the_project_branch_names_it(self):
+        """PB-A39 integration/sample making the session's title.txt edit identically prints `patch-id: DIFFERENT (integration/sample <id>, <branch> <id>): ...` — the line names main as the branch the squash's diff was read against (U2 rule 5; D14)."""
+        self.given_project_branch_commit("title.txt", FIRST_SUBJECT)
+
+        code, out, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        lines = [line for line in out.splitlines() if line.startswith("patch-id:")]
+        self.assertEqual(len(lines), 1, out)
+        self.assertRegex(lines[0], rf"^patch-id: DIFFERENT \({re.escape(PROJECT_BRANCH)} [0-9a-f]{{40}}, {re.escape(BRANCH)} "
+                                   rf"[0-9a-f]{{40}}\): ")
+
+    def test_accept__a_moved_project_branch_records_the_branch_and_its_moved_id(self):
+        """PB-A40 ACCEPTED.json holds branch `integration/sample`, onto its moved id, moved true, gated false — the record names main, or the cut, as the target (U2 rule 6; D15)."""
+        code, _, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        record = self.accepted_record()
+        self.assertEqual((record.get("branch"), record["onto"], record["moved"], record["gated"]), (PROJECT_BRANCH, self.moved, True, False))
+
+
+class ProjectBranchConflictTests(ProjectBranchCase, TargetCase):
+    """PB-A41 · integration/sample gained its own list.txt after the session was rebased onto it."""
+
+    def test_accept__a_conflict_on_the_project_branch_names_a_follow_up_build_cut_from_it_and_no_rebase(self):
+        """PB-A41 accept --onto=integration/sample is refused range-conflicts, nothing written, and the line names integration/sample, a follow-up build cut from integration/sample, and no rebase — the Owner is told to rebase a finished session (U2 rule 12; D19; D14; assumed Q4)."""
+        self.given_project_branch_commit(CONFLICTING, "list: the project's own list")
+
+        err = self.assert_refused("range-conflicts", f"--onto={PROJECT_BRANCH}")
+
+        line = self.refusal_line(err, "range-conflicts")
+        self.assertIn(FOLLOW_UP, line)
+        self.assertIn(f"cut from {PROJECT_BRANCH}", line)
+        self.assertNotRegex(line, r"(?i)rebase")
+
+
+class MainCloneHolderTests(ProjectBranchCase, TargetCase):
+    """PB-A42 to PB-A45 · the main clone has integration/sample checked out: it lands through the main clone's
+    clean check and a fast-forward there (U2 rule 2; D13)."""
+
+    def setUp(self):
+        super().setUp()
+        self.git(self.main, "switch", "-q", PROJECT_BRANCH)
+
+    def test_accept__onto_a_branch_the_main_clone_holds_lands_there_and_its_files_are_the_landed_tree(self):
+        """PB-A42 --onto=integration/sample: one commit on its old id, the main clone still on it at the new id with a clean status and the landed tree's files, main unchanged — the main clone's HEAD moves under its files, or main moves (U2 rule 2)."""
+        old, old_main = self.rev(PROJECT_BRANCH), self.rev("main")
+
+        code, _, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        new = self.assert_one_commit_on(PROJECT_BRANCH, old)
+        self.assertEqual(self.git(self.main, "symbolic-ref", "HEAD"), f"refs/heads/{PROJECT_BRANCH}")
+        self.assertEqual(self.git(self.main, "rev-parse", "HEAD"), new)
+        self.assertEqual(self.git(self.main, "status", "--porcelain"), "")
+        self.assertEqual(self.files(self.main), ["PROJECT.md", "README.md", "list.txt", "title.txt"])
+        self.assertEqual(self.rev("main"), old_main)
+
+    def test_accept__onto_a_branch_the_main_clone_holds_is_refused_main_dirty_over_an_untracked_file(self):
+        """PB-A43 an untracked draft.txt in the main clone, which holds the target, is refused main-dirty with nothing changed — a fast-forward runs over the Owner's files (U2 rule 2)."""
+        (self.main / "draft.txt").write_text("a draft the Owner keeps in the main clone\n")
+
+        self.assert_refused("main-dirty", f"--onto={PROJECT_BRANCH}")
+
+    def test_accept__main_dirty_on_a_held_project_branch_names_the_branch(self):
+        """PB-A44 that refusal's line is `refused: main-dirty: <main clone> has uncommitted or untracked files: integration/sample fast-forwards only over a clean tree` — the refusal names main for a branch main is not (U2 rule 5; D14: "the refusal texts name the branch")."""
+        (self.main / "draft.txt").write_text("a draft the Owner keeps in the main clone\n")
+
+        err = self.assert_refused("main-dirty", f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(self.refusal_line(err, "main-dirty"),
+                         f"refused: main-dirty: {self.main} has uncommitted or untracked files: {PROJECT_BRANCH} fast-forwards "
+                         f"only over a clean tree")
+
+
+
+class LinkedHolderTests(ProjectBranchCase, TargetCase):
+    """PB-A46 to PB-A53 · a linked worktree of the main clone, <root>/sample-project, holds integration/sample: the accept
+    lands there, after that worktree passes owner_git.py worktree and is clean (U2 rule 3; D13)."""
+
+    def setUp(self):
+        super().setUp()
+        self.given_holder()
+
+    def holder_state(self):
+        """What a refusal must leave alone in the holder: its HEAD, its status and PROJECT.md's bytes."""
+        return (self.git(self.holder, "rev-parse", "HEAD"), self.git(self.holder, "status", "--porcelain"),
+                (self.holder / "PROJECT.md").read_bytes())
+
+    def test_accept__onto_a_branch_a_linked_worktree_holds_lands_one_commit_there(self):
+        """PB-A46 exit 0; integration/sample one commit past its old id; the holder still on it, its HEAD the new id — accept dies on a held branch, or moves its HEAD without its files (U2 rule 3)."""
+        old = self.rev(PROJECT_BRANCH)
+
+        code, _, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        new = self.assert_one_commit_on(PROJECT_BRANCH, old)
+        self.assertEqual(self.git(self.holder, "symbolic-ref", "HEAD"), f"refs/heads/{PROJECT_BRANCH}")
+        self.assertEqual(self.git(self.holder, "rev-parse", "HEAD"), new)
+
+    def test_accept__the_holders_files_are_the_landed_tree_and_its_status_is_empty(self):
+        """PB-A47 the holder's files are PROJECT.md, README.md, list.txt and title.txt, and `git status --porcelain` there prints nothing — update-ref moved the branch under the holder, which now shows the session's work as staged deletions (U2 rule 3; D13's measurement)."""
+        code, _, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.files(self.holder), ["PROJECT.md", "README.md", "list.txt", "title.txt"])
+        self.assertEqual(self.git(self.holder, "status", "--porcelain"), "")
+
+    def test_accept__onto_a_held_branch_leaves_main_and_the_main_clone_alone(self):
+        """PB-A48 main keeps its id; the main clone stays on main, clean, with CHANGELOG.md and README.md — the landing runs in the main clone (U2 rule 3; the invariant "the base ref's id does not change")."""
+        old_main = self.rev("main")
+
+        code, _, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rev("main"), old_main)
+        self.assertEqual(self.git(self.main, "symbolic-ref", "HEAD"), "refs/heads/main")
+        self.assertEqual(self.git(self.main, "status", "--porcelain"), "")
+        self.assertEqual(self.files(self.main), ["CHANGELOG.md", "README.md"])
+
+    def test_accept__an_uncommitted_edit_in_the_holder_is_refused_onto_dirty_and_kept(self):
+        """PB-A49 PROJECT.md edited and not committed in the holder is refused onto-dirty, nothing changed, the holder's edit kept — the fast-forward runs over work in the other checkout (U2 rule 3)."""
+        (self.holder / "PROJECT.md").write_text("an edit nobody committed\n")
+        before = self.holder_state()
+
+        self.assert_refused("onto-dirty", f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(self.holder_state(), before)
+
+    def test_accept__an_untracked_file_in_the_holder_is_refused_onto_dirty_and_kept(self):
+        """PB-A50 an untracked draft.txt in the holder is refused onto-dirty, nothing changed, the draft kept — the landed tree is checked out over a file the accept never looked at (U2 rule 3)."""
+        (self.holder / "draft.txt").write_text("a draft in the project checkout\n")
+        before = self.holder_state()
+
+        self.assert_refused("onto-dirty", f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(self.holder_state(), before)
+        self.assertTrue((self.holder / "draft.txt").is_file())
+
+    def test_accept__onto_dirty_names_the_holder_and_the_branch(self):
+        """PB-A51 the onto-dirty line names the holder's path and integration/sample — the Owner cannot tell which checkout to clean (D14: "the refusal texts name the branch"; assumed Q6)."""
+        (self.holder / "draft.txt").write_text("a draft in the project checkout\n")
+
+        err = self.assert_refused("onto-dirty", f"--onto={PROJECT_BRANCH}")
+
+        line = self.refusal_line(err, "onto-dirty")
+        self.assertIn(str(self.holder), line)
+        self.assertIn(PROJECT_BRANCH, line)
+
+    def test_accept__a_holder_whose_git_file_names_another_repository_is_refused_as_the_worktree_check_refuses(self):
+        """PB-A52 the holder's .git pointing into another clone is refused worktree-foreign-gitdir, nothing changed, and that clone's main does not move — git runs as the Owner in a checkout whose config another repository holds (U2 rule 3: "refuses as that check does")."""
+        decoy = self.root / "decoy"
+        decoy.mkdir()
+        self.git(decoy, "init", "-q", "-b", "main")
+        self.git(decoy, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "decoy")
+        self.git(decoy, "worktree", "add", "-q", "-b", PROJECT_BRANCH, str(self.root / "decoy-wt"), "main")
+        decoy_main = self.git(decoy, "rev-parse", "main")
+        (self.holder / ".git").write_text((self.root / "decoy-wt" / ".git").read_text())
+
+        self.assert_refused("worktree-foreign-gitdir", f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(self.git(decoy, "rev-parse", "main"), decoy_main)
+
+    def test_accept__an_untracked_file_in_the_main_clone_does_not_refuse_a_linked_holders_accept(self):
+        """PB-A53 an untracked draft.txt in the main clone, which does not hold the target: exit 0, the branch one commit ahead, the draft kept — the Owner must clean a checkout the accept never touches (D13; assumed Q5)."""
+        (self.main / "draft.txt").write_text("a draft the Owner keeps in the main clone\n")
+        old = self.rev(PROJECT_BRANCH)
+
+        code, _, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assert_one_commit_on(PROJECT_BRANCH, old)
+        self.assertTrue((self.main / "draft.txt").is_file())
+
+
+class ConcurrentMoveTests(ProjectBranchCase, TargetCase):
+    """PB-A54, PB-A55 · nothing holds integration/sample, and another process moves it between accept's read of its id
+    and accept's write (U2 rule 4; D13)."""
+
+    def setUp(self):
+        super().setUp()
+        self.other = self.given_target_moves_before_the_write()
+
+    def test_accept__a_target_moved_between_read_and_write_keeps_the_other_processs_commit(self):
+        """PB-A54 the accept ends nonzero and integration/sample is at the other process's commit — update-ref without the old id overwrites a commit made meanwhile (U2 rule 4)."""
+        code, _, err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertNotEqual(code, 0, err)
+        self.assertEqual(self.rev(PROJECT_BRANCH), self.other)
+
+    def test_accept__a_target_moved_between_read_and_write_records_nothing_as_accepted(self):
+        """PB-A55 run.json has no accepted and the unit folder no ACCEPTED.json — the session reads accepted on a commit no branch holds (U2 rule 4: "nothing is recorded as accepted")."""
+        self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertIsNone(self.run_json().get("accepted"))
+        self.assertFalse((self.unit_folder / "ACCEPTED.json").exists())
+
+
+class DirectMainOutputTests(DirectCase, TargetCase):
+    """PB-A56 to PB-A59 · --direct on main with no --onto: the lines that name the target are exactly those below
+    (U2 rules 5 and 12)."""
+
+    def test_direct__an_unmoved_accept_on_main_names_main_only_in_todays_two_lines(self):
+        """PB-A56 the lines naming main are exactly `integrated: <squash> on main in <main clone>` and `main at the base: <squash> carries the tree of <branch> at <tip>` — a direct accept onto main prints other words (U2 rule 5)."""
+        code, out, err = self.direct()
+
+        self.assertEqual(code, 0, err)
+        squash = self.rev("main")
+        self.assertEqual(lines_naming_main(out, self.root),
+                         [f"integrated: {squash} on main in {self.main}", f"main at the base: {squash} carries the tree of {BRANCH} at {self.tip}"])
+        self.assertEqual(lines_naming_main(err, self.root), [])
+
+    def test_direct__a_moved_accept_on_main_names_main_only_in_todays_two_lines(self):
+        """PB-A57 main moved by CHANGELOG.md: the lines naming main are exactly the integrated line and `main moved: 1 commit since <base>` — a direct moved accept onto main prints other words (U2 rule 5)."""
+        self.given_main_moved()
+
+        code, out, err = self.direct()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(lines_naming_main(out, self.root),
+                         [f"integrated: {self.rev('main')} on main in {self.main}", f"main moved: 1 commit since {self.base}"])
+        self.assertEqual(lines_naming_main(err, self.root), [])
+
+
+
+class DirectProjectBranchCase(DirectCase, TargetCase):
+    """A direct build cut from integration/sample: TargetCase's project fixture, --base the project branch's tip, the
+    build's branch rebased onto it, main one commit (CHANGELOG.md) past the cut on its own, nothing holding
+    integration/sample, and projects/sample, the build's <project_dir>, declaring it."""
+
+    def setUp(self):
+        super().setUp()
+        self.cut = self.given_project_branch()
+        self.base = self.rev(PROJECT_BRANCH)
+        self.tip = self.branch_tip()
+
+
+class DirectProjectBranchAcceptTests(DirectProjectBranchCase):
+    """PB-A60 to PB-A64 · `--direct --onto=integration/sample` lands the build on the project branch (U2 rule 1)."""
+
+    def setUp(self):
+        super().setUp()
+        self.old_main = self.rev("main")
+        self.code, self.out, self.err = self.direct(f"--onto={PROJECT_BRANCH}")
+
+    def test_direct__onto_the_project_branch_lands_one_commit_with_the_tips_tree_on_its_old_id(self):
+        """PB-A60 integration/sample gains one commit parented on the base, its old id, with the tip's tree — the build lands on main, or replays the project's commits (U2 rule 1 with U1 rule 6)."""
+        self.assertEqual(self.code, 0, self.err)
+        new = self.assert_one_commit_on(PROJECT_BRANCH, self.base)
+        self.assertEqual(self.git(self.main, "rev-parse", f"{new}^{{tree}}"), self.git(self.main, "rev-parse", f"{self.tip}^{{tree}}"))
+
+    def test_direct__onto_the_project_branch_leaves_main_and_the_main_clone_alone(self):
+        """PB-A61 main keeps its id; the main clone stays on main, clean, with CHANGELOG.md and README.md — a direct accept onto a project branch moves the base ref (U2 rule 1 with U1 rule 6)."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertEqual(self.rev("main"), self.old_main)
+        self.assertEqual(self.git(self.main, "symbolic-ref", "HEAD"), "refs/heads/main")
+        self.assertEqual(self.git(self.main, "status", "--porcelain"), "")
+        self.assertEqual(self.files(self.main), ["CHANGELOG.md", "README.md"])
+
+    def test_direct__onto_the_project_branch_writes_the_record_naming_the_commit_and_the_branch(self):
+        """PB-A62 prs/<slug>/ACCEPTED.json holds sha the branch's new id, branch integration/sample, base and onto the old id, tip, moved false, gated null — the dashboard verifies a commit main never gets (U2 rules 1 and 6)."""
+        self.assertEqual(self.code, 0, self.err)
+        record = self.record()
+        self.assertEqual(sorted(record), ["at", "base", "branch", "gated", "moved", "onto", "sha", "tip"])
+        self.assertEqual((record["sha"], record.get("branch"), record["base"], record["onto"], record["tip"], record["moved"], record["gated"]),
+                         (self.rev(PROJECT_BRANCH), PROJECT_BRANCH, self.base, self.base, self.tip, False, None))
+
+    def test_direct__onto_the_project_branch_says_it_is_at_the_base_by_its_name(self):
+        """PB-A63 the output carries `integration/sample at the base: <squash> carries the tree of <branch> at <tip>` — the Owner reads `main at the base` for a landing on the project branch (U2 rule 1; D14; the friction entry)."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertIn(f"{PROJECT_BRANCH} at the base: {self.rev(PROJECT_BRANCH)} carries the tree of {BRANCH} at {self.tip}",
+                      self.out.splitlines())
+
+    def test_direct__onto_the_project_branch_names_main_in_no_line(self):
+        """PB-A64 no line of stdout or stderr uses main as a word, but for `main clone` — a direct accept still names main as its target (U2 rule 5; assumed Q2)."""
+        self.assertEqual(self.code, 0, self.err)
+        self.assertEqual(lines_naming_main(self.out + self.err, self.root), [])
+
+
+class DirectProjectBranchPreflightTests(DirectProjectBranchCase):
+    """PB-A65 to PB-A70 · --direct holds --onto to the branch-name check, to an existing branch and to <project_dir>'s
+    declaration, with nothing written on a refusal, and ignores the main clone's files on an unheld target (U2 rule 1
+    with U1 rules 7 to 9)."""
+
+    def test_direct__onto_an_unheld_project_branch_ignores_an_untracked_file_in_the_main_clone(self):
+        """PB-A65 an untracked draft.txt in the main clone: exit 0, the branch one commit ahead, the draft kept — main-dirty refuses an accept that never touches the main clone (U2 rule 1 with U1 rule 7)."""
+        (self.main / "draft.txt").write_text("a draft the Owner keeps in the main clone\n")
+
+        code, _, err = self.direct(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assert_one_commit_on(PROJECT_BRANCH, self.base)
+        self.assertTrue((self.main / "draft.txt").is_file())
+
+    def test_direct__refused_onto_invalid_for_a_name_the_branch_name_check_refuses(self):
+        """PB-A66 --onto= -x, a..b or x@{-1} is refused onto-invalid with nothing changed — a name git reads as a flag, a range or a reflog entry reaches git as the Owner (U2 rule 1 with U1 rule 8; D12)."""
+        for value in ("-x", "a..b", "x@{-1}"):
+            with self.subTest(onto=value):
+                self.assert_direct_refused("onto-invalid", f"--onto={value}")
+
+    def test_direct__refused_onto_missing_for_a_branch_no_repository_holds(self):
+        """PB-A67 --onto=integration/missing is refused onto-missing with nothing changed — the direct accept makes the branch (U2 rule 1 with U1 rule 8)."""
+        self.assert_direct_refused("onto-missing", "--onto=integration/missing")
+
+    def test_direct__refused_onto_mismatch_when_the_declaring_projects_line_carries_no_onto(self):
+        """PB-A68 --base the cut, which main and integration/sample share, and no --onto: refused onto-mismatch, nothing changed — a forgotten --onto lands the project's build on main (U2 rule 1 with U1 rule 9; D10)."""
+        self.assert_direct_refused("onto-mismatch", base=self.cut)
+
+    def test_direct__refused_onto_mismatch_when_the_line_names_main_over_the_declared_base(self):
+        """PB-A69 --base the cut and --onto=main: refused onto-mismatch, nothing changed — a line naming the base ref lands a project's build there (U2 rule 1 with U1 rule 9)."""
+        self.assert_direct_refused("onto-mismatch", "--onto=main", base=self.cut)
+
+    def test_direct__refused_onto_mismatch_when_a_project_declaring_none_names_a_branch(self):
+        """PB-A70 no declaration and --onto=integration/sample: refused onto-mismatch, nothing changed — a direct line lands on a branch its project never declared (U2 rule 1 with U1 rule 9; D10, U1's Q10)."""
+        self.given_declared(None)
+
+        self.assert_direct_refused("onto-mismatch", f"--onto={PROJECT_BRANCH}")
+
+
+class DirectProjectBranchMovedTests(DirectProjectBranchCase):
+    """PB-A71 to PB-A73 · --direct onto integration/sample past --base: its lines name the branch, a conflict keeps the
+    direct form's own next step, and --base off the branch is refused naming it (U2 rules 5 and 12)."""
+
+    def test_direct__a_moved_project_branch_says_how_far_it_moved_by_its_name(self):
+        """PB-A71 integration/sample gained NEWS.md after --base: exit 0 and the output carries `integration/sample moved: 1 commit since <base>` — the Owner reads `main moved` (U2 rule 5; D14)."""
+        self.given_project_branch_commit("NEWS.md", NEWS_SUBJECT)
+
+        code, out, err = self.direct(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"{PROJECT_BRANCH} moved: 1 commit since {self.base}", out.splitlines())
+
+    def test_direct__a_conflict_on_the_project_branch_keeps_the_rebase_step_naming_it(self):
+        """PB-A72 integration/sample gained its own list.txt: refused range-conflicts, nothing changed, the line saying `rebase <branch> onto integration/sample first` and naming no follow-up build — the direct form is told to start a build it already is (U2 rule 12; D19; D14)."""
+        self.given_project_branch_commit(CONFLICTING, "list: the project's own list")
+
+        err = self.assert_direct_refused("range-conflicts", f"--onto={PROJECT_BRANCH}")
+
+        line = self.refusal_line(err, "range-conflicts")
+        self.assertIn(f"rebase {BRANCH} onto {PROJECT_BRANCH} first", line)
+        self.assertNotIn(FOLLOW_UP, line)
+
+    def test_direct__base_not_on_the_project_branch_is_refused_base_not_on_main_naming_it(self):
+        """PB-A73 --base the build's first commit, not on integration/sample: refused base-not-on-main with `--base <id> is not on integration/sample (<id>): ...` — the code is renamed, or the text names main (U2 rule 5; D14)."""
+        first = self.git(self.main, "rev-parse", f"{BRANCH}~1")
+
+        err = self.assert_direct_refused("base-not-on-main", f"--onto={PROJECT_BRANCH}", base=first)
+
+        self.assertIn(f"--base {first} is not on {PROJECT_BRANCH} ({self.base})", self.refusal_line(err, "base-not-on-main"))
+
+
+class DirectHolderTests(DirectProjectBranchCase):
+    """PB-A74 to PB-A76 · --direct onto integration/sample where a linked worktree holds it, or where another process
+    moves it between read and write (U2 rules 3 and 4, in the direct form: assumed Q7)."""
+
+    def test_direct__onto_a_branch_a_linked_worktree_holds_lands_there_with_a_clean_status(self):
+        """PB-A74 the holder <root>/sample-project: exit 0, its HEAD the new commit, its files the landed tree, its status empty — the direct form dies on a held branch, or moves it under its files (U2 rule 3; assumed Q7)."""
+        self.given_holder()
+
+        code, _, err = self.direct(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        new = self.assert_one_commit_on(PROJECT_BRANCH, self.base)
+        self.assertEqual(self.git(self.holder, "rev-parse", "HEAD"), new)
+        self.assertEqual(self.files(self.holder), ["PROJECT.md", "README.md", "list.txt", "title.txt"])
+        self.assertEqual(self.git(self.holder, "status", "--porcelain"), "")
+
+    def test_direct__an_untracked_file_in_the_holder_is_refused_onto_dirty(self):
+        """PB-A75 an untracked draft.txt in the holder is refused onto-dirty, nothing changed — the direct form lands over the other checkout's files (U2 rule 3; assumed Q7)."""
+        self.given_holder()
+        (self.holder / "draft.txt").write_text("a draft in the project checkout\n")
+
+        self.assert_direct_refused("onto-dirty", f"--onto={PROJECT_BRANCH}")
+
+        self.assertTrue((self.holder / "draft.txt").is_file())
+
+    def test_direct__a_target_moved_between_read_and_write_keeps_the_other_commit_and_records_nothing(self):
+        """PB-A76 another process moving integration/sample just before the write: nonzero, the branch at its commit, no ACCEPTED.json — the direct form overwrites a commit made meanwhile (U2 rule 4; assumed Q7)."""
+        other = self.given_target_moves_before_the_write()
+
+        code, _, err = self.direct(f"--onto={PROJECT_BRANCH}")
+
+        self.assertNotEqual(code, 0, err)
+        self.assertEqual(self.rev(PROJECT_BRANCH), other)
+        self.assertFalse((self.records / "ACCEPTED.json").exists())
 
 
 if __name__ == "__main__":

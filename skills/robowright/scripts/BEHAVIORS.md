@@ -341,3 +341,34 @@ friction.py issue wont-fix [--friction-root=DIR] --id=I<n> --fix=REF --date=YYYY
 - Register: `{"schema": 1, "issues": [{id, title, kind, cause, status, fix, date, sources: [{file, entry} | {session, signal}]}]}`.
 - A write prints `{"issue": {...}}` and exits 0; a refusal exits 2, prints nothing on stdout and one
   stderr line `refused: …`.
+
+## owner_git.py · a project's declared base, and the branch-name check
+
+    python3 skills/robowright/scripts/test_owner_git.py DeclaredBaseTests BranchNameCheckTests
+
+A project declares its project branch for a repository as `base` on that repository's `robowright.json.repos[]` entry:
+a local branch name, absent or `null` meaning the base ref. One function reads it, `owner_git.declared_base(project_dir,
+repo)`, and `accept.sh` reaches it through `owner_git.py declared-base <project_dir> <repo>`. Every name is held to one
+named check, `owner_git.branch_name_problem(name)`: at most 255 bytes, nothing `rw_git.UNWRITABLE` refuses, no leading
+`-`, and accepted by `git check-ref-format refs/heads/<name>`. Source: the project-branch brief, U1 rules 1, 2 and 10,
+D1, D2, D10–D12. Rows marked Assumed are the spec writer's defaults (Q3–Q5, Q8, Q11 in the unit's evidence).
+
+Fixture: the suite's `OwnerGitCase`; `projects/sample/robowright.json` rewritten per row, its entry naming `repo` as
+`sample-repo`. "The subcommand" is `owner_git.py declared-base <project folder> <repo>`.
+
+| # | Rule | Given | When | Then | Expected value from | Test |
+|---|---|---|---|---|---|---|
+| PB-O1 | one reader | the entry declares `integration/sample` | the subcommand | exit 0; stdout exactly `integration/sample\n` | D11. **Assumed (Q3)**: the line | `test_declared_base__prints_the_branch_the_projects_entry_for_the_repository_declares` |
+| PB-O2 | absent is none | the entry has no `base` | the subcommand | exit 0; stdout `\n` | Language: "Absent means the base ref". **Assumed (Q3)** | `test_declared_base__prints_an_empty_line_when_the_entry_declares_none` |
+| PB-O3 | null is none | `base` `null` | the subcommand | exit 0; stdout `\n` | U1 rule 1. **Assumed (Q3)** | `test_declared_base__prints_an_empty_line_when_base_is_null` |
+| PB-O4 | per repository | `base` only on another repository's entry | the subcommand for `repo` | exit 0; `\n` | Language: the entry "for a repository". **Assumed (Q11)** | `test_declared_base__reads_no_base_another_repositorys_entry_declares` |
+| PB-O5 | same directory | the entry's `path` reaches `repo` through a link; `base` `integration/sample` | the subcommand with `repo`'s path | exit 0; `integration/sample\n` | **Assumed (Q11)**: compared as `configured_repos` compares | `test_declared_base__matches_an_entry_whose_path_names_the_repository_through_a_link` |
+| PB-O6 | no settings is none | a project folder with no `robowright.json`; a folder that does not exist | the subcommand | exit 0; `\n` | D10: a standalone brief "behaves as today". **Assumed (Q5)** | `test_declared_base__prints_an_empty_line_for_a_project_folder_with_no_settings` |
+| PB-O7 | the check holds | `base` `-x`, `a..b`, `x@{-1}`, `""`, `7` | the subcommand | exit 2; stdout empty; stderr names the file and `` `base` `` | D12: "the declared base wherever it is read". **Assumed (Q4)** | `test_declared_base__refuses_a_base_that_fails_the_branch_name_check` |
+| PB-O8 | no link followed | `robowright.json` a link to a declaring file | the subcommand | exit 2; stdout empty | the brief's hotspot: "read without following a link". **Assumed (Q4)** | `test_declared_base__refuses_a_settings_file_that_is_a_link` |
+| PB-O9 | unreadable refuses | `robowright.json` not JSON | the subcommand | exit 2; stdout empty | **Assumed (Q4)**: read as none, it would land a project's unit on the base ref (D10's why) | `test_declared_base__refuses_a_settings_file_that_is_not_json` |
+| PB-O10 | a free name | `integration/sample`, `team-a/epic_1`, `main`, a 255-byte name | `branch_name_problem` | `None` | D2, D12. **Assumed (Q8)**: the return | `test_branch_name_problem__accepts_a_free_name_up_to_255_bytes` |
+| PB-O11 | one named check | `-x`, `a..b`, `x@{-1}`, `""`, 256 bytes, `intégration/sample`, `a b`, a tab, `~`, `^`, `:`, `?`, `*`, `[`, `\`, `x.lock`, `/x`, `x/`, `a//b`, `.x`, `x.`, `7`, `null` | `branch_name_problem` | a non-empty reason | D12, each clause, and its cost: "a name outside printable ASCII is refused". **Assumed (Q8)** for `7`, `null` | `test_branch_name_problem__refuses_each_name_the_check_names` |
+| PB-O12 | the function | `sample` declares `integration/sample` for `repo`; `other` unnamed | `declared_base` for each | `"integration/sample"`, then `None` | D11: "`role_grants.py` and the dashboard import it" | `test_declared_base__the_function_returns_the_branch_or_none` |
+| PB-O13 | the function refuses | `base` `a..b` | `declared_base` | raises `DeclarationRefused` | D12. **Assumed (Q4)** | `test_declared_base__the_function_raises_on_a_base_that_fails_the_check` |
+| PB-O14 | a linked projects root | `sample` declares `integration/sample`; the project folder is named through a link to the projects root | the subcommand | exit 0; `integration/sample\n` | Held-out example (U1 rule 1): the root's own link is resolved as `named_repos` resolves it; a link at the project folder or the file still refuses | `test_declared_base__reads_a_project_folder_reached_through_a_linked_projects_root` |

@@ -401,6 +401,41 @@ def truncate(text, width):
     return text if len(text) <= width else text[: width - 1] + "…"
 
 
+# run.json.accepted.sha as session-state.py's `accept --head` takes it.
+ACCEPTED_SHA = re.compile(r"[0-9a-f]{7,40}")
+
+
+def accepted_sha(run):
+    """run.json.accepted's commit id when it is 7–40 lowercase hex, else None."""
+    accepted = run.get("accepted")
+    sha = accepted.get("sha") if isinstance(accepted, dict) else None
+    return sha if isinstance(sha, str) and ACCEPTED_SHA.fullmatch(sha) else None
+
+
+def accepted_branch(run_dir, sha):
+    """The branch the accept records in `<run_dir>/prs/<unit>/ACCEPTED.json` name for commit `sha`, when they name exactly
+    one and it passes the branch-name check; else None. No link is followed at `prs`, a unit folder or the record."""
+    prs = os.path.join(run_dir, "prs")
+    try:
+        units = [] if os.path.islink(prs) else sorted(os.listdir(prs))
+    except OSError:
+        units = []
+    branches = set()
+    for unit in units:
+        folder = os.path.join(prs, unit)
+        if os.path.islink(folder) or not os.path.isdir(folder):
+            continue
+        data = OWNER_GIT.read_entry(os.path.join(folder, "ACCEPTED.json"))
+        try:
+            record = json.loads(data) if data is not None else None
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(record, dict) and record.get("sha") == sha:
+            branches.add(record.get("branch") if isinstance(record.get("branch"), str) else None)
+    branch = branches.pop() if len(branches) == 1 else None
+    return branch if branch is not None and OWNER_GIT.branch_name_problem(branch) is None else None
+
+
 def describe(run_dir, run, sessions, now):
     phase = run.get("phase") or "unknown"
     stop = run.get("stop_reason")
@@ -464,6 +499,7 @@ def describe(run_dir, run, sessions, now):
     elif usd is not None and threshold is not None and usd >= threshold:
         flags.append(f"over-threshold ${usd:,.0f}/${threshold:,.0f}")
 
+    sha = accepted_sha(run) if verdict == "done" else None
     return {
         "spend_usd": round(usd, 2) if usd is not None else None,
         "requests": usage["requests"] if usage else None,
@@ -491,6 +527,8 @@ def describe(run_dir, run, sessions, now):
         "last_ledger": last_ledger_heading(run_dir),
         "prs": pr_numbers(run),
         "worktree": run.get("worktree"),
+        "accepted_sha": sha,
+        "accepted_branch": accepted_branch(run_dir, sha) if sha else None,
     }
 
 
@@ -662,6 +700,10 @@ def render(rows, lead_rows, tail=False):
         if r["plan_unit"]:
             units = f"{r['plan_unit']} · {units}"
         verdict = r["verdict"]
+        if r["accepted_sha"]:
+            verdict += f" · accepted {r['accepted_sha'][:7]}"
+        if r["accepted_branch"]:
+            verdict += f" · onto {r['accepted_branch']}"
         if r["flags"]:
             verdict += " · " + ", ".join(r["flags"])
         session = f"{r['session_name']} · {r['session_status']}" if r["session_name"] else "—"
@@ -870,7 +912,7 @@ def main():
             row = describe(run_dir, run, sessions, now)
         except Exception as e:  # one unreadable session must not blind the Lead to the rest
             print(f"{os.path.basename(run_dir)}: could not be described ({type(e).__name__}: {e})", file=sys.stderr)
-            row = dict.fromkeys(("spend_usd", "requests", "tokens_out", "spend_cap_usd", "spend_threshold_usd", "ticket", "state", "current_unit", "plan_unit", "stop_detail", "session_name", "session_status", "session_id", "updated_at", "worktree"))
+            row = dict.fromkeys(("spend_usd", "requests", "tokens_out", "spend_cap_usd", "spend_threshold_usd", "ticket", "state", "current_unit", "plan_unit", "stop_detail", "session_name", "session_status", "session_id", "updated_at", "worktree", "accepted_sha", "accepted_branch"))
             row.update(run=os.path.basename(run_dir), run_dir=run_dir, phase=str(run.get("phase")), units_done=0, units_total=0, verdict="invalid:unreadable", flags=[], updated_age="?", last_ledger="", prs=[])
         if is_in_archived and not is_settled:
             row["flags"].append("archived project")
@@ -893,7 +935,7 @@ def main():
         except (OSError, json.JSONDecodeError):
             previous = {}
         def fingerprint(r):
-            return [r["verdict"], r["units_done"], r["units_total"], r["current_unit"], r["last_ledger"], r["phase"], "dialog" in r["flags"], "locks-released" in r["flags"]]
+            return [r["verdict"], r["units_done"], r["units_total"], r["current_unit"], r["last_ledger"], r["phase"], "dialog" in r["flags"], "locks-released" in r["flags"], r["accepted_sha"], r["accepted_branch"]]
         # A faded parked session stays tracked, so crossing the window is not a departure.
         current = {r["run"]: fingerprint(r) for r in rows + faded_parked}
         changed = [r for r in rows if previous.get(r["run"]) != current[r["run"]]]

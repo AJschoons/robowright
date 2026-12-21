@@ -703,5 +703,196 @@ for a in "$@"; do [ "$prev $a" = "worktree list" ] && exit 128; prev=$a; done
         self.assertEqual(out, "")
 
 
+# A project's declared base (PB-O rows, BEHAVIORS.md → "A project's declared base"): the one reader of
+# `robowright.json.repos[].base`, and the branch-name check every reader of a branch name holds it to.
+PROJECT_BRANCH = "integration/sample"
+# 255 and 256 bytes: the check's limit, and one past it.
+LONGEST_NAME = "integration/" + "a" * 243
+TOO_LONG_NAME = "integration/" + "a" * 244
+# Imports owner_git from the directory argv[1] names; argv[2] is the call's JSON arguments.
+PROBE = ("import json, sys; sys.path.insert(0, sys.argv[1]); import owner_git; args = json.loads(sys.argv[2]); "
+         "name = args.pop(0)\n"
+         "try:\n"
+         "    print(json.dumps({'returned': getattr(owner_git, name)(*args)}))\n"
+         "except owner_git.DeclarationRefused as refusal:\n"
+         "    print(json.dumps({'refused': str(refusal)}))\n")
+
+
+class DeclaredBaseCase(OwnerGitCase):
+    def given_declaration(self, *entries, project="sample"):
+        """projects/<project>/robowright.json holding `entries`; returns the project folder."""
+        folder = self.projects / project
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "robowright.json").write_text(json.dumps({"project": project, "repos": list(entries)}) + "\n")
+        return folder
+
+    def entry(self, repo=None, **fields):
+        """A `repos[]` entry naming `repo` (the configured one unless given), with `fields`."""
+        return dict({"name": "sample-repo", "path": str(repo or self.repo)}, **fields)
+
+    def declared_base(self, folder, repo=None):
+        done = subprocess.run([sys.executable, str(TOOL), "declared-base", str(folder), str(repo or self.repo)],
+                              capture_output=True, text=True, env=self.env)
+        return done.returncode, done.stdout, done.stderr
+
+    def called(self, name, *args):
+        """owner_git.<name>(*args) in a process of its own: {'returned': value} or {'refused': text}."""
+        done = subprocess.run([sys.executable, "-c", PROBE, str(HERE), json.dumps([name, *args])],
+                              capture_output=True, text=True, env=self.env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+
+class DeclaredBaseTests(DeclaredBaseCase):
+    """PB-O1 to PB-O9, PB-O12, PB-O13 · `owner_git.py declared-base <project_dir> <repo>` prints the branch the
+    project's entry for the repository declares, or an empty line when it declares none; a declaration it cannot trust
+    is refused, exit 2, with nothing on stdout."""
+
+    def test_declared_base__prints_the_branch_the_projects_entry_for_the_repository_declares(self):
+        """PB-O1 · an entry declaring integration/sample prints exactly that line, exit 0 — accept and the launcher read no declaration, so a project's unit lands on main (assumed Q3)."""
+        folder = self.given_declaration(self.entry(base=PROJECT_BRANCH))
+
+        code, out, err = self.declared_base(folder)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, PROJECT_BRANCH + "\n")
+
+    def test_declared_base__prints_an_empty_line_when_the_entry_declares_none(self):
+        """PB-O2 · an entry with no `base` prints one empty line, exit 0 — a project with no declaration is refused, or reads as declaring something (assumed Q3)."""
+        folder = self.given_declaration(self.entry())
+
+        code, out, err = self.declared_base(folder)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, "\n")
+
+    def test_declared_base__prints_an_empty_line_when_base_is_null(self):
+        """PB-O3 · `base` null prints one empty line, exit 0 — the template's null is read as a branch called None, or refused (U1 rule 1, assumed Q3)."""
+        folder = self.given_declaration(self.entry(base=None))
+
+        code, out, err = self.declared_base(folder)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, "\n")
+
+    def test_declared_base__reads_no_base_another_repositorys_entry_declares(self):
+        """PB-O4 · a base declared only on another repository's entry prints an empty line for this one — a project of two repositories holds both to one repository's branch (assumed Q11)."""
+        other = self.given_repo("other")
+        folder = self.given_declaration(self.entry(), self.entry(other, name="other", base=PROJECT_BRANCH))
+
+        code, out, err = self.declared_base(folder)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, "\n")
+
+    def test_declared_base__matches_an_entry_whose_path_names_the_repository_through_a_link(self):
+        """PB-O5 · an entry whose `path` reaches the repository through a link still declares its base — a declaration spelled another way is silently none, and the unit lands on main (assumed Q11)."""
+        alias = self.root / "alias"
+        alias.symlink_to(self.repo)
+        folder = self.given_declaration(self.entry(path=str(alias), base=PROJECT_BRANCH))
+
+        code, out, err = self.declared_base(folder, self.repo)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, PROJECT_BRANCH + "\n")
+
+    def test_declared_base__prints_an_empty_line_for_a_project_folder_with_no_settings(self):
+        """PB-O6 · a project folder with no robowright.json, or none at all, prints an empty line, exit 0 — a standalone brief's accept fails (D10, assumed Q5)."""
+        empty = self.projects / "standalone"
+        empty.mkdir(parents=True)
+        for what, folder in (("no robowright.json", empty), ("no folder", self.projects / "nowhere")):
+            with self.subTest(what):
+                code, out, err = self.declared_base(folder)
+
+                self.assertEqual(code, 0, err)
+                self.assertEqual(out, "\n")
+
+    def test_declared_base__refuses_a_base_that_fails_the_branch_name_check(self):
+        """PB-O7 · `base` -x, a..b, x@{-1}, empty or 7 exits 2 with nothing on stdout, naming the file and `base` — a session-written name reaches accept's comparison and git unchecked (D12, assumed Q4)."""
+        for base in ("-x", "a..b", "x@{-1}", "", 7):
+            with self.subTest(base=base):
+                folder = self.given_declaration(self.entry(base=base))
+
+                code, out, err = self.declared_base(folder)
+
+                self.assertEqual(code, 2, out + err)
+                self.assertEqual(out, "")
+                self.assertIn(str(folder / "robowright.json"), err)
+                self.assertIn("`base`", err)
+
+    def test_declared_base__refuses_a_settings_file_that_is_a_link(self):
+        """PB-O8 · a robowright.json that is a link to a declaring file exits 2 with nothing on stdout — a session's link picks the declaration the Owner's line is compared with (hotspot: read without following a link, assumed Q4)."""
+        target = self.root / "elsewhere.json"
+        target.write_text(json.dumps({"repos": [self.entry(base=PROJECT_BRANCH)]}) + "\n")
+        folder = self.projects / "linked"
+        folder.mkdir(parents=True)
+        (folder / "robowright.json").symlink_to(target)
+
+        code, out, err = self.declared_base(folder)
+
+        self.assertEqual(code, 2, out + err)
+        self.assertEqual(out, "")
+
+    def test_declared_base__refuses_a_settings_file_that_is_not_json(self):
+        """PB-O9 · a robowright.json that is not JSON exits 2 with nothing on stdout — a broken file reads as no declaration, and a project's unit lands on main (D10's why, assumed Q4)."""
+        folder = self.projects / "broken"
+        folder.mkdir(parents=True)
+        (folder / "robowright.json").write_text('{"repos": [\n')
+
+        code, out, err = self.declared_base(folder)
+
+        self.assertEqual(code, 2, out + err)
+        self.assertEqual(out, "")
+
+    def test_declared_base__reads_a_project_folder_reached_through_a_linked_projects_root(self):
+        """PB-O14 · a project folder under a projects root spelled through a link (macOS's temp dir, a moved root) still prints its declared base — read_unlinked refuses the root's own link, and every declaration under it reads as untrusted (held-out example, U1 rule 1)."""
+        self.given_declaration(self.entry(base=PROJECT_BRANCH))
+        linked_root = self.root / "linked-projects"
+        linked_root.symlink_to(self.projects)
+
+        code, out, err = self.declared_base(linked_root / "sample")
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, PROJECT_BRANCH + "\n")
+
+    def test_declared_base__the_function_returns_the_branch_or_none(self):
+        """PB-O12 · declared_base(project_dir, repo) returns integration/sample for the declaring entry's repository and None for one the project does not name — role_grants and the dashboard need the value in-process (D11)."""
+        other = self.given_repo("other")
+        folder = self.given_declaration(self.entry(base=PROJECT_BRANCH))
+
+        found = [self.called("declared_base", str(folder), str(self.repo)), self.called("declared_base", str(folder), str(other))]
+
+        self.assertEqual(found, [{"returned": PROJECT_BRANCH}, {"returned": None}])
+
+    def test_declared_base__the_function_raises_on_a_base_that_fails_the_check(self):
+        """PB-O13 · declared_base on `base` a..b raises DeclarationRefused — an in-process reader treats a bad declaration as none (D12, assumed Q4)."""
+        folder = self.given_declaration(self.entry(base="a..b"))
+
+        found = self.called("declared_base", str(folder), str(self.repo))
+
+        self.assertEqual(list(found), ["refused"], found)
+
+
+class BranchNameCheckTests(DeclaredBaseCase):
+    """PB-O10, PB-O11 · branch_name_problem(name) is None for a name D12 allows and a reason for any other."""
+
+    def test_branch_name_problem__accepts_a_free_name_up_to_255_bytes(self):
+        """PB-O10 · integration/sample, team-a/epic_1, main and a 255-byte name have no problem — the Owner's free name is refused, or the limit is off by one (D2, D12, assumed Q8)."""
+        for name in (PROJECT_BRANCH, "team-a/epic_1", "main", LONGEST_NAME):
+            with self.subTest(name=name):
+                self.assertEqual(self.called("branch_name_problem", name), {"returned": None})
+
+    def test_branch_name_problem__refuses_each_name_the_check_names(self):
+        """PB-O11 · every name past 255 bytes, outside printable ASCII, holding an UNWRITABLE byte or sequence, starting `-`, or refused by check-ref-format, and a non-string, has a problem — a name git reads as a flag, a range, a reflog entry or a pattern reaches git as the Owner (D12, assumed Q8)."""
+        names = ("-x", "a..b", "x@{-1}", "", TOO_LONG_NAME, "intégration/sample", "a b", "x\ty", "x~1", "x^", "x:y",
+                 "x?", "x*", "x[y", "x\\y", "x.lock", "/x", "x/", "a//b", ".x", "x.", 7, None)
+        for name in names:
+            with self.subTest(name=name):
+                problem = self.called("branch_name_problem", name).get("returned")
+
+                self.assertIsInstance(problem, str)
+                self.assertNotEqual(problem, "")
+
+
 if __name__ == "__main__":
     unittest.main()

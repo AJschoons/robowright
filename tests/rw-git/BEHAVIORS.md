@@ -338,3 +338,30 @@ and its U2 checks 1–6 — or the existing row named. A row marked *Assumed* de
 
 WS28: `NestedRootTests` makes its own first root `<root>/wt` in place of `<root>/worktrees`, so sample's worktree is
 `<root>/wt/SMPL-482-x`.
+
+## A project branch (project-branch U3)
+
+A project may declare a project branch for a repository as `robowright.json.repos[].base`. The broker never reads
+that file, so the declaration grants a managed worktree nothing: its own branch is still only its shape's branch and
+`<branch>-u<N>`. These rows prove every subcommand form leaves a declared project branch where it was. Fixture: the
+suite's worktree, and the project `sample` declaring `integration/sample` for the repository, a branch no
+`protected_branches` pattern covers. `integration/sample` is the base plus one commit to `README`; `main` then gains
+one commit to `g`. Rows PB4–PB10 put `HEAD` on `integration/sample` with plain git, as only the fixture can.
+
+Source of every expected value: the project-branch brief's U3 rules 1–4 and its D8 ("a hole the proof finds is closed
+by the own-branch rule, never by a name or a list").
+
+| # | Rule | Given | When | Then | Expected value from |
+|---|---|---|---|---|---|
+| PB1 | a managed worktree does not switch to a declared project branch | the fixture | `switch integration/sample` | exit 2, `refused: branch-not-own`; the branch unmoved; HEAD still on the own branch | rule 1 |
+| PB2 | … nor creates it | the fixture | `switch -c integration/sample` | exit 2, `refused: branch-not-own`; the branch unmoved | rule 1 |
+| PB3 | … nor pushes it | a `draft-pr` hook, an origin | `push integration/sample`, plain and `--force-with-lease` | exit 2, `refused: branch-not-own` each; the branch unmoved; origin never holds it | rule 1 |
+| PB4 | nothing commits on it | HEAD on it, `f` staged | `commit --message-file …`, and with `--amend` | exit 2, `refused: head-not-own` each; the branch unmoved | rule 2 |
+| PB5 | nothing resets it | HEAD on it | `reset --soft <base>`, `reset --keep <base>` | exit 2, `refused: head-not-own` each; the branch unmoved | rule 2 |
+| PB6 | nothing rebases it | HEAD on it | `rebase <main>`, `rebase --onto <main> <base>` | exit 2, `refused: head-not-own` each; the branch unmoved | rule 2 |
+| PB7 | nothing picks onto it | HEAD on it | `cherry-pick <main>` | exit 2, `refused: head-not-own`; the branch unmoved | rule 2 |
+| PB8 | a pick stopped on it takes no step | a pick of a conflicting commit stopped on it, resolved and staged by plain git | `cherry-pick --continue`, `--abort` | exit 2, `refused: head-not-own` each; the branch unmoved | rule 2, "a cherry-pick step" |
+| PB9 | nothing stashes from it | HEAD on it, `README` edited | `stash push README` | exit 2, `refused: head-not-own`; no entry; the edit kept; the branch unmoved | rule 2 |
+| PB10 | a rebase stopped on it takes no step | a rebase of it stopped on a conflict, resolved and staged by plain git | `rebase --continue`, `--abort` | exit 2, `refused: head-not-own` each; the branch unmoved | rule 2, "A rebase stopped on that branch refuses its step forms" |
+| PB11 | the forms that write no branch leave it unmoved | origin holding `integration/sample` at another commit; this worktree's stash entry | `where`, `stash pop`, `fetch`, `add f`, `restore --staged f`, `restore README`, `switch --detach <main>` | the branch unmoved after each, whatever it exits with | rule 3 |
+| PB12 | every form the parser takes is classified | — | read `rw_git.parse`: every `return` in it, at any depth, as (verb, handler) when it opens an `if verb == …` | each in exactly one of the sets of PB1–PB3, PB4–PB10 and PB11, a `return` of any other shape in none; each classified form one the parser takes | rule 4: "fails when one is in none of the sets … so a new subcommand must be classified" |

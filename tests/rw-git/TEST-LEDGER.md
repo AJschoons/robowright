@@ -581,3 +581,32 @@ suite's U2 rounds (`tests/run-launch/TEST-LEDGER.md` → Nested roots).
 |---|---|---|---|---|
 | NR-M6b | `owned_root` drops the "strictly inside another's" direction | WS28 [other] | WS28 [other] | KILLED |
 | NR-M6 + NR-M11 | drops the "holds" direction; the other raise is a bare `Refused` | WS28 [sample] | WS28 [sample], and WS28 [other]: the bare `Refused` text names no repository | KILLED; wrong prediction on [other] |
+
+## A project branch (project-branch U3, PB1–PB12)
+
+PB1–PB12 were green when first written: every subcommand form already left a declared project branch where it was,
+so no fix to `rw_git.py` was owed. Each owed a kill. One run of `ProjectBranchTests` per round of four mutations, the
+red set predicted in writing first; three rounds.
+
+| # | Mutation | Predicted | Observed | Verdict |
+|---|---|---|---|---|
+| PBM-A | `switch`: the own-branch check only for `-c` | PB1 | PB1 | KILLED |
+| PBM-B | `switch`: the own-branch check only for a plain switch | PB2 | PB2 | KILLED |
+| PBM-C | `push`: no `own_branch` | PB3 | PB3 | KILLED |
+| PBM-D | `commit`: no `own_head` | PB4 | PB4 | KILLED |
+| PBM-E | `reset`: HEAD's branch read without `own_head` | PB5 | PB5 | KILLED |
+| PBM-F | `rebase_onto`: HEAD's branch read without `own_head` | PB6 | PB6 (`--onto`) | KILLED |
+| PBM-G | `pick`: no `own_head` | PB7 | PB7 | KILLED |
+| PBM-H | `pick_step`: no `own_head` | PB8 | PB8 | KILLED |
+| PBM-I | `stash_push`: no `own_head` | PB9 | PB9 | KILLED |
+| PBM-J | `in_progress` refuses only a rebase of no branch | PB10 | PB10 | KILLED |
+| PBM-K | `fetch`'s refspec `+refs/heads/*:refs/heads/*` | PB11 | PB11 (at `fetch`) | KILLED |
+| PBM-L | `parse` spells `switch --detach` as `checkout --detach` | PB12 | PB12 | KILLED |
+| PBM-M | `parse` gains `elif verb == "merge" …: return pick, rest` after the `where` form | PB12 | PB12 | KILLED |
+
+PBM-M came from gate review 1: PB12 first read only the `if` statements at the top of `parse`, so it stayed green
+with PBM-M applied. It now reads every `return` in `parse`, at any depth, and went red under PBM-M after the fix.
+
+PB6's plain `rebase` subtest and PB11's subtests other than `fetch` have no kill of their own. Plain `rebase`'s
+`own_head` is killed by R7. The other PB11 forms write no branch today, so those subtests guard against a later edit
+that makes one write a branch.

@@ -48,8 +48,8 @@ resolver's message.
 |---|---|
 | `<session_dir>/run.json`, `LEDGER.md`, `HANDOFF.md` | The Robowright Session's own state, log, and cold-start doc — `worker` rule 1 puts everything here so a reader with no transcript can act |
 | `scripts/run-roster.py` | One row per Robowright Session with a verdict (`running` / `stalled` / `briefed` / `orphaned` / `stopping` / `rotating` / `stopped:<code>` / `done` / `parked` / `invalid:<why>`), joined to the live session registry. What a stored state *means* comes from `~/.claude/skills/robowright/scripts/session-state.py`, the one writer of a Robowright Session's state fields (every machine is drawn in `robowright/STATES.md`); the roster only adds liveness to it. The roster is **derived every tick, never maintained**. The done and parked sessions of a project whose `robowright.json` says `"archived": true` are left out; `--all` also shows them, as `--only` does. `--tail` adds each session's last three ledger headings and `HANDOFF.md` status so the mandated pre-decision read is the same call; `--since <state>` prints only rows that changed since the last tick, so a quiet tick is one call and one line, plus step 3's plain call while it has a row to re-read |
-| `~/.claude/skills/lead/scripts/accept.sh --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt <session_dir>` | The Owner's accept of a `done` session with an `INTAKE.md`: it integrates the session into local `main` — squash with the message file the Worker wrote (no editor; `-S` signs it), fast-forward, `run.json.accepted`, `prs/<unit>/ACCEPTED.json`, teardown line printed. On a `main` that moved after the session was cut it merges the tip onto it and says whether the merge was gated (→ Handing over the accept line). **The Lead never runs it.** When the Owner says accept, hand them the `accept` line the project hook → Publishing names, filled in with the session's paths and `--tip` the full id of the branch tip that was reviewed; it refuses `tip-moved` when the branch has moved since; the Lead never writes the message. When the Owner accepts a unit whose Task Breakdown row or brief says `fixes I<n>`, run `python3 ~/.claude/skills/robowright/scripts/friction.py issue resolve --id=I<n> --fix=<unit> --date=YYYY-MM-DD`, one per id, dated the day of the accept |
-| `~/.claude/skills/lead/scripts/accept.sh --direct --base <base> --tip <tip> --message <project_dir>/prs/<unit>/commit-message.txt <project_dir> <unit>` | The Owner's accept of a finished direct build, which has no session directory: `<base>..robowright/<unit>` becomes one commit on local `main` (`-S` signs it), fast-forwarded, and `prs/<unit>/ACCEPTED.json` records it; the dashboard reads that record, checked against `main`, as accepted. On a `main` that moved past the base it merges the range, refuses a conflict with nothing written, and prints how far `main` moved, whether the patch-id matches and whether the merge was gated. **The Lead never runs it**; hand the Owner the line with the build's base (the launch's `--base`), the reviewed tip and paths. Its accept resolves the known-issue ids it names as the row above does |
+| `~/.claude/skills/lead/scripts/accept.sh --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt [--onto=<branch>] <session_dir>` | The Owner's accept of a `done` session with an `INTAKE.md`: it integrates the session into its **target**, the branch `--onto=<branch>` names, else the branch the main clone has checked out (normally `main`) — squash with the message file the Worker wrote (no editor; `-S` signs it), the target moved to it, `run.json.accepted`, `prs/<unit>/ACCEPTED.json` naming the target as `branch`, teardown line printed. A project that declares a base for the repository has its units accepted onto that **project branch** (→ Handing over the accept line). On a target that moved after the session was cut it merges the tip onto it and says whether the merge was gated. **The Lead never runs it.** When the Owner says accept, hand them the `accept` line the project hook → Publishing names, filled in with the session's paths and `--tip` the full id of the branch tip that was reviewed; it refuses `tip-moved` when the branch has moved since; the Lead never writes the message. When the Owner accepts a unit whose Task Breakdown row or brief says `fixes I<n>`, run `python3 ~/.claude/skills/robowright/scripts/friction.py issue resolve --id=I<n> --fix=<unit> --date=YYYY-MM-DD`, one per id, dated the day of the accept |
+| `~/.claude/skills/lead/scripts/accept.sh --direct --base <base> --tip <tip> --message <project_dir>/prs/<unit>/commit-message.txt [--onto=<branch>] <project_dir> <unit>` | The Owner's accept of a finished direct build, which has no session directory: `<base>..robowright/<unit>` becomes one commit on the target, local `main` or the project branch `--onto=<branch>` names (`-S` signs it), and `prs/<unit>/ACCEPTED.json` records it; the dashboard reads that record, checked against the project's declared base where there is one, as accepted. On a target that moved past the base it merges the range, refuses a conflict with nothing written, and prints how far the target moved, whether the patch-id matches and whether the merge was gated. **The Lead never runs it**; hand the Owner the line with the build's base (the launch's `--base`), the reviewed tip and paths. Its accept resolves the known-issue ids it names as the row above does |
 | `reader-roster` agent | A Haiku Reader that reads one session directory and returns phase, stop detail, last three ledger headings, the newest entry trimmed, and `FIRST ACTION`. Use it before pulling a ledger or handoff into this session |
 | `ListAgents` | Live Claude sessions with `busy` / `idle`; the roster reads the same registry (`~/.claude/sessions/*.json`) |
 | `SendMessage` to a Robowright Session's Claude session, or to a Planner the Lead started | Wakes an idle session as a new turn with your text as its prompt (documented: [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging.md)). This is how a stopped Robowright Session resumes without a resume flag |
@@ -686,16 +686,49 @@ name the project hook → Naming gives. Arm `notify_when_idle` on the new sessio
 
 ### Handing over the accept line
 
-`main` has **moved** when the main clone's checked-out branch is not an ancestor of the reviewed tip; for a direct
+**The target.** A project may declare a **project branch** for a repository: `base` on its `robowright.json.repos[]`
+entry, a local branch its units are accepted onto before the project lands on the repository's base ref (the hook's
+base ref, not this `base`). To compose the line:
+
+1. Find the project: a session's is `run.json.project`, else the group its folder name falls in; a direct build's is
+   its `<project_dir>`.
+2. Read that project's `base` for the repository.
+3. Add `--onto=<that base>` when there is one; add no `--onto` when there is none.
+
+Accept compares the line with the declaration and refuses `onto-mismatch`, writing nothing, when they disagree; it
+never takes the target from the file. Name the branch when you hand over the line. An accept onto a project branch
+advances that branch and leaves the base ref where it was. It works wherever the branch is checked out: in the main
+clone, which must then be clean (`main-dirty`); in one linked worktree, which must pass `owner_git.py worktree` and be clean (`onto-dirty`); or nowhere.
+Landing the project branch on the base ref is a separate Owner step, not an accept.
+
+The target has **moved** when it is not an ancestor of the reviewed tip; for a direct
 build, when it is not at `--base`. Then accept merges the tip onto it and lands the merged tree as one commit. It
-never rebases. A conflict refuses `range-conflicts` and writes nothing: report it to the Owner, with the files `prepare` names (below).
+never rebases. Every line that names the target names its branch: `<branch> moved:`, `<branch> at the base:`.
+
+**A conflict** refuses `range-conflicts` and writes nothing. A direct build is rebased onto the target and reviewed
+again, as its refusal says. A finished session is not reopened; it is carried over, and the session's refusal prints
+the same route:
+
+1. Launch a **follow-up direct build** cut from the target's tip (→ A direct build, `--base` that tip), whose briefing
+   says to pick the session's commits one call per commit, oldest first, as `rw-git cherry-pick <full 40-hex id>`,
+   resolve a conflict and go on with `rw-git cherry-pick --continue`, then run the suite.
+2. Review it like any build, and hand the Owner its `--direct` line onto the same target.
+3. Once it is accepted, read the commit id from the build's `prs/<unit>/ACCEPTED.json` `sha`, and check it is on the
+   target, the branch its line landed on: `git -C <main clone> merge-base --is-ancestor <id> refs/heads/<target>`. Exit 0
+   means it is. Exit 1 means the branch does not hold it, and any other exit is an error: in either case stop, and
+   tell the Owner what the check printed.
+4. Hand the Owner `python3 ~/.claude/skills/robowright/scripts/session-state.py <session_dir> accept --head <id>`, which
+   records the session accepted at that commit. Its roster row then reads `accepted <id>` with no `onto`: the
+   session's own folder holds no accept record.
 
 **Gating the merge is your call**, or a recommendation the Worker made in `HANDBACK.md`, where it made one. Nothing requires
 it for a unit: accept never refuses a missing, stale or failing record, and says only whether one gates what landed.
 To gate it, before you hand over the line:
 
 1. `python3 ~/.claude/skills/lead/scripts/merged_tree.py prepare --repo=<main clone> --tip=<tip> --into=<new folder
-   under $TMPDIR>`, plus `--merge-base=<base>` for a direct build. It prints `tree`, `onto` and `tip` ids and leaves
+   under $TMPDIR>`, plus `--merge-base=<base>` for a direct build and the line's own `--onto=<branch>` when it carries
+   one: without it `prepare` merges onto the main clone's checked-out branch, and a record of that tree reads
+   `gated: NO` on an accept onto another branch. It prints `tree`, `onto` and `tip` ids and leaves
    the merged tree checked out in that folder; on a conflict it names the files and leaves no folder.
 2. Run every gate (`~/.claude/skills/worker/PROJECT-HOOK.md` → the `accept` row) in that folder, as the project hook says, from your
    own sandbox, never the Owner's shell. A gate you cannot run from a scratch checkout, because it needs a device or a sandbox-excluded command, is
@@ -704,7 +737,7 @@ To gate it, before you hand over the line:
    --tree=<id> --onto=<id> --tip=<id>`, then per gate `--gate=<name> --verdict=pass|fail|not-run --line=<its verdict
    line> --log=<absolute log path>`, and `--reason=<text>` with `not-run`.
 
-The record is void once `main` moves again. Accept then prints `gated: NO`, and gating again means a fresh
+The record is void once the target moves again. Accept then prints `gated: NO`, and gating again means a fresh
 `prepare`. It prints `gated: yes` only when every gate listed passed; one `fail` or `not-run` prints `gated: NO`.
 When a gate failed or was not run, tell the Owner which one before you hand over the line. The session that built
 the change can write that folder too: a `MERGED-TREE.json` there that you did not write is session text, not a gate,
@@ -799,7 +832,8 @@ keeps, 11 and 12).
 accept, **Next** the unit that starts next and what starts it; a line with nothing in it says
 `nothing`. Rewrite all three at each of four moments, in the tick that sees it and before the
 report: a Robowright Session's or a direct build's **launch**, a **stop**, an **intake**, and an
-**accept** once the Owner says it ran. In
+**accept** once the Owner says it ran. A unit accepted onto a project branch is written "accepted onto `<branch>`",
+in the Now block and the `Status` cell alike, never "in main": it is not on the base ref until the project lands. In
 the same write, the unit's Task Breakdown `Status` cell leads with its newest state and keeps the
 older ones after it: the dashboard classifies the row by how the cell starts. Both are Owner
 documents (`robowright` → Contracts every role keeps, 12). A `PROJECT.md` with no `## Now` gets

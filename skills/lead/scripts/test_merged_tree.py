@@ -38,10 +38,11 @@ class PrepareCase(test_accept.AcceptCase):
         super().setUp()
         self.into = self.root / "merged"
 
-    def prepare(self, *options):
-        """merged_tree.py prepare on the main clone, the session branch's tip now and self.into, then `options`."""
+    def prepare(self, *options, env=None):
+        """merged_tree.py prepare on the main clone, the session branch's tip now and self.into, then `options`, under
+        `env` (the fixture's unless given)."""
         done = subprocess.run([sys.executable, str(MERGED_TREE), "prepare", f"--repo={self.main}", f"--tip={self.branch_tip()}",
-                               f"--into={self.into}", *options], capture_output=True, text=True, env=self.env(),
+                               f"--into={self.into}", *options], capture_output=True, text=True, env=env or self.env(),
                               cwd=self.tmp.name, timeout=120)
         return done.returncode, done.stdout, done.stderr
 
@@ -266,6 +267,164 @@ class RecordRefusalTests(RecordCase):
         code, out, _ = self.record(*gates)
         self.assertNotEqual(code, 0, out)
         self.assertFalse(self.path.exists() or self.path.is_symlink())
+
+
+
+# ------------------------------------------------------------------ prepare's attribute flags, and --onto (PB-M rows)
+
+PROJECT_BRANCH = test_accept.PROJECT_BRANCH
+NEWS_SUBJECT = test_accept.NEWS_SUBJECT
+
+
+class PrepareAttributeFlagTests(PrepareCase):
+    """PB-M1, PB-M2 · prepare's merge and checkout read no attribute from core.attributesFile, which the scratch global
+    git config names here: the flags accept.sh's merge carries (U2 rule 11; D23)."""
+
+    def global_attributes(self, text):
+        """An env whose global git config names a core.attributesFile holding `text`."""
+        attributes = self.root / "global-attributes"
+        attributes.write_text(text)
+        config = self.root / "global-gitconfig"
+        config.write_text(f"[core]\n\tattributesFile = {attributes}\n")
+        return dict(self.env(), GIT_CONFIG_GLOBAL=str(config))
+
+    def test_prepare__merges_past_a_merge_driver_core_attributes_file_names(self):
+        """PB-M1 notes.txt edited on both sides, line 6 on the branch and line 3 on main, and a global core.attributesFile naming the binary merge driver for it: exit 0, and the checkout's notes.txt holds `line three` and `line six` — prepare's merge reads the attributes file, conflicts where accept's merge does not, and the Lead can gate no merge (U2 rule 11)."""
+        (self.main / "notes.txt").write_text(test_accept.NOTES)
+        self.git(self.main, "add", "notes.txt")
+        self.git(self.main, "commit", "-q", "-m", "notes: eight lines")
+        self.git(self.worktree, "rebase", "-q", "main")
+        (self.worktree / "notes.txt").write_text(test_accept.NOTES.replace("line 6\n", "line six\n"))
+        self.git(self.worktree, "commit", "-q", "-am", "notes: spell out six")
+        (self.main / "notes.txt").write_text(test_accept.NOTES.replace("line 3\n", "line three\n"))
+        self.git(self.main, "commit", "-q", "-am", "notes: spell out three")
+
+        code, _, err = self.prepare(env=self.global_attributes("notes.txt merge=binary\n"))
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.into / "notes.txt").read_text(),
+                         "line 1\nline 2\nline three\nline 4\nline 5\nline six\nline 7\nline 8\n")
+
+    def test_prepare__checks_the_merged_tree_out_with_no_filter_core_attributes_file_names(self):
+        """PB-M2 main moved, and a global core.attributesFile naming `text eol=crlf` for *.txt and *.md: the checkout's title.txt and CHANGELOG.md hold the tree's LF bytes — prepare's checkout runs the conversions the attributes file names, and the gates run on files that are not the tree's (U2 rule 11)."""
+        self.given_main_moved()
+
+        code, _, err = self.prepare(env=self.global_attributes("*.txt text eol=crlf\n*.md text eol=crlf\n"))
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.into / "title.txt").read_bytes(), f"{test_accept.FIRST_SUBJECT}\n".encode())
+        self.assertEqual((self.into / "CHANGELOG.md").read_bytes(), f"{MOVED_SUBJECT}\n".encode())
+
+
+class PrepareOntoCase(PrepareCase, test_accept.TargetCase):
+    """test_accept.py's project fixture: integration/sample one commit (PROJECT.md) past the cut, the session's branch
+    rebased onto it, main one commit (CHANGELOG.md) past the cut on its own and checked out in the main clone, the
+    project declaring integration/sample; then integration/sample gains NEWS.md, so the accept merges."""
+
+    def setUp(self):
+        super().setUp()
+        self.given_project_branch()
+        self.moved = self.given_project_branch_commit("NEWS.md", NEWS_SUBJECT)
+
+    def prepared_ids(self, out):
+        """prepare's three lines as a dict: tree, onto, tip."""
+        return dict(line.split(" ", 1) for line in out.splitlines())
+
+    def record_from(self, out):
+        """merged_tree.py record beside the session's message, from prepare's output `out`, with one passing gate."""
+        ids = self.prepared_ids(out)
+        done = subprocess.run([sys.executable, str(MERGED_TREE), "record", f"--path={self.unit_folder / 'MERGED-TREE.json'}",
+                               f"--tree={ids['tree']}", f"--onto={ids['onto']}", f"--tip={ids['tip']}", "--gate=python-suites",
+                               "--verdict=pass", "--line=python-suites: Ran 3 tests, OK",
+                               f"--log={self.root / 'logs' / 'python-suites.log'}"],
+                              capture_output=True, text=True, env=self.env(), cwd=self.tmp.name, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
+class PrepareOntoTests(PrepareOntoCase):
+    """PB-M3 to PB-M5 · `prepare --onto=integration/sample` merges the tip onto that branch, whatever the main clone has
+    checked out, and prints the tree accept lands for a line with the same --onto (U2 rule 7; D16)."""
+
+    def test_prepare__onto_the_project_branch_prints_its_merged_tree_its_id_and_the_tip(self):
+        """PB-M3 with main checked out in the main clone: stdout is exactly `tree <merge of integration/sample and the tip>`, `onto <integration/sample>`, `tip <tip>` — prepare merges onto main, and no record made from it can gate an accept onto the project branch (U2 rule 7; M1.1's lines)."""
+        tip = self.branch_tip()
+        merged = self.git(self.main, "merge-tree", "--write-tree", "--no-messages", PROJECT_BRANCH, test_accept.BRANCH).splitlines()[0]
+
+        code, out, err = self.prepare(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.splitlines(), [f"tree {merged}", f"onto {self.moved}", f"tip {tip}"])
+
+    def test_prepare__onto_the_project_branch_checks_out_its_files_and_not_mains(self):
+        """PB-M4 the folder holds NEWS.md, PROJECT.md, README.md, list.txt and title.txt, and not main's CHANGELOG.md — the Lead's gates run on main's merge, not the project branch's (U2 rule 7: "whatever the main clone has checked out")."""
+        code, _, err = self.prepare(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.files(self.into), ["NEWS.md", "PROJECT.md", "README.md", "list.txt", "title.txt"])
+
+    def test_prepare__onto_the_project_branch_prints_the_tree_accept_onto_it_lands(self):
+        """PB-M5 prepare --onto, then accept --onto=integration/sample: prepare's `tree` line is the tree integration/sample then holds — the gated tree and the landed tree differ (U2 rule 7; the invariant "the tree `prepare` prints is the tree accept lands, for the same `--onto` and tip")."""
+        code, out, err = self.prepare(f"--onto={PROJECT_BRANCH}")
+        self.assertEqual(code, 0, err)
+
+        accepted, _, accept_err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(accepted, 0, accept_err)
+        self.assertIn(f"tree {self.git(self.main, 'rev-parse', PROJECT_BRANCH + '^{tree}')}", out.splitlines())
+
+
+class PrepareOntoRefusalTests(PrepareOntoCase):
+    """PB-M6 to PB-M8 · prepare refuses an --onto that fails the branch-name check or names no branch, and leaves no
+    folder (U2 rule 7; D12; assumed Q8: nonzero, no output on stdout, no refusal code)."""
+
+    def assert_no_folder(self, value):
+        code, out, err = self.prepare(f"--onto={value}")
+        self.assertNotEqual(code, 0, err)
+        self.assertEqual(out, "")
+        self.assertFalse(self.into.exists() or self.into.is_symlink())
+
+    def test_prepare__onto_a_name_the_branch_name_check_refuses_ends_nonzero_with_no_folder(self):
+        """PB-M6 --onto= -x, a..b or x@{-1}: nonzero, nothing on stdout, no folder — a name git reads as a flag, a range or a reflog entry reaches git, or a checkout is left to gate (U2 rule 7; D12; assumed Q8)."""
+        for value in ("-x", "a..b", "x@{-1}"):
+            with self.subTest(onto=value):
+                self.assert_no_folder(value)
+
+    def test_prepare__onto_a_branch_that_does_not_exist_ends_nonzero_with_no_folder(self):
+        """PB-M7 --onto=integration/missing: nonzero, nothing on stdout, no folder — prepare merges onto HEAD, or onto nothing, and prints a tree (U2 rule 7; assumed Q8)."""
+        self.assert_no_folder("integration/missing")
+
+    def test_prepare__onto_a_name_only_a_tag_holds_ends_nonzero_with_no_folder(self):
+        """PB-M8 a tag release/sample and no such branch: --onto=release/sample ends nonzero with no folder — the tag's commit is merged onto as if it were the branch (U2 rule 7; the invariant "spelled `refs/heads/<name>`"; assumed Q8)."""
+        self.git(self.main, "tag", "release/sample", "main")
+
+        self.assert_no_folder("release/sample")
+
+
+class PrepareOntoGatedTests(PrepareOntoCase):
+    """PB-M9, PB-M10 · a merged-tree record made from prepare's output gates an accept onto integration/sample only when
+    prepare was given the same --onto (U2 rule 8)."""
+
+    def test_accept__a_record_made_from_prepare_onto_the_project_branch_reads_gated_yes(self):
+        """PB-M9 prepare --onto=integration/sample, record from its lines with one passing gate, then accept --onto=integration/sample: one `gated: yes` line — a gated merge onto a project branch can never read gated (U2 rule 8; D16's why)."""
+        code, out, err = self.prepare(f"--onto={PROJECT_BRANCH}")
+        self.assertEqual(code, 0, err)
+        self.record_from(out)
+
+        accepted, accept_out, accept_err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(accepted, 0, accept_err)
+        self.assertTrue(self.the_gated_line(accept_out, accept_err).startswith("gated: yes"), accept_out)
+
+    def test_accept__a_record_made_from_prepare_without_onto_reads_gated_no(self):
+        """PB-M10 prepare with no --onto while the main clone holds main, record from its lines, then accept --onto=integration/sample: one `gated: NO` line — a record of main's merge vouches for the project branch's (U2 rule 8)."""
+        code, out, err = self.prepare()
+        self.assertEqual(code, 0, err)
+        self.record_from(out)
+
+        accepted, accept_out, accept_err = self.accept(f"--onto={PROJECT_BRANCH}")
+
+        self.assertEqual(accepted, 0, accept_err)
+        self.assertTrue(self.the_gated_line(accept_out, accept_err).startswith("gated: NO"), accept_out)
 
 
 if __name__ == "__main__":

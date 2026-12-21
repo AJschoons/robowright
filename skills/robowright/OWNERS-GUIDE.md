@@ -83,7 +83,17 @@ folded back into the plan, so reviewing one stack and ratifying the next brief o
 project hook may narrow this (→ Publishing): where only accepted work is a valid base, a brief that
 depends on the stack under review waits until you accept it.
 
-**When `main` moved before you accept.** Other work may land on `main` while a session runs. The
+**When the project has a project branch.** If the project's `robowright.json` names a branch for the repository, its
+work is accepted onto that branch, not onto `main`. The line the Lead hands you carries
+`--onto=<that branch>`. Check the name before you run it. The `integrated:` line names the branch (`integrated: <id> on <branch>`), and `main` does not
+change. A line whose `--onto` does
+not match the project's `robowright.json`, or that has none when the project names a branch, stops with
+`onto-mismatch` and changes nothing. If that branch is checked out somewhere with uncommitted or untracked files, the accept stops
+and changes nothing (`main-dirty` for your main checkout, `onto-dirty` for another worktree). Landing the branch on `main` is
+a later step of yours; no accept does it.
+
+**When `main` moved before you accept.** Other work may land on `main` while a session runs. A project branch can
+move the same way, and everything in this paragraph applies to it, with the branch's name where this says `main`. The
 accept line then merges the session's work onto the newer `main` and lands it as one commit; it
 does not refuse. If the two changed the same lines, it stops with nothing changed and says the
 two conflict. It also prints how many commits `main` gained and a line that starts `gated:`.

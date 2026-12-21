@@ -554,3 +554,71 @@ line, backslashes removed as `doc_plan` removes them. Tests:
 
 Expected at red: G2 fails on its Then (the base prompt names `Spot-check` and "the cap"); G1 passes and owes its kill in
 `TEST-LEDGER.md`.
+
+## A project's declared base (PB-L)
+
+A project declares its project branch for a repository as `base` on the repository's `robowright.json.repos[]` entry.
+The launcher then refuses a session whose `base_sha` that branch does not hold: `role_grants.py`, which plans and makes
+the worktree, checks it beside the `worktrees` base, never in its place, and `run-launch.sh` prints what it prints.
+The session's project is `run.json.project` when that is a non-empty string, else the group its folder name falls in.
+Source: the project-branch brief, U1 rules 4 and 5, D17. Rows marked Assumed are the spec writer's defaults (Q12 in the
+unit's evidence). Tests: `ProjectBaseLaunchTests`.
+
+Fixture: the suite's `LauncherCase` (session `sample-001-x`, project `sample`); `repo` on `main`, the base then main's
+tip; `integration/sample` one commit past the base that main lacks (the project tip);
+`owner-projects/sample/robowright.json` naming `repo` as `sample-repo` with the row's `base`; the convention shape;
+`run.json` at preflight with the row's `base_sha`. "Makes nothing" is DS's: exit 1, the substring, no `worktree add`,
+no worktree, no `command:`. "The settings" is the full path of `owner-projects/sample/robowright.json`.
+
+| # | Rule | Given | When | Then | Expected value from | Test |
+|---|---|---|---|---|---|---|
+| PB-L1 | refused off the declared base | declares `integration/sample`; `base_sha` main's tip | `--yes` | makes nothing; names `integration/sample` and the settings | U1 rule 4 and its example. **Assumed (Q12)**: the settings named by full path | `test_launcher__a_base_sha_off_the_projects_declared_base_is_refused_naming_the_branch_and_the_settings` |
+| PB-L2 | the dry run says so | as PB-L1 | `--dry-run` | exit 1; names both; no worktree | U1 rule 4; D18: the Lead "sees it on a session's dry run". **Assumed (Q12)** | `test_launcher__a_dry_run_off_the_declared_base_is_refused_too` |
+| PB-L3 | the refusal is role_grants.py's | as PB-L1 | `role_grants.py worktree <session> plan` | exit 2; stderr names both | D17. **Assumed (Q12)** | `test_role_grants__plans_no_worktree_off_the_declared_base` |
+| PB-L4 | planned on the declared base | declares `integration/sample`; `base_sha` the project tip | `--dry-run` | exit 0; `worktree add -b robowright/sample-001-x <worktree> <project tip>` | U1 rule 5; WT-1's line | `test_launcher__a_base_sha_on_the_declared_base_is_planned_as_today` |
+| PB-L5 | none declared | no `base` key; `base` `null`; `base_sha` main's tip | `--dry-run` | exit 0; WT-1's line with main's tip | U1 rules 5 and 1 | `test_launcher__a_project_declaring_no_base_is_planned_as_today` |
+| PB-L6 | the `worktrees` base holds | `worktrees` entry for `repo` (root `<root>/worktrees`, branch `robowright/{session}`, base `main`); declares `integration/sample`; `base_sha` the project tip | `--yes` | makes nothing; carries ``the `worktrees` base`` | U1 rule 5: "still checked as well"; the brief's hotspot: "never replaces it"; DS-11's text | `test_launcher__a_worktrees_base_is_still_checked_beside_the_declared_base` |
+| PB-L7 | both checks run | PB-L6's entry; declares `integration/sample`; `base_sha` main's tip | `--yes` | makes nothing; names `integration/sample` and the settings | U1 rules 4 and 5. **Assumed (Q12)** | `test_launcher__a_base_sha_on_the_worktrees_base_but_off_the_declared_base_is_refused` |
+| PB-L8 | both hold, planned | PB-L6's entry; declares `integration/sample`; `base_sha` the base | `--dry-run` | exit 0; `worktree add -b robowright/sample-001-x <root>/worktrees/sample-001-x <base>` | U1 rule 5; DS-1's line | `test_launcher__a_base_sha_on_both_bases_is_planned` |
+
+Expected at red: PB-L1, PB-L2, PB-L3 and PB-L7 fail on their Then (the base plans the worktree). PB-L4, PB-L5, PB-L6
+and PB-L8 pin today's behavior and pass; each owes its kill in `TEST-LEDGER.md`.
+
+## A direct build off the declared base, and the `protected_branches` note (PB-L9 on)
+
+A direct build's `--base` is held to the declared base of its `--project` for the repository, as a session's
+`base_sha` is (PB-L1). When the declared base matches no pattern the broker protects for that repository
+(`rw_git.protected_patterns`: the defaults and the Owner's `protected_branches` list), `role_grants.py worktree … plan`
+and `direct … plan` print one more line naming `protected_branches`, the branch and the repository, so the Lead sees it
+on a session's dry run and on every direct launch that makes a worktree; nothing is refused for it, and a reused
+worktree, a covered branch or no declaration prints today's output. Source: the project-branch brief, U2 rules 9 and
+10, D17, D18. Rows marked Assumed are the spec writer's defaults (Q9 in the unit's evidence; U1's Q12 for the
+settings path). Tests: `ProjectBaseLaunchTests` (PB-L9 to PB-L14) and `ProjectBaseDirectLaunchTests` (PB-L15 to PB-L23).
+
+Fixture: PB-L9 to PB-L14 use PB-L1's. PB-L15 to PB-L23 use DL's: `repo` on `main`, the base then main's tip;
+`integration/sample` one commit past the base that main lacks (the project tip); `--project` `owner-projects/sample`,
+whose `robowright.json` names `repo` as `sample-repo` with the row's `base`. "Refused" is DL's `assert_refused`:
+exit 1, the substring, no `command:`, no `worktree add`, nothing started. "The note" is a line naming
+`protected_branches`.
+
+| # | Rule | Given | When | Then | Expected value from | Test |
+|---|---|---|---|---|---|---|
+| PB-L9 | the note on a session's dry run | declares `integration/sample`; no pattern covers it; `base_sha` the project tip | `--dry-run` | exit 0; WT-1's line from the project tip; exactly one note, naming `integration/sample` and `repo`'s path | U2 rule 10; D18: "the branch ... and the `launch.json` entry to add". **Assumed (Q9)**: the line's content | `test_launcher__a_dry_run_notes_a_declared_base_no_protected_pattern_covers` |
+| PB-L10 | the note is role_grants.py's | as PB-L9 | `role_grants.py worktree <session> plan` | exit 0; exactly one note on stdout, naming `integration/sample` | D18: "`role_grants.py worktree … plan` and `direct … plan` print one more line" | `test_role_grants__the_worktree_plan_carries_the_protected_branches_note` |
+| PB-L11 | the note refuses nothing | as PB-L9 | `--yes` | the build starts; the worktree at the project tip | U2 rule 10: "the launch is not refused"; D18: "prints and never refuses" | `test_launcher__a_launch_off_an_unprotected_declared_base_is_not_refused` |
+| PB-L12 | covered by the Owner's list | as PB-L9; `protected_branches` for `repo` `["integration/*"]` | `--dry-run` | exit 0; no note; `integration/sample` nowhere in the output | U2 rule 10: "When a pattern covers it ... the output is today's" | `test_launcher__a_declared_base_a_protected_branches_pattern_covers_prints_no_note` |
+| PB-L13 | covered by a default pattern | declares `release/sample`, a branch at the project tip; `base_sha` the project tip | `--dry-run` | exit 0; no note; `release/sample` nowhere in the output | D18: "matches no pattern the broker protects for that repository (`rw_git.protected_patterns`)", whose defaults hold `release/*` | `test_launcher__a_declared_base_a_default_pattern_covers_prints_no_note` |
+| PB-L14 | none declared | no `base`; `base_sha` main's tip | `--dry-run` | exit 0; no note | U2 rule 10: "or no base is declared, the output is today's" | `test_launcher__a_project_declaring_no_base_prints_no_note` |
+| PB-L15 | a direct build off the declared base | declares `integration/sample` | `--direct --dry-run`, `--base` main's tip | refused; names `integration/sample` and the settings' full path; no worktree | U2 rule 9: "as U1 rule 4". **Assumed (U1's Q12)**: the path in full | `test_direct__a_base_off_the_projects_declared_base_is_refused_naming_the_branch_and_the_settings` |
+| PB-L16 | makes nothing | as PB-L15 | `--direct --yes`, `--base` main's tip | refused; names both; no worktree and no branch `robowright/sample-001-x` | U2 rule 9 with U1 rule 4: "makes nothing" | `test_direct__a_launch_off_the_declared_base_makes_nothing` |
+| PB-L17 | the refusal is role_grants.py's | as PB-L15 | `role_grants.py direct <project> <repo> <slug> <main's tip> <briefing> plan` | exit 2; stderr names both | D17 | `test_role_grants__plans_no_direct_worktree_off_the_declared_base` |
+| PB-L18 | planned on the declared base | as PB-L15 | `--direct --dry-run`, `--base` the project tip | exit 0; DL-12's line from the project tip | U2 rule 9 with U1 rule 5 | `test_direct__a_base_on_the_declared_base_is_planned` |
+| PB-L19 | none declared | no `base` | `--direct --dry-run`, `--base` main's tip | exit 0; DL-12's line from main's tip | U2 rule 9 with U1 rule 5 | `test_direct__a_project_declaring_no_base_is_planned_as_today` |
+| PB-L20 | the note on a direct dry run | as PB-L18 | as PB-L18 | exit 0; exactly one note, naming `integration/sample` and `repo`'s path | U2 rule 10; D18. **Assumed (Q9)** | `test_direct__a_dry_run_notes_a_declared_base_no_protected_pattern_covers` |
+| PB-L21 | the note on a direct launch | as PB-L18 | `--direct --yes`, `--base` the project tip | exit 0; the worktree at the project tip; the build started; exactly one note | D18: "on every direct launch that makes a worktree"; U2 rule 10: "the launch is not refused" | `test_direct__a_launch_that_makes_the_worktree_carries_the_note_and_starts` |
+| PB-L22 | a reused worktree | as PB-L18; the build's worktree already at the convention path on its branch | `--direct --dry-run`, `--base` the project tip | exit 0; no note | D18: "a reused worktree prints none" | `test_direct__a_reused_worktree_prints_no_note` |
+| PB-L23 | covered, direct | as PB-L18; `protected_branches` for `repo` `["integration/*"]` | as PB-L18 | exit 0; no note | U2 rule 10 | `test_direct__a_declared_base_a_protected_branches_pattern_covers_prints_no_note` |
+
+Expected at red (predicted; nothing was run): PB-L9, PB-L10, PB-L15, PB-L16, PB-L17, PB-L20 and PB-L21 fail on their
+Then (no note; `direct_worktree` checks no declared base). PB-L11, PB-L12, PB-L13, PB-L14, PB-L18, PB-L19, PB-L22 and
+PB-L23 pin today's behavior and pass; each owes its kill in `TEST-LEDGER.md`.

@@ -200,8 +200,8 @@ Depth: [`skills/robowright-tune/SKILL.md`](skills/robowright-tune/SKILL.md), and
 
 To accept finished work, run the line the Lead hands you, the first form for a Robowright Session
 and the second for a direct build, with the full id of the reviewed tip; `-S` signs the squash. It
-prints the worktree teardown, which is yours to run. If `main` gained commits after the work was
-started, the line merges the work onto `main` as it is now. If both changed the same lines, it stops
+prints the worktree teardown, which is yours to run. If `main`, or the project branch below, gained commits
+after the work was started, the line merges the work onto it as it is now. If both changed the same lines, it stops
 and changes nothing. Its `gated:` line says whether a record file, saved in the same folder as
 the commit message file, names exactly that merged result with every check it lists passing. The
 Lead writes that record when it gates the merge, and tells you when one it did not write is there.
@@ -212,6 +212,14 @@ nothing for you gets a five-line short form whose last line is an accept line, w
 text like any other. After the last unit, with `project_report` on, the Lead starts an Explainer
 in report mode, which writes `<project_dir>/REPORT.md`.
 
+A project can collect its work on a **project branch** before any of it reaches `main`. Some teams call this an epic branch or an integration branch.
+You pick its name and tell the Planner, who writes it as `base` on the repository's entry in the project's
+`robowright.json`. The branch must already exist in that repository, under a name git accepts, or no role will
+start on the project until it is fixed. The Lead's accept line then carries `--onto=<that branch>`: the work lands on that branch, and `main` stays where it was. The line
+must match the project's `robowright.json`. If it names another branch, or no branch when the project names one, the
+accept refuses with `onto-mismatch` and changes nothing. Landing the project branch on `main` is a later step of
+yours; no accept does it.
+
 Read the line before you run it. A line a Worker or a direct build wrote is session text: compose it
 yourself from the build's base, `git rev-parse` of the reviewed tip in your main clone and the hook's
 message path, or check every word and `--tip` against what you reviewed. With `-S` and
@@ -220,8 +228,8 @@ a live session could have your key sign other bytes; [`SECURITY.md` → Values a
 write](SECURITY.md#values-a-session-can-write) says why.
 
 ```
-~/.claude/skills/lead/scripts/accept.sh [-S] --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt <session_dir>
-~/.claude/skills/lead/scripts/accept.sh --direct [-S] --base <base> --tip <tip> --message <project_dir>/prs/<unit>/commit-message.txt <project_dir> <unit>
+~/.claude/skills/lead/scripts/accept.sh [-S] --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt [--onto=<branch>] <session_dir>
+~/.claude/skills/lead/scripts/accept.sh --direct [-S] --base <base> --tip <tip> --message <project_dir>/prs/<unit>/commit-message.txt [--onto=<branch>] <project_dir> <unit>
 
 # The Lead starts this Explainer
 /explainer report <project>

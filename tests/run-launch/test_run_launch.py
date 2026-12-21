@@ -4871,5 +4871,367 @@ class UnitNameVectorTests(LauncherCase):
                     grants.names_of(case["name"])
 
 
+# A project's declared base (PB-L rows, BEHAVIORS.md): a project's robowright.json declares its project branch for a
+# repository as `base`, and the launcher refuses a session's base_sha that branch does not hold.
+PROJECT_BRANCH = "integration/sample"
+
+
+class ProjectBaseLaunchTests(LauncherCase):
+    """PB-L rows (BEHAVIORS.md): role_grants.py, which plans and makes a session's worktree, also holds base_sha to the
+    project's declared base for the repository, beside the `worktrees` base, never in its place. The session
+    sample-001-x falls in project `sample`; `repo` is on main (the base, then main's tip), and integration/sample is
+    one commit past the base that main lacks (the project tip)."""
+
+    rev = WorktreeCreationTests.rev
+    worktree_adds = WorktreeCreationTests.worktree_adds
+    assert_refused_after_reads = DeclaredShapeTests.assert_refused_after_reads
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.root / "repo"
+        subprocess.run(GIT + ["init", "-q", "-b", "main", str(self.repo)], check=True, capture_output=True)
+        subprocess.run(GIT + ["commit", "-q", "--allow-empty", "-m", "base"], cwd=self.repo, check=True, capture_output=True)
+        self.base = self.rev(self.repo, "HEAD")
+        subprocess.run(GIT + ["commit", "-q", "--allow-empty", "-m", "main after the base"], cwd=self.repo, check=True,
+                       capture_output=True)
+        self.main_tip = self.rev(self.repo, "HEAD")
+        self.project_tip = subprocess.run(GIT + ["commit-tree", "-p", self.base, "-m", "project work", self.base + "^{tree}"],
+                                          cwd=self.repo, check=True, capture_output=True, text=True).stdout.strip()
+        subprocess.run(GIT + ["branch", PROJECT_BRANCH, self.project_tip], cwd=self.repo, check=True, capture_output=True)
+        self.settings = self.root / "owner-projects" / "sample" / "robowright.json"
+        self.worktree = self.repo / ".worktrees" / SLUG
+        self.log = self.given_recording_git()
+
+    # ------------------------------------------------------------ given
+
+    def given_declared(self, *base):
+        """Project `sample`'s robowright.json naming `repo` as sample-repo; its entry declares `base` when one is given,
+        None writing `"base": null`."""
+        entry = {"name": "sample-repo", "path": str(self.repo)}
+        if base:
+            entry["base"] = base[0]
+        self.settings.write_text(json.dumps({"repos": [entry]}) + "\n")
+
+    def given_worktrees_base(self):
+        """launch.json's `worktrees` entry for `repo`: root <root>/worktrees, branch robowright/{session}, base main."""
+        root = self.root / "worktrees"
+        root.mkdir()
+        self.given_launch_json(dict(LAUNCH_CONFIG, worktrees={
+            str(self.repo): {"root": str(root), "branch": "robowright/{session}", "base": "main"}}))
+        self.worktree = root / SLUG
+
+    def given_briefed(self, base_sha):
+        self.given_run(worktree=str(self.worktree), base_sha=base_sha, unit_fields=({"branch": BRANCH},))
+        self.log.write_text("")
+
+    # ------------------------------------------------------------ rows
+
+    def test_launcher__a_base_sha_off_the_projects_declared_base_is_refused_naming_the_branch_and_the_settings(self):
+        """PB-L1: base_sha main's tip, which integration/sample does not hold, makes nothing, naming the branch and the project's robowright.json — the unit is built off history the project branch never had, and lands on it as a revert (U1 rule 4, assumed Q12)."""
+        self.given_declared(PROJECT_BRANCH)
+        self.given_briefed(self.main_tip)
+
+        code, out = self.launch("--yes")
+
+        self.assert_refused_after_reads(code, out, PROJECT_BRANCH)
+        self.assertIn(str(self.settings), out)
+
+    def test_launcher__a_dry_run_off_the_declared_base_is_refused_too(self):
+        """PB-L2: the same session's dry run exits 1 naming the branch and the project's robowright.json, with no worktree — the Lead's dry run shows a plan the real launch refuses (U1 rule 4, assumed Q12)."""
+        self.given_declared(PROJECT_BRANCH)
+        self.given_briefed(self.main_tip)
+
+        code, out = self.plan()
+
+        self.assertEqual(code, 1, out)
+        self.assertIn(PROJECT_BRANCH, out)
+        self.assertIn(str(self.settings), out)
+        self.assertFalse(self.worktree.exists())
+
+    def test_role_grants__plans_no_worktree_off_the_declared_base(self):
+        """PB-L3: role_grants.py worktree <session> plan exits 2 naming the branch and the project's robowright.json — the refusal lives only in the launcher, and the tool the Owner can run by hand plans the worktree (D17, assumed Q12)."""
+        self.given_declared(PROJECT_BRANCH)
+        self.given_briefed(self.main_tip)
+
+        done = subprocess.run([sys.executable, str(GRANTS_TOOL), "worktree", str(self.run_dir), "plan"], env=self.env,
+                              capture_output=True, text=True)
+
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn(PROJECT_BRANCH, done.stderr)
+        self.assertIn(str(self.settings), done.stderr)
+
+    def test_launcher__a_base_sha_on_the_declared_base_is_planned_as_today(self):
+        """PB-L4: base_sha the project tip, on integration/sample and not on main, is planned with WT-1's line — a brief cut off the project branch is refused (U1 rule 5)."""
+        self.given_declared(PROJECT_BRANCH)
+        self.given_briefed(self.project_tip)
+
+        code, out = self.plan()
+
+        self.assertEqual(code, 0, out)
+        self.assertIn("worktree add -b %s %s %s" % (BRANCH, self.worktree, self.project_tip), out)
+
+    def test_launcher__a_project_declaring_no_base_is_planned_as_today(self):
+        """PB-L5: with no `base` key, or `base` null, base_sha main's tip is planned with WT-1's line — a project with no declaration is held to a branch it never named (U1 rules 5 and 1)."""
+        for what, declared in (("no base key", ()), ("base null", (None,))):
+            with self.subTest(what):
+                self.given_declared(*declared)
+                self.given_briefed(self.main_tip)
+
+                code, out = self.plan()
+
+                self.assertEqual(code, 0, out)
+                self.assertIn("worktree add -b %s %s %s" % (BRANCH, self.worktree, self.main_tip), out)
+
+    def test_launcher__a_worktrees_base_is_still_checked_beside_the_declared_base(self):
+        """PB-L6: with a `worktrees` base of main, base_sha the project tip, on integration/sample but not main, makes nothing and names the `worktrees` base — the declared base replaces the Owner's own check (U1 rule 5; DS-11's text)."""
+        self.given_worktrees_base()
+        self.given_declared(PROJECT_BRANCH)
+        self.given_briefed(self.project_tip)
+
+        code, out = self.launch("--yes")
+
+        self.assert_refused_after_reads(code, out, "the `worktrees` base")
+
+    def test_launcher__a_base_sha_on_the_worktrees_base_but_off_the_declared_base_is_refused(self):
+        """PB-L7: with a `worktrees` base of main, base_sha main's tip, off integration/sample, makes nothing, naming the branch and the project's robowright.json — the `worktrees` check passing skips the declared one (U1 rules 4 and 5, assumed Q12)."""
+        self.given_worktrees_base()
+        self.given_declared(PROJECT_BRANCH)
+        self.given_briefed(self.main_tip)
+
+        code, out = self.launch("--yes")
+
+        self.assert_refused_after_reads(code, out, PROJECT_BRANCH)
+        self.assertIn(str(self.settings), out)
+
+    def test_launcher__a_base_sha_on_both_bases_is_planned(self):
+        """PB-L8: with a `worktrees` base of main, base_sha the base, on main and on integration/sample, is planned at the shape's path — the two checks together refuse a base both hold (U1 rule 5; DS-1's line)."""
+        self.given_worktrees_base()
+        self.given_declared(PROJECT_BRANCH)
+        self.given_briefed(self.base)
+
+        code, out = self.plan()
+
+        self.assertEqual(code, 0, out)
+        self.assertIn("worktree add -b %s %s %s" % (BRANCH, self.worktree, self.base), out)
+
+    # ------------------------------------------------------------ the protected_branches note (U2 rule 10)
+
+    def protected_lines(self, out):
+        """The lines of `out` that name `protected_branches`."""
+        return [line for line in out.splitlines() if "protected_branches" in line]
+
+    def given_protected(self, *patterns):
+        """launch.json's `protected_branches` for `repo`: `patterns`."""
+        self.given_launch_json(dict(LAUNCH_CONFIG, protected_branches={str(self.repo): list(patterns)}))
+
+    def test_launcher__a_dry_run_notes_a_declared_base_no_protected_pattern_covers(self):
+        """PB-L9: integration/sample declared, which no default pattern covers, base_sha the project tip: exit 0, the worktree line, and exactly one line naming `protected_branches`, integration/sample and the repository — the Lead never learns a session in the main checkout could commit on the project branch (U2 rule 10; D18; assumed Q9)."""
+        self.given_declared(PROJECT_BRANCH)
+        self.given_briefed(self.project_tip)
+
+        code, out = self.plan()
+
+        self.assertEqual(code, 0, out)
+        self.assertIn("worktree add -b %s %s %s" % (BRANCH, self.worktree, self.project_tip), out)
+        lines = self.protected_lines(out)
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn(PROJECT_BRANCH, lines[0])
+        self.assertIn(str(self.repo), lines[0])
+
+    def test_role_grants__the_worktree_plan_carries_the_protected_branches_note(self):
+        """PB-L10: role_grants.py worktree <session> plan exits 0 and its stdout carries the one note line naming integration/sample — the note lives only in the launcher, which D18 keeps unedited (U2 rule 10; D18)."""
+        self.given_declared(PROJECT_BRANCH)
+        self.given_briefed(self.project_tip)
+
+        done = subprocess.run([sys.executable, str(GRANTS_TOOL), "worktree", str(self.run_dir), "plan"], env=self.env,
+                              capture_output=True, text=True)
+
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        lines = self.protected_lines(done.stdout)
+        self.assertEqual(len(lines), 1, done.stdout)
+        self.assertIn(PROJECT_BRANCH, lines[0])
+
+    def test_launcher__a_launch_off_an_unprotected_declared_base_is_not_refused(self):
+        """PB-L11: the same session launched with --yes starts, its worktree at the project tip — the note refuses the launch (U2 rule 10: "the launch is not refused")."""
+        self.given_declared(PROJECT_BRANCH)
+        self.given_briefed(self.project_tip)
+
+        argv, out = self.start()
+
+        self.assertTrue(argv, out)
+        self.assertEqual(self.rev(self.worktree, "HEAD"), self.project_tip)
+
+    def test_launcher__a_declared_base_a_protected_branches_pattern_covers_prints_no_note(self):
+        """PB-L12: `protected_branches` for repo holding `integration/*`: the dry run exits 0 and no line names `protected_branches` or integration/sample — the Lead is told to add an entry already there (U2 rule 10: "When a pattern covers it ... the output is today's")."""
+        self.given_protected("integration/*")
+        self.given_declared(PROJECT_BRANCH)
+        self.given_briefed(self.project_tip)
+
+        code, out = self.plan()
+
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.protected_lines(out), [])
+        self.assertNotIn(PROJECT_BRANCH, out)
+
+    def test_launcher__a_declared_base_a_default_pattern_covers_prints_no_note(self):
+        """PB-L13: release/sample declared, which the broker's default `release/*` covers: the dry run exits 0 and no line names `protected_branches` or release/sample — the note ignores the patterns rw_git.protected_patterns returns but the Owner's list (U2 rule 10; D18: "rw_git.protected_patterns")."""
+        subprocess.run(GIT + ["branch", "release/sample", self.project_tip], cwd=self.repo, check=True, capture_output=True)
+        self.given_declared("release/sample")
+        self.given_briefed(self.project_tip)
+
+        code, out = self.plan()
+
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.protected_lines(out), [])
+        self.assertNotIn("release/sample", out)
+
+    def test_launcher__a_project_declaring_no_base_prints_no_note(self):
+        """PB-L14: no declaration, base_sha main's tip: the dry run exits 0 and no line names `protected_branches` — a project with no declared base sees a new line (U2 rule 10: "or no base is declared, the output is today's")."""
+        self.given_declared()
+        self.given_briefed(self.main_tip)
+
+        code, out = self.plan()
+
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.protected_lines(out), [])
+
+
+class ProjectBaseDirectLaunchTests(LauncherCase):
+    """PB-L15 to PB-L23 (BEHAVIORS.md): DL's fixture and helpers, borrowed so the DL tests do not run twice. `repo` on
+    main: the base, then main's tip; integration/sample one commit past the base that main lacks (the project tip);
+    project `sample`, the build's --project, naming `repo` in owner-projects/sample/robowright.json with the row's base."""
+
+    with_projects_root = DirectLaunchTests.with_projects_root
+    given_registering_stub = DirectLaunchTests.given_registering_stub
+    rev = DirectLaunchTests.rev
+    values = DirectLaunchTests.values
+    direct = DirectLaunchTests.direct
+    grants_tool = DirectLaunchTests.grants_tool
+    started_argv = DirectLaunchTests.started_argv
+    worktree_adds = DirectLaunchTests.worktree_adds
+    repository_calls = DirectLaunchTests.repository_calls
+    assert_refused = DirectLaunchTests.assert_refused
+    protected_lines = ProjectBaseLaunchTests.protected_lines
+
+    def setUp(self):
+        DirectLaunchTests.setUp(self)
+        subprocess.run(GIT + ["branch", "-M", "main"], cwd=self.repo, check=True, capture_output=True)
+        self.main_tip = self.rev(self.repo, "HEAD")
+        self.project_tip = subprocess.run(GIT + ["commit-tree", "-p", self.base, "-m", "project work", self.base + "^{tree}"],
+                                          cwd=self.repo, check=True, capture_output=True, text=True).stdout.strip()
+        subprocess.run(GIT + ["branch", PROJECT_BRANCH, self.project_tip], cwd=self.repo, check=True, capture_output=True)
+        self.settings = self.project / "robowright.json"
+
+    def given_declared(self, *base):
+        """Project `sample`'s robowright.json naming `repo` as sample-repo; its entry declares `base` when one is given."""
+        entry = {"name": "sample-repo", "path": str(self.repo)}
+        if base:
+            entry["base"] = base[0]
+        self.settings.write_text(json.dumps({"repos": [entry]}) + "\n")
+
+    def given_protected(self, *patterns):
+        """launch.json's `protected_branches` for `repo`: `patterns`, beside the fixture's settings."""
+        config = json.loads((self.home / ".claude/robowright/launch.json").read_text())
+        self.given_launch_json(dict(config, protected_branches={str(self.repo): list(patterns)}))
+
+    # ------------------------------------------------------------ the declared base (U2 rule 9)
+
+    def test_direct__a_base_off_the_projects_declared_base_is_refused_naming_the_branch_and_the_settings(self):
+        """PB-L15: --base main's tip, which integration/sample does not hold, on a dry run: exit 1, naming integration/sample and the project's robowright.json, nothing made or started — a direct build is cut off history the project branch never had (U2 rule 9 with U1 rule 4; U1's Q12)."""
+        self.given_declared(PROJECT_BRANCH)
+
+        code, out = self.direct("--dry-run", base=self.main_tip)
+
+        self.assert_refused(code, out, PROJECT_BRANCH)
+        self.assertIn(str(self.settings), out)
+        self.assertFalse(self.worktree.exists())
+
+    def test_direct__a_launch_off_the_declared_base_makes_nothing(self):
+        """PB-L16: the same with --yes: exit 1, naming integration/sample and the settings, no worktree, no branch, nothing started — the refusal is only a dry run's (U2 rule 9 with U1 rule 4)."""
+        self.given_declared(PROJECT_BRANCH)
+
+        code, out = self.direct("--yes", base=self.main_tip)
+
+        self.assert_refused(code, out, PROJECT_BRANCH)
+        self.assertIn(str(self.settings), out)
+        self.assertFalse(self.worktree.exists())
+        self.assertNotEqual(subprocess.run(["git", "-C", str(self.repo), "rev-parse", "--verify", "--quiet", "refs/heads/" + BRANCH],
+                                           capture_output=True).returncode, 0)
+
+    def test_role_grants__plans_no_direct_worktree_off_the_declared_base(self):
+        """PB-L17: role_grants.py direct <project> <repo> <slug> <main's tip> <briefing> plan exits 2, its stderr naming integration/sample and the settings — the refusal lives in the launcher, not in role_grants.py (U2 rule 9; D17)."""
+        self.given_declared(PROJECT_BRANCH)
+
+        done = self.grants_tool("direct", str(self.project), str(self.repo), SLUG, self.main_tip, str(self.briefing), "plan")
+
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn(PROJECT_BRANCH, done.stderr)
+        self.assertIn(str(self.settings), done.stderr)
+
+    def test_direct__a_base_on_the_declared_base_is_planned(self):
+        """PB-L18: --base the project tip: the dry run exits 0 with DL-12's worktree line from the project tip — a build cut off the project branch is refused (U2 rule 9 with U1 rule 5)."""
+        self.given_declared(PROJECT_BRANCH)
+
+        code, out = self.direct("--dry-run", base=self.project_tip)
+
+        self.assertEqual(code, 0, out)
+        self.assertIn("worktree add -b %s %s %s" % (BRANCH, self.worktree, self.project_tip), out)
+
+    def test_direct__a_project_declaring_no_base_is_planned_as_today(self):
+        """PB-L19: no declaration, --base main's tip: the dry run exits 0 with DL-12's line from main's tip — a project with no declared base is held to a branch (U2 rule 9 with U1 rule 5)."""
+        self.given_declared()
+
+        code, out = self.direct("--dry-run", base=self.main_tip)
+
+        self.assertEqual(code, 0, out)
+        self.assertIn("worktree add -b %s %s %s" % (BRANCH, self.worktree, self.main_tip), out)
+
+    # ------------------------------------------------------------ the protected_branches note (U2 rule 10)
+
+    def test_direct__a_dry_run_notes_a_declared_base_no_protected_pattern_covers(self):
+        """PB-L20: integration/sample declared and uncovered, --base the project tip: exit 0 and exactly one line naming `protected_branches`, integration/sample and the repository — the Lead never learns the project branch is writable from the main checkout (U2 rule 10; D18; assumed Q9)."""
+        self.given_declared(PROJECT_BRANCH)
+
+        code, out = self.direct("--dry-run", base=self.project_tip)
+
+        self.assertEqual(code, 0, out)
+        lines = self.protected_lines(out)
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn(PROJECT_BRANCH, lines[0])
+        self.assertIn(str(self.repo), lines[0])
+
+    def test_direct__a_launch_that_makes_the_worktree_carries_the_note_and_starts(self):
+        """PB-L21: the same with --yes: exit 0, the worktree at the project tip, the build started, and the note line in the output — the note refuses the launch, or is shown only on a dry run (U2 rule 10; D18: "on every direct launch that makes a worktree")."""
+        self.given_declared(PROJECT_BRANCH)
+
+        code, out = self.direct("--yes", base=self.project_tip)
+
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.rev(self.worktree, "HEAD"), self.project_tip)
+        self.assertIsNotNone(self.started_argv(), out)
+        self.assertEqual(len(self.protected_lines(out)), 1, out)
+
+    def test_direct__a_reused_worktree_prints_no_note(self):
+        """PB-L22: the build's worktree already at the convention path on its branch: the dry run exits 0 and no line names `protected_branches` — the note repeats on every relaunch of a build (D18: "a reused worktree prints none")."""
+        self.given_declared(PROJECT_BRANCH)
+        subprocess.run(GIT + ["worktree", "add", "-q", "-b", BRANCH, str(self.worktree), self.project_tip], cwd=self.repo,
+                       check=True, capture_output=True)
+
+        code, out = self.direct("--dry-run", base=self.project_tip)
+
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.protected_lines(out), [])
+
+    def test_direct__a_declared_base_a_protected_branches_pattern_covers_prints_no_note(self):
+        """PB-L23: `protected_branches` for repo holding `integration/*`: the dry run exits 0 and no line names `protected_branches` — the Lead is told to add an entry already there (U2 rule 10)."""
+        self.given_protected("integration/*")
+        self.given_declared(PROJECT_BRANCH)
+
+        code, out = self.direct("--dry-run", base=self.project_tip)
+
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.protected_lines(out), [])
+
+
 if __name__ == "__main__":
     unittest.main()

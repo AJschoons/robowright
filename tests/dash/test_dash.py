@@ -9201,5 +9201,231 @@ class NamesJson(PlainNames):
         self.assertEqual(named, unnamed)
 
 
+
+# ---------------------------------------------------------------- 080 · a project branch is where a project's units land
+
+
+PROJECT_BRANCH = "integration/sample"
+SAMPLE_REPO = "sample-repo"
+# A `base` the branch-name check refuses (`..`), so owner_git.declared_base refuses the declaration.
+REFUSED_BASE = "a..b"
+# A `base` the branch-name check accepts that is markup if printed unescaped.
+HOSTILE_BASE = 'integration/<i>x</i>&"q"'
+
+
+class ProjectBranchCase(DashScratch):
+    """080 — launch.json naming both roots and listing `sample-repo` in `repos`; project `sample` (U1 `first`), whose
+    robowright.json names `sample-repo` and declares `base` `integration/sample` unless a test says otherwise.
+    `sample-repo` has `main` with one commit, `integration/sample` one commit ahead of main, and `robowright/<SLUG>` one
+    commit ahead of the branch it was cut from, fast-forwarded into `merged_into` when a test names one. SLUG is done
+    and through intake."""
+
+    assert_unit_reads = InMainTruth.assert_unit_reads
+    given_outside_worktree = InMainTruth.given_outside_worktree
+    given_change_description = InMainTruth.given_change_description
+    rev = DirectAccept.rev
+
+    # ------------------------------------------------------------ given
+
+    def given_sample_repo(self, cut_from=PROJECT_BRANCH, merged_into=None, base=PROJECT_BRANCH):
+        self.given_launch_roots()
+        self.folder = self.given_project()
+        self.repo = self.base / "repos" / SAMPLE_REPO
+        self.repo.mkdir(parents=True)
+        self.git(self.repo, "init", "-q", "-b", "main")
+        (self.repo / "README.md").write_text("sample\n")
+        self.git(self.repo, "add", "README.md")
+        self.git(self.repo, "commit", "-q", "-m", "base")
+        self.git(self.repo, "checkout", "-q", "-b", PROJECT_BRANCH)
+        (self.repo / "project.txt").write_text("the sample's project branch\n")
+        self.git(self.repo, "add", "project.txt")
+        self.git(self.repo, "commit", "-q", "-m", "project branch")
+        self.git(self.repo, "checkout", "-q", "-b", BRANCH, cut_from)
+        (self.repo / "first.txt").write_text("the first unit\n")
+        self.git(self.repo, "add", "first.txt")
+        self.git(self.repo, "commit", "-q", "-m", "first")
+        if merged_into:
+            self.git(self.repo, "checkout", "-q", merged_into)
+            self.git(self.repo, "merge", "-q", "--ff-only", BRANCH)
+        self.git(self.repo, "checkout", "-q", "main")
+        self.given_declarations(self.entry(self.repo, SAMPLE_REPO, base))
+        self.given_allowlisted(self.repo)
+
+    def entry(self, repo, name, base):
+        """A robowright.json `repos[]` entry for `repo`, declaring `base` unless it is None."""
+        found = {"name": name, "path": str(repo)}
+        if base is not None:
+            found["base"] = base
+        return found
+
+    def given_declarations(self, *entries):
+        self.given_settings(self.folder, "robowright.json", {"repos": list(entries)})
+
+    def given_accepted_onto(self, branch):
+        """What `accept.sh --direct --onto=<branch>` leaves: the build's change squashed into one commit on `branch`,
+        the main clone back on main. Returns that commit."""
+        self.git(self.repo, "checkout", "-q", branch)
+        self.git(self.repo, "merge", "-q", "--squash", BRANCH)
+        self.git(self.repo, "commit", "-q", "-m", "first: the accepted build")
+        sha = self.rev("rev-parse", "HEAD")
+        self.git(self.repo, "checkout", "-q", "main")
+        return sha
+
+    def given_direct_record(self, sha):
+        """prs/<SLUG>/ACCEPTED.json as accept.sh --direct writes it: sha, at, base, tip, onto, moved, gated and branch."""
+        records = self.folder / "prs" / SLUG
+        records.mkdir(parents=True, exist_ok=True)
+        (records / "ACCEPTED.json").write_text(json.dumps({
+            "sha": sha, "at": "2026-12-20T10:00:00+00:00", "base": "3c4d5e6f" * 5, "tip": "7a8b9c0d" * 5,
+            "onto": "4e5f6a7b" * 5, "moved": False, "gated": None, "branch": PROJECT_BRANCH}) + "\n")
+
+    def given_direct_build_accepted_onto_the_project_branch(self, base=PROJECT_BRANCH):
+        """A direct build cut from integration/sample, its worktree outside on its branch, its change description written,
+        and its change accepted onto integration/sample: main does not hold the commit the record names."""
+        self.given_sample_repo(base=base)
+        self.given_outside_worktree()
+        self.given_change_description()
+        self.given_direct_record(self.given_accepted_onto(PROJECT_BRANCH))
+
+
+class ProjectBranchLanding(ProjectBranchCase):
+    """080 R4 · the dashboard judges whether a unit's work has landed against the project's declared base for that
+    repository, before a `worktrees` base and origin/HEAD, wherever it judges."""
+
+    def test_reads_a_direct_build_complete__when_its_record_names_a_commit_on_the_declared_base(self):
+        """080-D1 — a direct build accepted onto `integration/sample`, main not holding the commit its record names, reads complete — every unit of a project with a project branch waits on the Lead's check until the branch lands (D21)."""
+        self.given_direct_build_accepted_onto_the_project_branch()
+
+        self.assert_unit_reads("complete")
+
+    def test_reads_a_direct_build_with_the_lead__when_its_project_declares_no_base(self):
+        """080-D2 — the same build and record, the project declaring no base, reads with the Lead; the record's own `branch` decides nothing — a session-written record would choose what the dashboard judges against (assumed Q12)."""
+        self.given_direct_build_accepted_onto_the_project_branch(base=None)
+
+        self.assert_unit_reads("with the Lead")
+
+    def test_reads_a_session_complete__when_its_branch_is_in_the_declared_base(self):
+        """080-D3 — a session whose branch is fast-forwarded into `integration/sample` only, read in its listed worktree, reads complete — work landed on the project branch reads as awaiting acceptance."""
+        self.given_sample_repo(merged_into=PROJECT_BRANCH)
+        self.given_finished_session(worktree=str(self.repo))
+
+        self.assert_unit_reads("complete")
+
+    def test_reads_a_session_awaiting_acceptance__when_its_project_declares_no_base(self):
+        """080-D4 — the same branch, the project declaring no base, reads awaiting acceptance — a branch on some other branch reads as accepted."""
+        self.given_sample_repo(merged_into=PROJECT_BRANCH, base=None)
+        self.given_finished_session(worktree=str(self.repo))
+
+        self.assert_unit_reads("awaiting acceptance")
+
+    def test_reads_a_session_awaiting_acceptance__when_its_branch_is_in_main_but_not_the_declared_base(self):
+        """080-D5 — a branch fast-forwarded into main only, the project declaring `integration/sample`, reads awaiting acceptance — the dashboard judges a project-branch project against the base ref after all (assumed Q11)."""
+        self.given_sample_repo(cut_from="main", merged_into="main")
+        self.given_finished_session(worktree=str(self.repo))
+
+        self.assert_unit_reads("awaiting acceptance")
+
+    def test_reads_a_session_complete__when_its_worktree_is_gone_and_its_branch_is_in_the_declared_base(self):
+        """080-D6 — the worktree path gone, the branch still held and in `integration/sample` only, reads complete — the gone-worktree path judges against main while the listed one uses the declared base, so a unit reads landed and not landed by where its worktree is."""
+        self.given_sample_repo(merged_into=PROJECT_BRANCH)
+        self.given_finished_session(worktree=str(self.base / "removed" / SLUG))
+
+        self.assert_unit_reads("complete")
+
+    def test_reads_a_session_complete__when_the_declared_base_and_a_worktrees_base_differ(self):
+        """080-D7 — launch.json's `worktrees` entry for `sample-repo` declaring base `main`, the project declaring `integration/sample`, and the branch in `integration/sample` only: complete — the Owner's worktree base wins over the project's declaration (D21: the declared base comes first)."""
+        self.given_sample_repo(merged_into=PROJECT_BRANCH)
+        root = self.base / "worktrees"
+        root.mkdir()
+        settings = json.loads(self.launch_json.read_text())
+        settings["worktrees"] = {str(self.repo): {"root": str(root), "branch": "robowright/{session}", "base": "main"}}
+        self.given_launch_settings(**settings)
+        worktree = root / SLUG
+        self.git(self.repo, "worktree", "add", "-q", str(worktree), BRANCH)
+        self.given_finished_session(worktree=str(worktree))
+
+        self.assert_unit_reads("complete")
+
+    def test_reads_a_session_complete_in_main__when_the_declaration_is_refused(self):
+        """080-D8 — the entry's `base` `a..b`, which the branch-name check refuses, and the branch in main: complete, judged as with no declaration — a broken robowright.json stops the dashboard reading the project at all (assumed Q8)."""
+        self.given_sample_repo(cut_from="main", merged_into="main", base=REFUSED_BASE)
+        self.given_finished_session(worktree=str(self.repo))
+
+        self.assert_unit_reads("complete")
+
+
+class ProjectBranchLabel(ProjectBranchCase):
+    """080 R5 · where the dashboard names the branch finished work waits for, a project with a declared base shows that
+    branch, escaped; one with none shows the text that names no branch. U1 built: its branch cut from integration/sample
+    and in neither branch."""
+
+    # ------------------------------------------------------------ given
+
+    def given_built_unit(self, base=PROJECT_BRANCH):
+        self.given_sample_repo(base=base)
+        self.given_finished_session(worktree=str(self.repo))
+
+    # ------------------------------------------------------------ when
+
+    def written_project_page(self):
+        result = self.run_dash("--once", str(self.out))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return (self.out / "sample.html").read_text()
+
+    # ------------------------------------------------------------ then
+
+    def awaiting_line(self, page):
+        alert = re.search(r'<a class="alert awaiting".*?</a>', page, re.S)
+        self.assertIsNotNone(alert, "no Awaiting acceptance alert")
+        return spans_of(alert.group(0), "muted")
+
+    def test_names_the_declared_base_on_the_awaiting_acceptance_line(self):
+        """080-L1 — the project page's alert reads `sample · 1 unit built, not in integration/sample yet` — the Owner is told the work waits for main, which it never will (D21)."""
+        self.given_built_unit()
+
+        page = self.written_project_page()
+
+        self.assertEqual(self.awaiting_line(page), ["sample · 1 unit built, not in integration/sample yet"])
+
+    def test_keeps_todays_awaiting_acceptance_line_byte_for_byte__when_no_base_is_declared(self):
+        """080-L2 — a project declaring no base keeps `<span class="muted">sample · 1 unit built, not in main yet</span>` — a project without a project branch sees its page change."""
+        self.given_built_unit(base=None)
+
+        page = self.written_project_page()
+
+        self.assertIn('<span class="muted">sample · 1 unit built, not in main yet</span>', page)
+
+    def test_escapes_the_declared_base_on_the_awaiting_acceptance_line(self):
+        """080-L3 — a declared base `integration/<i>x</i>&"q"`, which the branch-name check accepts, is printed as `integration/&lt;i&gt;x&lt;/i&gt;&amp;&quot;q&quot;` and no `<i>` reaches the page — a session-written robowright.json writes markup into the Owner's dashboard."""
+        self.given_built_unit(base=HOSTILE_BASE)
+
+        page = self.written_project_page()
+
+        self.assertIn("not in integration/&lt;i&gt;x&lt;/i&gt;&amp;&quot;q&quot; yet", page)
+        self.assertNotIn("<i>", page)
+
+    def test_names_each_branch__when_the_projects_repositories_land_on_different_branches(self):
+        """080-L4 — robowright.json naming `sample-repo` declaring `integration/sample`, then a trusted `other` declaring none, reads `not in integration/sample or main yet` — the Owner is told the work waits on one branch when some of it waits on another (assumed Q9)."""
+        self.given_built_unit()
+        other = self.base / "repos" / "other"
+        other.mkdir(parents=True)
+        self.git(other, "init", "-q", "-b", "main")
+        self.git(other, "commit", "-q", "--allow-empty", "-m", "other")
+        self.given_declarations(self.entry(self.repo, SAMPLE_REPO, PROJECT_BRANCH), self.entry(other, "other", None))
+        self.given_allowlisted(self.repo, other)
+
+        page = self.written_project_page()
+
+        self.assertEqual(self.awaiting_line(page), ["sample · 1 unit built, not in integration/sample or main yet"])
+
+    def test_keeps_todays_awaiting_acceptance_line__when_the_declaration_is_refused(self):
+        """080-L5 — the entry's `base` `a..b`, which the branch-name check refuses, reads `sample · 1 unit built, not in main yet` — a refused name is printed as where the work waits (assumed Q8)."""
+        self.given_built_unit(base=REFUSED_BASE)
+
+        page = self.written_project_page()
+
+        self.assertEqual(self.awaiting_line(page), ["sample · 1 unit built, not in main yet"])
+
+
 if __name__ == "__main__":
     unittest.main()

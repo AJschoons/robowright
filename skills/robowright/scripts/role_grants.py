@@ -41,6 +41,7 @@ stdout: the settings fragment, JSON, or one line per checkout or worktree. A ref
 exit 2; `shaped`'s "in no declared root" is the same line with exit 3.
 """
 
+import fnmatch
 import json
 import os
 import re
@@ -950,6 +951,49 @@ def base_commit(repo: str, base, shape: Shape, what: str) -> str:
     return base
 
 
+def on_declared_base(repo: str, base: str, project_dir, what: str):
+    """The branch the project at `project_dir` declares as its base for `repo`, once the commit `base` is an ancestor
+    of it, else Refused; None when there is no project folder or it declares none. Runs beside base_commit's
+    `worktrees` check, never in its place."""
+    if project_dir is None:
+        return None
+    settings = os.path.join(project_dir, "robowright.json")
+    try:
+        declared = owner_git.declared_base(project_dir, repo)
+    except owner_git.DeclarationRefused as refusal:
+        raise Refused(f"{what} {base} cannot be checked against the project's declared base: {refusal}") from None
+    if declared is None:
+        return None
+    found = git(owner_git.run, repo, "merge-base", "--is-ancestor", "--end-of-options", base, f"refs/heads/{declared}")
+    if found.returncode == 1:
+        raise Refused(f"{what} {base} is not an ancestor of {declared} in {repo}, the base {owner_git.shown(settings)} "
+                      f"declares for it; nothing is made")
+    if found.returncode != 0:
+        raise Refused(f"{what} {base}: git could not check whether it is an ancestor of {declared} in {repo}, the base "
+                      f"{owner_git.shown(settings)} declares ({owner_git.shown(found.stderr.strip())}); nothing is made")
+    return declared
+
+
+def protected_note(repo: str, declared, project_dir) -> str:
+    """One `note:` line when the declared base matches no pattern the broker protects for `repo`, matched as the broker
+    matches: a session in the main checkout could commit on it. '' when there is none to note. Never refuses."""
+    if declared is None:
+        return ""
+    # rw_git imports this module, so it is imported here, once both are loaded.
+    import rw_git
+    try:
+        patterns = rw_git.protected_patterns(repo)
+    except rw_git.Refused as refusal:
+        return (f"note:      the base {owner_git.shown(os.path.join(project_dir, 'robowright.json'))} declares for {repo}, "
+                f"{declared}, was not checked against protected_branches ({owner_git.shown(str(refusal))})")
+    if any(fnmatch.fnmatchcase(declared.lower(), pattern.lower()) for pattern in patterns):
+        return ""
+    entry = json.dumps({repo: [declared]})[1:-1]
+    return (f"note:      {declared}, the base {owner_git.shown(os.path.join(project_dir, 'robowright.json'))} declares for "
+            f"{repo}, matches no protected_branches pattern: a session in {repo}'s main checkout could commit on it. To "
+            f"protect it, add {entry} to protected_branches in {owner_git.launch_json()}")
+
+
 def new_branch_command(repo: str, shape: Shape, branch: str, worktree: str, base, what: str) -> tuple:
     # `-b` writes the branch's ref and its reflog as the Owner, and a Worker's shell writes the shared git directory:
     # through a link there, git would append to or create a file the session chose.
@@ -980,10 +1024,11 @@ def session_place(session_dir: str) -> tuple:
 
 
 def worktree_command(session_dir: str) -> tuple:
-    """(repository, its shape's root, the `worktree add` arguments, the line as the Owner reads it) for run.json's
-    worktree, every value held to the repository's shape before git runs: the path <root>/<session> in a repository
-    owner_git trusts, the branch the shape derives, at preflight a branch that does not exist yet, and a full commit id
-    of that repository as the base. The arguments start with the options that read no attributes."""
+    """(repository, its shape's root, the `worktree add` arguments, the line as the Owner reads it, protected_note's
+    line or '') for run.json's worktree, every value held to the repository's shape before git runs: the path
+    <root>/<session> in a repository owner_git trusts, the branch the shape derives, at preflight a branch that does not
+    exist yet, and a full commit id of that repository as the base. The arguments start with the options that read no
+    attributes."""
     run, phase, repo, shape, worktree, branch = session_place(session_dir)
     unlinked("worktree", worktree)
     units = run.get("units")
@@ -996,12 +1041,17 @@ def worktree_command(session_dir: str) -> tuple:
             raise Refused(f"the branch {branch} does not exist in {repo}, and run.json phase {phase} is past preflight")
         flags = attributes_off(repo)
         return (repo, shape.root, [*flags, "worktree", "add", "--end-of-options", worktree, branch],
-                f"git -C {repo} {' '.join(flags)} worktree add {worktree} {branch}")
+                f"git -C {repo} {' '.join(flags)} worktree add {worktree} {branch}", "")
     full_commit(run.get("base_sha"), "run.json base_sha")
     if branch_exists(repo, branch):
         raise Refused(f"the branch {branch} exists in {repo}; nothing is made over it")
-    return (repo, shape.root, *new_branch_command(repo, shape, branch, worktree, run.get("base_sha"),
-                                                  "run.json base_sha")[1:])
+    command = new_branch_command(repo, shape, branch, worktree, run.get("base_sha"), "run.json base_sha")
+    try:
+        project_dir, _ = owner_git.session_project(session_dir, run)
+    except owner_git.DeclarationRefused as refusal:
+        raise Refused(f"run.json base_sha cannot be checked against the project's declared base: {refusal}") from None
+    declared = on_declared_base(repo, run.get("base_sha"), project_dir, "run.json base_sha")
+    return (repo, shape.root, *command[1:], protected_note(repo, declared, project_dir))
 
 
 def worktree_hint(session_dir: str) -> str:
@@ -1111,9 +1161,9 @@ def exclude_worktrees(repo: str, root: str):
 
 
 def made_worktree(session_dir: str, make: bool) -> str:
-    repo, root, args, line = worktree_command(session_dir)
+    repo, root, args, line, note = worktree_command(session_dir)
     if not make:
-        return f"worktree:  missing; a launch runs: {line}"
+        return f"worktree:  missing; a launch runs: {line}" + (f"\n{note}" if note else "")
     return make_worktree(repo, root, args, line)
 
 
@@ -1158,9 +1208,10 @@ def replan_ask(project: str, ask: str) -> str:
 
 
 def direct_worktree(project: str, repo: str, slug: str, base: str, briefing: str) -> tuple:
-    """(repository, its shape's root, worktree, branch, the `worktree add` arguments and line, or None when the worktree
-    is already the repository's worktree of the shape's branch at <root>/<slug>), for a direct build, which has no
-    run.json: every argv value held to the Worker's checks before git runs, the slug standing for the session name."""
+    """(repository, its shape's root, worktree, branch, the `worktree add` arguments, line and protected_note's line,
+    or None when the worktree is already the repository's worktree of the shape's branch at <root>/<slug>), for a
+    direct build, which has no run.json: every argv value held to the Worker's checks before git runs, the slug standing
+    for the session name, and --base on the base the project declares for the repository."""
     direct_briefing(launch_config(), project, briefing)
     if not SEGMENT.fullmatch(slug):
         raise Refused(f"--slug {owner_git.shown(json.dumps(slug))} is not one path segment of letters, digits, '.', '_' and '-'")
@@ -1174,6 +1225,8 @@ def direct_worktree(project: str, repo: str, slug: str, base: str, briefing: str
     worktree, branch = place_of(repo, slug, trusted)
     unlinked("worktree", worktree)
     base_commit(repo, base, shape, "--base")
+    project = unlinked("--project folder", project)
+    declared = on_declared_base(repo, base, project, "--base")
     if os.path.lexists(worktree):
         try:
             path, owner = git(owner_git.check, worktree)
@@ -1185,7 +1238,9 @@ def direct_worktree(project: str, repo: str, slug: str, base: str, briefing: str
     if branch_exists(repo, branch):
         raise Refused(f"the branch {branch} exists in {repo} but no worktree is at {worktree}; nothing is made over it. "
                       f"Read it, then delete it (git -C {repo} branch -D {branch}) or make its worktree by hand")
-    return (repo, shape.root, worktree, branch, new_branch_command(repo, shape, branch, worktree, base, "--base")[1:])
+    return (repo, shape.root, worktree, branch,
+            (*new_branch_command(repo, shape, branch, worktree, base, "--base")[1:],
+             protected_note(repo, declared, project)))
 
 
 def direct(args: list) -> str:
@@ -1199,9 +1254,9 @@ def direct(args: list) -> str:
         return worktree
     if command is None:
         return f"worktree:  {worktree} on {branch}, reused"
-    add, line = command
+    add, line, note = command
     if step == "plan":
-        return f"worktree:  missing; a launch runs: {line}"
+        return f"worktree:  missing; a launch runs: {line}" + (f"\n{note}" if note else "")
     return make_worktree(repo, root, add, line)
 
 

@@ -1531,6 +1531,101 @@ class RobowrightResolve(unittest.TestCase):
             self.skipTest("the scratch volume is case-sensitive")
         self.assert_chain(self.resolve(miscased), self.profile, hook)
 
+    # a `repos[]` entry may declare `base`, its project branch: a local branch of that checkout, held to the
+    # branch-name check (project-branch brief, U1 rules 1–3; D1, D12). Rows B125–B133.
+
+    # Given · project branch
+
+    def given_sample_repo(self, *branches):
+        """~/Dev/sample-repo with its own hook, no clients, one commit, and `branches` at that commit; returns the hook."""
+        repo = self.given_repo("sample-repo", origin="git@example.com:example-org/sample-repo.git")
+        hook = self.given_in_repo_hook(repo, self.hook_text(*NO_CLIENTS))
+        self.git("-C", str(repo), "commit", "-q", "--allow-empty", "-m", "base")
+        for branch in branches:
+            self.git("-C", str(repo), "branch", branch)
+        return hook
+
+    def given_declaring_folder(self, base):
+        """The project folder, its one entry naming ~/Dev/sample-repo with its own hook and declaring `base`."""
+        folder = self.root / "proj"
+        folder.mkdir(exist_ok=True)
+        entry = {"name": "sample-repo", "path": "~/Dev/sample-repo", "origin": None, "base": base}
+        (folder / "robowright.json").write_text(json.dumps({"repos": [entry]}))
+        return folder
+
+    # R1 · a declared base its checkout holds changes nothing in the chain
+
+    def test_prints_the_same_chain__when_the_entry_declares_a_base_its_checkout_holds(self):
+        """/// B125 `base` integration/sample, a branch of the checkout, prints profile then hook, the chain without `base` — a project that declares its branch loses its reading chain (U1 rule 1)"""
+        hook = self.given_sample_repo("integration/sample")
+        folder = self.given_declaring_folder("integration/sample")
+
+        self.assert_chain(self.resolve(folder), self.profile, hook)
+
+    def test_prints_the_same_chain__when_the_entry_declares_a_null_base(self):
+        """/// B126 `base` null is no declaration: profile then hook — a template copied with its `null` refuses every project (U1 rule 1)"""
+        hook = self.given_sample_repo()
+        folder = self.given_declaring_folder(None)
+
+        self.assert_chain(self.resolve(folder), self.profile, hook)
+
+    def test_prints_the_chain__when_base_is_a_branch_name_of_255_bytes(self):
+        """/// B130 a 255-byte `base` naming a branch of the checkout resolves — the length limit refuses the longest name it allows (D12)"""
+        longest = "integration/" + "a" * 243
+        hook = self.given_sample_repo(longest)
+        folder = self.given_declaring_folder(longest)
+
+        self.assert_chain(self.resolve(folder), self.profile, hook)
+
+    # R2 · a `base` out of shape, or naming no local branch, is refused naming the entry and `base`
+
+    def test_refuses_naming_the_entry_and_base__when_base_fails_the_branch_name_check(self):
+        """/// B127 `base` -x, a..b, x@{-1} or empty is exit 4 naming repos[0], sample-repo and `base` — a name git or the broker reads as a flag, a range or a reflog entry is carried to accept's line (U1 rule 2, assumed Q2)"""
+        self.given_sample_repo()
+        for base in ("-x", "a..b", "x@{-1}", ""):
+            with self.subTest(base=base):
+                folder = self.given_declaring_folder(base)
+
+                self.assert_refused(self.resolve(folder), EXIT_MISSING, "repos[0]", "sample-repo", "`base`")
+
+    def test_refuses_naming_the_entry_and_base__when_base_is_not_a_string(self):
+        """/// B128 `base` 7 is exit 4 naming repos[0], sample-repo and `base` — a number reaches the readers that join it into a ref (U1 rule 2, assumed Q2)"""
+        self.given_sample_repo()
+        folder = self.given_declaring_folder(7)
+
+        self.assert_refused(self.resolve(folder), EXIT_MISSING, "repos[0]", "sample-repo", "`base`")
+
+    def test_refuses_naming_the_entry_and_base__when_base_names_no_local_branch(self):
+        """/// B129 `base` integration/missing, no branch of the checkout, is exit 4 naming repos[0], sample-repo and `base` — a typo in the declaration surfaces only as a refused launch or accept (U1 rule 2, assumed Q2)"""
+        self.given_sample_repo()
+        folder = self.given_declaring_folder("integration/missing")
+
+        self.assert_refused(self.resolve(folder), EXIT_MISSING, "repos[0]", "sample-repo", "`base`")
+
+    def test_refuses_naming_the_entry_and_base__when_base_is_256_bytes_though_the_branch_exists(self):
+        """/// B131 a 256-byte `base` is exit 4 naming repos[0], sample-repo and `base`, though the checkout holds that branch — the check's 255-byte limit is not applied (D12, assumed Q2)"""
+        too_long = "integration/" + "a" * 244
+        self.given_sample_repo(too_long)
+        folder = self.given_declaring_folder(too_long)
+
+        self.assert_refused(self.resolve(folder), EXIT_MISSING, "repos[0]", "sample-repo", "`base`")
+
+    def test_refuses_naming_the_entry_and_base__when_base_names_only_a_tag(self):
+        """/// B132 `base` integration/sample, a tag of the checkout and no branch, is exit 4 naming repos[0], sample-repo and `base` — a tag passes for a branch where the name is not spelled refs/heads/ (U1 rule 2, assumed Q2)"""
+        self.given_sample_repo()
+        self.git("-C", str(self.home / "Dev" / "sample-repo"), "tag", "integration/sample")
+        folder = self.given_declaring_folder("integration/sample")
+
+        self.assert_refused(self.resolve(folder), EXIT_MISSING, "repos[0]", "sample-repo", "`base`")
+
+    # R3 · the template shows where `base` goes and declares none
+
+    def test_the_template_shows_base_in_its_repos_entry_and_declares_none(self):
+        """/// B133 ROBOWRIGHT-TEMPLATE.json parses, and its one `repos` entry carries `base` as null — the Planner copies a template that hides the field, or one that declares a branch (U1 rule 3, assumed Q1)"""
+        template = json.loads((HERE.parent.parent / "planner" / "ROBOWRIGHT-TEMPLATE.json").read_text())
+
+        self.assertEqual([("base" in entry, entry.get("base")) for entry in template["repos"]], [(True, None)])
+
 
 if __name__ == "__main__":
     unittest.main()

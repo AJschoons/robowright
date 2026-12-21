@@ -2213,5 +2213,314 @@ class ArchivedProjectTests(RosterCase):
         self.assertNotIn(gone, second.stdout)
 
 
+
+# ---------------------------------------------------------------- 080 · the roster says where an accepted session landed
+
+
+FINISHED = "sample-001-first"
+ACCEPTED_SHA = "1a2b3c4d" * 5
+ACCEPTED_SHA7 = "1a2b3c4"
+OTHER_SHA = "9f8e7d6c" * 5
+ACCEPTED_AT = "2026-09-22T10:00:00+00:00"
+PROJECT_BRANCH = "integration/sample"
+OTHER_BRANCH = "team-a/epic_1"
+DATA_FENCE = "  │ "
+# The verdict cell of an accepted session with no branch to add: `done · accepted 1a2b3c4`, then flags or nothing (assumed Q2).
+ACCEPTED_CELL = rf"^done · accepted {ACCEPTED_SHA7}( · |$)"
+# The same with the branch the accept landed on (assumed Q2).
+ONTO_CELL = rf"^done · accepted {ACCEPTED_SHA7} · onto {PROJECT_BRANCH}( · |$)"
+MISSING = "<no such key>"
+
+
+def accept_record(sha=ACCEPTED_SHA, branch=PROJECT_BRANCH):
+    """A session's prs/<unit>/ACCEPTED.json as accept.sh writes it: `{sha, at, tip, onto, moved, gated, branch}`."""
+    return {"sha": sha, "at": ACCEPTED_AT, "tip": "5e6f7a8b" * 5, "onto": "0c1d2e3f" * 5, "moved": False,
+            "gated": None, "branch": branch}
+
+
+class AcceptedCase(RosterCase):
+    """080 — `sample-001-first`, phase done with every unit done, last written an hour before NOW, no events log;
+    run.json.accepted names ACCEPTED_SHA unless a test says otherwise. Its accept record, when a test writes one, is
+    prs/U1/ACCEPTED.json unless the test names another unit folder."""
+
+    # ------------------------------------------------------------ given
+
+    def given_finished(self, name=FINISHED, accepted=ACCEPTED_SHA):
+        fields = {"phase": "done", "units": ALL_DONE}
+        if accepted is not None:
+            fields["accepted"] = {"sha": accepted, "at": ACCEPTED_AT}
+        return self.given_run(name, **fields)
+
+    def unit_folder(self, given, unit="U1"):
+        folder = Path(given[0], "prs", unit)
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def given_record_text(self, given, text, unit="U1"):
+        (self.unit_folder(given, unit) / "ACCEPTED.json").write_text(text)
+
+    def given_record(self, given, unit="U1", **record):
+        self.given_record_text(given, json.dumps(accept_record(**record)) + "\n", unit)
+
+    def padded_record(self, size, branch):
+        """A valid record naming `branch`, padded with trailing spaces to exactly `size` bytes."""
+        text = json.dumps(accept_record(branch=branch))
+        return text + " " * (size - len(text.encode()))
+
+    # ------------------------------------------------------------ when
+
+    def rendered_session(self, given):
+        return self.rendered([self.describe(given)])
+
+    def roster(self, *args, timeout=60):
+        """run-roster.py --only FINISHED over the scratch root, with a scratch $HOME: no live sessions, no lead line."""
+        home = self.root.parent / "home"
+        home.mkdir(exist_ok=True)
+        env = dict(os.environ, HOME=str(home), ROBOWRIGHT_SESSIONS_ROOT=str(self.root))
+        return subprocess.run([sys.executable, str(ROSTER_SCRIPT), "--runs-root", str(self.root), "--no-lead",
+                               "--only", FINISHED, *args], capture_output=True, text=True, env=env, timeout=timeout)
+
+    def json_row(self):
+        """(verdict, accepted_sha, accepted_branch) of FINISHED's --json row; MISSING for a key the row lacks."""
+        done = self.roster("--json")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        row = {r["run"]: r for r in json.loads(done.stdout)["runs"]}[FINISHED]
+        return row.get("verdict", MISSING), row.get("accepted_sha", MISSING), row.get("accepted_branch", MISSING)
+
+    # ------------------------------------------------------------ then
+
+    def verdict_cell(self, lines, name=FINISHED):
+        row = next((line for line in lines if line.startswith(f"| {name} ")), None)
+        self.assertIsNotNone(row, lines)
+        return row.strip().strip("|").split("|")[3].strip()
+
+    def unfenced_with(self, lines, text):
+        return [line for line in lines if text in line and not line.startswith(DATA_FENCE)]
+
+
+class AcceptedRowTests(AcceptedCase):
+    """080 R1 · a finished session with run.json.accepted keeps the verdict `done`, and its row says `accepted <sha7>`."""
+
+    def test_describe__keeps_the_verdict_done__when_the_session_is_accepted(self):
+        """080-R1 — an accepted session's verdict is `done` — the planner's depends_on check reads `verdict` `done`, and an accepted dependency would stop satisfying it (D20)."""
+        self.assertEqual(self.describe(self.given_finished())["verdict"], "done")
+
+    def test_render__says_accepted_and_the_first_seven_of_the_commit__when_the_session_is_accepted(self):
+        """080-R2 — the verdict cell reads `done · accepted 1a2b3c4` — the Lead reads an accepted session as plain `done` and cannot tell it from one still waiting on the Owner (assumed Q2)."""
+        cell = self.verdict_cell(self.rendered_session(self.given_finished()))
+
+        self.assertRegex(cell, ACCEPTED_CELL)
+        self.assertNotIn("onto", cell)
+
+    def test_render__adds_nothing__when_the_session_is_not_accepted(self):
+        """080-R3 — a done session with no run.json.accepted says neither `accepted` nor `onto` — a session the Owner never accepted reads as accepted."""
+        cell = self.verdict_cell(self.rendered_session(self.given_finished(accepted=None)))
+
+        self.assertNotIn("accepted", cell)
+        self.assertNotIn("onto", cell)
+
+    def test_render__adds_nothing__when_the_accepted_commit_id_is_out_of_shape(self):
+        """080-R4 — a run.json.accepted.sha that is not 7–40 lowercase hex adds nothing, and a control sequence in it reaches no unfenced line — session text printed as the roster's own words, or redrawing the Lead's terminal (assumed Q4)."""
+        for n, sha in enumerate(("1a2b3c", "main", "1A2B3C4D" * 5, ACCEPTED_SHA + "e", 7, "zz\x1b]0;PWNED\x07")):
+            with self.subTest(sha=sha):
+                name = f"sample-{n + 1:03d}-shape"
+
+                lines = self.rendered_session(self.given_finished(name=name, accepted=sha))
+
+                self.assertNotIn("accepted", self.verdict_cell(lines, name))
+                self.assertEqual(self.unfenced_with(lines, "PWNED"), [])
+
+    def test_render__says_accepted__when_the_commit_id_is_seven_characters(self):
+        """080-R5 — a seven-character id, the shortest session-state.py's accept records, reads `accepted 1a2b3c4` — an accept recorded by a short --head reads as never accepted (assumed Q4)."""
+        cell = self.verdict_cell(self.rendered_session(self.given_finished(accepted=ACCEPTED_SHA7)))
+
+        self.assertRegex(cell, ACCEPTED_CELL)
+
+
+class AcceptRecordTests(AcceptedCase):
+    """080 R2 · the accept record in the session's unit folder adds `onto <branch>` when its branch passes the
+    branch-name check; any other record adds nothing and prints none of its bytes unfenced."""
+
+    def test_render__says_onto_the_branch__when_the_accept_record_names_one(self):
+        """080-R6 — a record naming `integration/sample` reads `done · accepted 1a2b3c4 · onto integration/sample` — the Lead cannot see that a unit landed on the project branch and not on main (assumed Q2)."""
+        given = self.given_finished()
+        self.given_record(given)
+
+        cell = self.verdict_cell(self.rendered_session(given))
+
+        self.assertRegex(cell, ONTO_CELL)
+
+    def test_render__says_onto_the_branch__when_the_record_is_in_another_unit_folder(self):
+        """080-R7 — the record beside a --message file in prs/U2, with prs/U1 holding only a message, still gives the branch — accept writes it in whichever unit folder held the message, and the roster would miss every accept not made from U1."""
+        given = self.given_finished()
+        (self.unit_folder(given, "U1") / "commit-message.txt").write_text("first: the sample's first unit\n")
+        self.given_record(given, unit="U2")
+
+        cell = self.verdict_cell(self.rendered_session(given))
+
+        self.assertRegex(cell, ONTO_CELL)
+
+    def test_render__takes_the_branch_from_this_accepts_record__when_two_unit_folders_hold_one(self):
+        """080-R8 — prs/U1 holding a record of another commit naming `team-a/epic_1` and prs/U2 this accept's record naming `integration/sample` reads `onto integration/sample` — the roster names a branch some other record claims, not the one this accept landed on (assumed Q1)."""
+        given = self.given_finished()
+        self.given_record(given, unit="U1", sha=OTHER_SHA, branch=OTHER_BRANCH)
+        self.given_record(given, unit="U2")
+
+        cell = self.verdict_cell(self.rendered_session(given))
+
+        self.assertRegex(cell, ONTO_CELL)
+
+    def test_render__adds_no_branch__when_the_record_names_another_commit(self):
+        """080-R9 — the only record naming a commit other than run.json.accepted's adds no `onto` — a record that does not describe this accept names where it landed (assumed Q1)."""
+        given = self.given_finished()
+        self.given_record(given, sha=OTHER_SHA)
+
+        cell = self.verdict_cell(self.rendered_session(given))
+
+        self.assertRegex(cell, ACCEPTED_CELL)
+        self.assertNotIn("onto", cell)
+
+    def test_render__adds_no_branch_and_prints_none_of_it__when_the_record_is_a_link(self):
+        """080-R10 — ACCEPTED.json a link to a valid record naming `team-a/epic_1` adds no `onto` and prints that name nowhere unfenced — a link a session plants makes the roster read and print a file of its choosing."""
+        given = self.given_finished()
+        outside = self.root.parent / "outside-ACCEPTED.json"
+        outside.write_text(json.dumps(accept_record(branch=OTHER_BRANCH)) + "\n")
+        (self.unit_folder(given) / "ACCEPTED.json").symlink_to(outside)
+
+        lines = self.rendered_session(given)
+
+        cell = self.verdict_cell(lines)
+        self.assertRegex(cell, ACCEPTED_CELL)
+        self.assertNotIn("onto", cell)
+        self.assertEqual(self.unfenced_with(lines, OTHER_BRANCH), [])
+
+    def test_render__adds_no_branch_and_prints_none_of_it__when_the_record_is_longer_than_4096_bytes(self):
+        """080-R11 — a valid record naming `team-a/epic_1` padded to 4097 bytes adds no `onto` and prints nothing of it — the roster reads any size a session writes (assumed Q5)."""
+        given = self.given_finished()
+        self.given_record_text(given, self.padded_record(4097, OTHER_BRANCH))
+
+        lines = self.rendered_session(given)
+
+        cell = self.verdict_cell(lines)
+        self.assertRegex(cell, ACCEPTED_CELL)
+        self.assertNotIn("onto", cell)
+        self.assertEqual(self.unfenced_with(lines, OTHER_BRANCH), [])
+
+    def test_render__says_onto_the_branch__when_the_record_is_exactly_4096_bytes(self):
+        """080-R12 — the same record naming `integration/sample` at exactly 4096 bytes reads `onto integration/sample` — the limit refuses a record it should read (assumed Q5)."""
+        given = self.given_finished()
+        self.given_record_text(given, self.padded_record(4096, PROJECT_BRANCH))
+
+        cell = self.verdict_cell(self.rendered_session(given))
+
+        self.assertRegex(cell, ONTO_CELL)
+
+    def test_render__adds_no_branch_and_prints_none_of_it__when_the_record_is_not_json(self):
+        """080-R13 — an unterminated record naming `team-a/epic_1` adds no `onto` and prints nothing of it — a broken record's text reaches the Lead as the roster's own."""
+        given = self.given_finished()
+        self.given_record_text(given, f'{{"sha": "{ACCEPTED_SHA}", "branch": "{OTHER_BRANCH}"')
+
+        lines = self.rendered_session(given)
+
+        cell = self.verdict_cell(lines)
+        self.assertRegex(cell, ACCEPTED_CELL)
+        self.assertNotIn("onto", cell)
+        self.assertEqual(self.unfenced_with(lines, OTHER_BRANCH), [])
+
+    def test_render__adds_no_branch__when_the_record_names_one_that_fails_the_branch_name_check(self):
+        """080-R14 — a record whose `branch` fails the branch-name check (`-x`, `a..b`, `x@{-1}`, empty, a number, `.lock`, 256 bytes) adds no `onto` — a name git would read as an option, a range or a reflog is printed as where the unit landed (D12)."""
+        for n, branch in enumerate(("-x", "a..b", "x@{-1}", "", 7, "integration/sample.lock", "a" * 256)):
+            with self.subTest(branch=branch):
+                name = f"sample-{n + 1:03d}-check"
+                given = self.given_finished(name=name)
+                self.given_record(given, branch=branch)
+
+                cell = self.verdict_cell(self.rendered_session(given), name)
+
+                self.assertRegex(cell, ACCEPTED_CELL)
+                self.assertNotIn("onto", cell)
+
+    def test_render__prints_no_byte_of_the_branch__when_it_holds_control_bytes(self):
+        """080-R15 — a `branch` holding an escape sequence adds no `onto`, puts no ESC or BEL in the output, and its text reaches no unfenced line — a session redraws the Lead's terminal or speaks as the roster."""
+        given = self.given_finished()
+        self.given_record(given, branch="integration/\x1b]0;PWNED\x07sample")
+
+        lines = self.rendered_session(given)
+
+        cell = self.verdict_cell(lines)
+        self.assertRegex(cell, ACCEPTED_CELL)
+        self.assertNotIn("onto", cell)
+        self.assertNotIn("\x1b", "\n".join(lines))
+        self.assertNotIn("\x07", "\n".join(lines))
+        self.assertEqual(self.unfenced_with(lines, "PWNED"), [])
+
+    def test_roster__finishes_and_adds_no_branch__when_the_record_is_a_fifo(self):
+        """080-R16 — ACCEPTED.json a FIFO: the roster still prints the session within 20 s, `accepted 1a2b3c4` and no `onto` — a FIFO a session plants hangs every tick of the Lead's watch (assumed Q6)."""
+        given = self.given_finished()
+        os.mkfifo(self.unit_folder(given) / "ACCEPTED.json")
+
+        try:
+            done = self.roster(timeout=20)
+        except subprocess.TimeoutExpired:
+            done = None
+
+        self.assertIsNotNone(done, "the roster waited on a FIFO at the accept record")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        cell = self.verdict_cell(done.stdout.splitlines())
+        self.assertRegex(cell, ACCEPTED_CELL)
+        self.assertNotIn("onto", cell)
+
+
+class AcceptedJsonTests(AcceptedCase):
+    """080 R3 · --json carries the commit id and the branch as two keys, null when absent; `verdict` is unchanged."""
+
+    def test_json__carries_the_commit_and_the_branch__when_the_session_is_accepted(self):
+        """080-R17 — an accepted session with a record naming `integration/sample` reads verdict `done`, accepted_sha the full id and accepted_branch `integration/sample` — a reader of --json cannot learn where a dependency landed (assumed Q3)."""
+        given = self.given_finished()
+        self.given_record(given)
+
+        self.assertEqual(self.json_row(), ("done", ACCEPTED_SHA, PROJECT_BRANCH))
+
+    def test_json__carries_nulls__when_the_session_is_not_accepted(self):
+        """080-R18 — a session with no run.json.accepted, even beside a record naming `integration/sample`, reads verdict `done` and both keys null — a record alone, which a session can write, passes for an accept (assumed Q3)."""
+        given = self.given_finished(accepted=None)
+        self.given_record(given)
+
+        self.assertEqual(self.json_row(), ("done", None, None))
+
+    def test_json__carries_a_null_branch__when_there_is_no_accept_record(self):
+        """080-R19 — an accepted session with no record reads accepted_sha the full id and accepted_branch null — an accept recorded by `session-state.py accept --head` (D19's route) loses its commit too (assumed Q3)."""
+        self.given_finished()
+
+        self.assertEqual(self.json_row(), ("done", ACCEPTED_SHA, None))
+
+
+
+class AcceptedSinceTests(AcceptedCase):
+    """080 R1 under --since · an accept between two ticks is news: the Lead's watch prints the row."""
+
+    def given_accepted(self, given):
+        """run.json.accepted written as session-state.py's accept writes it: every other field as it was."""
+        path = Path(given[0], "run.json")
+        run = json.loads(path.read_text())
+        run["accepted"] = {"sha": ACCEPTED_SHA, "at": ACCEPTED_AT}
+        path.write_text(json.dumps(run))
+
+    def tick(self):
+        done = self.roster("--since", str(self.root.parent / "since.json"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.splitlines()
+
+    def test_since__prints_the_row__when_the_session_is_accepted_between_ticks(self):
+        """080-R20 — a done session ticked, then accepted (run.json.accepted written, verdict still `done`), prints its row with `accepted 1a2b3c4` on the next tick — behind `no change` the Lead's watch never learns the unit landed (U4 gate F2; Spec dispute Q13)."""
+        given = self.given_finished(accepted=None)
+        self.given_record(given)
+        self.tick()
+        self.given_accepted(given)
+
+        cell = self.verdict_cell(self.tick())
+
+        self.assertRegex(cell, ONTO_CELL)
+
 if __name__ == "__main__":
     unittest.main()

@@ -60,6 +60,9 @@ PLATFORM_LINE = re.compile(r"^platform:\s*(?P<id>\S+)\s*$")
 BASE_LINE = re.compile(r"^base:\s*(?P<id>\S+)\s*$")
 REPO_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 REPO_FIELDS = ("name", "path")
+# The branch-name check's limits, as owner_git.BRANCH_NAME_LIMIT and owner_git.BRANCH_UNWRITABLE.
+BRANCH_NAME_LIMIT = 255
+BRANCH_UNWRITABLE = re.compile(r"[^\x21-\x7e]|[~^:?*\[\\]|@\{|\.\.")
 TEMPLATE = "ROBOWRIGHT-TEMPLATE.json"
 # Every settings template, before and after the file's rename, carries both.
 OLD_SETTINGS_KEYS = ("delegation", "models")
@@ -175,6 +178,10 @@ def validated_repos(settings_path, repos):
         toplevel = checkout_toplevel(entry["path"])
         if not toplevel:
             fail(EXIT_MISSING, f"{settings_path}: {label} `path` {entry['path']} is not in a git checkout")
+        problem = base_problem(toplevel, entry.get("base"))
+        if problem is not None:
+            fail(EXIT_MISSING, f"{settings_path}: {label} `base` {problem}; write a local branch of {toplevel}, "
+                               f"or null for none")
         if origin is None:
             refuse_dangling(os.path.join(toplevel, IN_REPO_HOOK))
             if not os.path.isfile(os.path.join(toplevel, IN_REPO_HOOK)):
@@ -191,6 +198,23 @@ def validated_repos(settings_path, repos):
                                f"{toplevel}'s origin {url}")
         toplevels.append(toplevel)
     return toplevels
+
+
+def base_problem(toplevel, base):
+    """None when a `repos[]` entry's `base` is absent, null, or a local branch of `toplevel` that passes the
+    branch-name check (owner_git.branch_name_problem, carried here because the resolver imports no sibling); else why
+    not."""
+    if base is None:
+        return None
+    if not isinstance(base, str) or not base:
+        return "is not a branch name"
+    if len(base.encode("utf-8", "surrogatepass")) > BRANCH_NAME_LIMIT:
+        return f"is longer than {BRANCH_NAME_LIMIT} bytes"
+    if BRANCH_UNWRITABLE.search(base) or base.startswith("-") or git("check-ref-format", f"refs/heads/{base}") is None:
+        return "is not a branch name every reader can pass to git"
+    if git("-C", toplevel, "rev-parse", "--verify", "--quiet", "--end-of-options", f"refs/heads/{base}") is None:
+        return f"names no local branch of {toplevel}"
+    return None
 
 
 def refuse_old_repo(settings_path, repo):

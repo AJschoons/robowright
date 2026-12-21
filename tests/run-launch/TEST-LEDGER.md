@@ -660,3 +660,24 @@ Predicted before running, round 2. Run over `DocumentOnlyTests`.
 | 078M-8 | the guide prompt says `Hold it to the cap` | G2 | G2 | KILLED |
 
 G1 was green at red; 078M-7 is its kill. No tests deleted.
+
+## 080 · a project's declared base: the direct build's check and the `protected_branches` note
+
+Run: `python3 tests/run-launch/test_run_launch.py`, in the same rounds as the accept rows
+(`skills/lead/scripts/TEST-LEDGER.md`, 080). Predicted before running. Green at red, so each owed a kill:
+PB-L11–L14, L18, L19, L22, L23.
+
+| # | round | mutation | predicted | reddened | result |
+|---|---|---|---|---|---|
+| 080M-d | 1 | the note is never suppressed: no declaration reads as a made-up base, and a covering pattern is ignored | L12, L13, L14, L19, L23 | L12, L13, L14, L23 | KILLED; L19 a wrong prediction |
+| 080M-h | 2 | the declared-base ancestor check inverted | L11, L18 | L11, L18, L22 | KILLED |
+| 080M-m | 3 | a project declaring no base is refused | L19 | L19 | KILLED |
+
+L19 checks rule 9's plan, not the note, so 080M-d could not redden it; 080M-m is its kill. L22 reddened under 080M-h on
+its exit code, because its launch is refused there. No tests deleted.
+
+## 080 · a session's base on the project's declared base (PB-L1–L8)
+
+Recorded with the resolver, owner-git and accept rows of the same rounds, in `skills/lead/scripts/TEST-LEDGER.md` →
+080 · a project's declared base. The launcher's kills there: PB-L4 and L8 (080U-3, re-run alone after a wrong
+prediction), L5 (080U-9), L6 (080U-10).

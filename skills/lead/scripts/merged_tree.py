@@ -4,9 +4,10 @@ merged_tree — the scratch checkout of the tree a merging accept lands, and the
 on it. accept.sh reads that record, MERGED-TREE.json beside the squash message, and says whether it gates the merge;
 it never requires one and never decides what to integrate from it.
 
-    merged_tree.py prepare --repo=<main clone> --tip=<commit> --into=<new folder> [--merge-base=<commit>]
-        Clones the main clone into <new folder>, which must not exist, merges <tip> onto the main clone's checked-out
-        commit there with the merge-tree call and attribute flags accept.sh uses, and checks the merged tree out.
+    merged_tree.py prepare --repo=<main clone> --tip=<commit> --into=<new folder> [--merge-base=<commit>] [--onto=<branch>]
+        Clones the main clone into <new folder>, which must not exist, merges <tip> onto the branch --onto names, else
+        the main clone's checked-out commit, there with the merge-tree call and attribute flags accept.sh uses, and
+        checks the merged tree out. Give it the accept line's --onto.
         Nothing is written in the main clone. Prints `tree <id>`, `onto <id>`, `tip <id>`. A direct build passes its
         --merge-base; a session passes none, and git finds it. On a conflict it names the files and leaves no folder.
 
@@ -49,6 +50,7 @@ RECORD_KEYS = {"tree", "onto", "tip", "at", "gates"}
 GATE_KEYS = {"name", "verdict", "line", "log"}
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 USAGE = ("usage: merged_tree.py prepare --repo=<main clone> --tip=<commit> --into=<new folder> [--merge-base=<commit>]"
+         " [--onto=<branch>]"
          " | record --path=<file> --tree=<id> --onto=<id> --tip=<id> (--gate=<name> --verdict=<v> --line=<text>"
          " --log=<path> [--reason=<text>])... | gated --path=<file> --tree=<id> --onto=<id> --tip=<id>")
 
@@ -154,14 +156,27 @@ def merge(into: str, onto: str, tip: str, merge_base) -> str:
     return lines[0]
 
 
+def onto_commit(repo: str, branch) -> str:
+    """The commit `branch` names in `repo`, held to the branch-name check and read as refs/heads/<branch>, so a tag of
+    that name is never it; the checked-out commit when no branch is given."""
+    if branch is None:
+        return git("reading the checked-out commit", repo, "rev-parse", "--verify", "--end-of-options",
+                   "HEAD^{commit}").strip()
+    problem = owner_git.branch_name_problem(branch)
+    if problem is not None:
+        raise Failed(f"options: --onto {json.dumps(branch)} is {problem}")
+    return git(f"reading the branch {branch}", repo, "rev-parse", "--verify", "--end-of-options",
+               f"refs/heads/{branch}^{{commit}}").strip()
+
+
 def prepare(args) -> int:
-    found = options(args, {"repo", "tip", "into", "merge-base"})
+    found = options(args, {"repo", "tip", "into", "merge-base", "onto"})
     if "repo" not in found or "into" not in found:
         raise Failed(USAGE)
     tip = commit_option(found, "tip")
     merge_base = commit_option(found, "merge-base") if "merge-base" in found else None
     repo, into = os.path.realpath(found["repo"]), os.path.abspath(found["into"])
-    onto = git("reading the checked-out commit", repo, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}").strip()
+    onto = onto_commit(repo, found.get("onto"))
     try:
         os.mkdir(into)
     except OSError as error:

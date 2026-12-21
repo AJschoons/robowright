@@ -29,6 +29,15 @@ name may hold one.
                                    branch-missing or branch-ambiguous
     owner_git.py flags <repo>      the global options for git in <repo>, one per line, for a shell caller's argv; then
                                    a line `--env` and the NAME=value lines the caller exports before its first git call
+    owner_git.py declared-base <project_dir> <repo>
+                                   stdout: the branch the project's robowright.json declares as `base` for <repo>, or an
+                                   empty line when it declares none; a declaration it cannot trust is `owner_git: <why>`
+                                   on stderr, exit 2, nothing on stdout
+    owner_git.py session-base <session_dir> <repo>
+                                   the same, for the project the session is filed under: run.json's `project`, else its
+                                   folder name's group; an empty line for a session in no project
+    owner_git.py onto <name>       exit 0 when <name> passes the branch-name check and a configured repository has
+                                   refs/heads/<name>; else `refused: onto-invalid` or `refused: onto-missing`, exit 2
     owner_git.py show              stdin to stdout with every C0, DEL and C1 control but tab and newline dropped
 """
 
@@ -60,6 +69,13 @@ UNLINKED = os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 LAUNCH_JSON = ".claude/robowright/launch.json"
 # A launch.json `repos` entry: absolute or `~/`, with no control byte.
 REPO_ENTRY = re.compile(r"(/|~/)[^\x00-\x1f\x7f-\x9f]*")
+# The branch-name check's limits: git's own ref-name limit on most file systems, and rw_git.UNWRITABLE's pattern.
+BRANCH_NAME_LIMIT = 255
+BRANCH_UNWRITABLE = re.compile(r"[^\x21-\x7e]|[~^:?*\[\\]|@\{|\.\.")
+# A project's name as a folder under the projects root: one segment, never `.` or `..`.
+PROJECT_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# The roster's FALLBACK_GROUP_REGEX: a session folder's project, when launch.json's `unit.group_regex` names none.
+FALLBACK_GROUP_REGEX = r"^([0-9]*[a-z][a-z0-9]*(-[0-9]*[a-z][a-z0-9]*)*)-[0-9]{3}-"
 
 
 class Unlisted(Exception):
@@ -75,6 +91,105 @@ class UnlistedDirectory(Unlisted):
 
 class Unreadable(Exception):
     """read_unlinked's refusal; the text is why."""
+
+
+class DeclarationRefused(Exception):
+    """declared_base's refusal of a declaration it cannot trust; the text is why."""
+
+
+def branch_name_problem(name):
+    """None when `name` is a branch name every reader may pass to git as refs/heads/<name>, else why not: the
+    branch-name check. At most BRANCH_NAME_LIMIT bytes, nothing rw_git's UNWRITABLE refuses, no leading `-`, and
+    accepted by `git check-ref-format refs/heads/<name>`."""
+    if not isinstance(name, str) or not name:
+        return "not a non-empty string"
+    if len(name.encode("utf-8", "surrogatepass")) > BRANCH_NAME_LIMIT:
+        return f"longer than {BRANCH_NAME_LIMIT} bytes"
+    if BRANCH_UNWRITABLE.search(name):
+        return "holds a byte outside printable ASCII, one of ~^:?*[\\, `@{` or `..`"
+    if name.startswith("-"):
+        return "starts with `-`"
+    done = subprocess.run(["git", *HARDENED, "check-ref-format", f"refs/heads/{name}"], capture_output=True, env=env(),
+                          timeout=30, check=False)
+    return None if done.returncode == 0 else "not a branch name git check-ref-format accepts"
+
+
+def group_regex():
+    """launch.json's `unit.group_regex` when it is a non-empty string that compiles, else the roster's fallback."""
+    try:
+        settings = json.loads(launch_json().read_text())
+    except (OSError, ValueError):
+        settings = None
+    unit = settings.get("unit") if isinstance(settings, dict) else None
+    pattern = unit.get("group_regex") if isinstance(unit, dict) else None
+    try:
+        return re.compile(pattern if isinstance(pattern, str) and pattern else FALLBACK_GROUP_REGEX)
+    except re.error:
+        return re.compile(FALLBACK_GROUP_REGEX)
+
+
+def session_project(session_dir, run) -> tuple:
+    """(the project folder, the project's name) a session's declared base is read from, as the roster files it:
+    run.json's `project` when it is a non-empty string, else the group the session folder's name falls in. (None, None)
+    for a session in no group or with no projects root. DeclarationRefused for a `project` that is not one path
+    segment: it is session text, joined under the projects root."""
+    project = run.get("project") if isinstance(run, dict) else None
+    if isinstance(project, str) and project:
+        if not PROJECT_SEGMENT.fullmatch(project):
+            raise DeclarationRefused(f"run.json project {shown(json.dumps(project))} is not one path segment")
+    else:
+        found = group_regex().match(os.path.basename(os.path.abspath(os.fspath(session_dir))))
+        project = found.group(1) if found and found.groups() and found.group(1) else None
+        if project is None or not PROJECT_SEGMENT.fullmatch(project):
+            return None, None
+    root = projects_root()
+    if root is None:
+        return None, None
+    return os.path.join(os.path.abspath(root), project), project
+
+
+def session_base(session_dir, repo):
+    """declared_base for `repo` in the project a session is filed under (session_project); None for a session in no
+    project. DeclarationRefused when its run.json cannot be read unlinked as JSON."""
+    # The sessions root's own links resolved, as declared_base resolves the projects root's.
+    folder = os.path.abspath(os.fspath(session_dir))
+    path = os.path.join(os.path.realpath(os.path.dirname(folder)), os.path.basename(folder), "run.json")
+    try:
+        run_json = json.loads(read_unlinked(path))
+    except (OSError, Unreadable, ValueError, RecursionError):
+        raise DeclarationRefused(f"{shown(path)} cannot be read as JSON without following a link") from None
+    project_dir, _ = session_project(session_dir, run_json)
+    return None if project_dir is None else declared_base(project_dir, repo)
+
+
+def declared_base(project_dir, repo):
+    """The branch `<project_dir>/robowright.json` declares as `base` on its `repos[]` entry for `repo`, matched as the
+    same directory on disk; None when the folder, the file, the entry or a non-null `base` is missing.
+    DeclarationRefused when the file cannot be read unlinked, is not JSON, or its `base` fails branch_name_problem."""
+    # The projects root's own links resolved, as named_repos reads it; a link at the project folder or the file refuses.
+    folder = os.path.abspath(os.fspath(project_dir))
+    path = os.path.join(os.path.realpath(os.path.dirname(folder)), os.path.basename(folder), "robowright.json")
+    try:
+        settings = json.loads(read_unlinked(path))
+    except FileNotFoundError:
+        return None
+    except Unreadable as why:
+        raise DeclarationRefused(f"{shown(path)} {why}") from None
+    except (ValueError, RecursionError):
+        raise DeclarationRefused(f"{shown(path)} is not JSON") from None
+    entries = settings.get("repos") if isinstance(settings, dict) else None
+    for entry in entries if isinstance(entries, list) else []:
+        spelled = entry.get("path") if isinstance(entry, dict) else None
+        if not (isinstance(spelled, str) and spelled) or not same_dir(home_path(spelled), repo):
+            continue
+        base = entry.get("base")
+        if base is None:
+            return None
+        problem = branch_name_problem(base)
+        if problem is not None:
+            raise DeclarationRefused(f"{shown(path)}: the entry for {shown(repo)} has a `base` that is {problem}")
+        return base
+    return None
 
 
 def shown(value) -> str:
@@ -521,13 +636,41 @@ def main(args) -> int:
             return EXIT_REFUSED
         print("\n".join(flags))
         return 0
+    if len(args) == 2 and args[0] == "onto":
+        problem = branch_name_problem(args[1])
+        if problem is not None:
+            emit(sys.stderr, f"refused: onto-invalid: --onto {shown(json.dumps(args[1]))} is {problem}\n")
+            return EXIT_REFUSED
+        if not any(run(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"refs/heads/{args[1]}",
+                       timeout=30).returncode == 0 for repo in configured_repos()):
+            emit(sys.stderr, f"refused: onto-missing: no repository `repos` in {launch_json()} lists and a project's "
+                             f"robowright.json names has a branch {args[1]}\n")
+            return EXIT_REFUSED
+        return 0
+    if len(args) == 3 and args[0] == "session-base":
+        try:
+            base = session_base(args[1], args[2])
+        except DeclarationRefused as refusal:
+            emit(sys.stderr, f"owner_git: {refusal}\n")
+            return EXIT_REFUSED
+        emit(sys.stdout, f"{base or ''}\n")
+        return 0
+    if len(args) == 3 and args[0] == "declared-base":
+        try:
+            base = declared_base(args[1], args[2])
+        except DeclarationRefused as refusal:
+            emit(sys.stderr, f"owner_git: {refusal}\n")
+            return EXIT_REFUSED
+        emit(sys.stdout, f"{base or ''}\n")
+        return 0
     if args == ["attr-source"]:
         if not has_attr_source():
             emit(sys.stderr, f"refused: attributes-unsupported: {attributes_refusal()}\n")
             return EXIT_REFUSED
         return 0
     print("usage: owner_git.py worktree <path> | owner_git.py branch <name> | owner_git.py attributes <repo> | owner_git.py attr-source | "
-          "owner_git.py flags <repo> | owner_git.py show", file=sys.stderr)
+          "owner_git.py flags <repo> | owner_git.py declared-base <project_dir> <repo> | owner_git.py session-base <session_dir> <repo> | "
+          "owner_git.py onto <name> | owner_git.py show", file=sys.stderr)
     return 1
 
 

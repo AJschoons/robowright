@@ -15,6 +15,7 @@ and drops the system configuration's credential helpers, so no test asks the Own
 protocol list unpatched.
 """
 
+import ast
 import fcntl
 import http.server
 import json
@@ -3585,6 +3586,198 @@ class NestedRootTests(DeclaredShapeCase):
                 self.assertIn(ENTRY_REFUSAL, err)
                 self.assertIn(str(repository), err)
                 self.assertEqual(self.staged(where), [])
+
+
+PROJECT_BRANCH = "integration/sample"
+# The broker's subcommand forms by (verb, handler), per rule of BEHAVIORS.md → A project branch. A form whose verb and
+# handler another form shares (`commit --amend`, `rebase --autosquash`, a lease push) is guarded by that handler.
+NAMES_A_BRANCH = {("switch", "switch"), ("push", "push")}
+WRITES_ON_HEAD = {("commit", "commit"), ("reset", "reset"), ("rebase", "rebase"), ("rebase", "rebase_onto"),
+                  ("rebase", "rebase_step"), ("cherry-pick", "pick"), ("cherry-pick", "pick_step"),
+                  ("stash", "stash_push")}
+MOVES_NO_BRANCH = {("where", "where"), ("stash", "stash_pop"), ("switch", "detach"), ("fetch", "fetch"),
+                   ("add", "add"), ("restore", "restore")}
+
+
+def parser_forms(source):
+    """(verb, handler) for every `return` anywhere in rw_git.parse that is the first statement of an
+    `if verb == "<verb>" …` and returns `<handler>, …`; any other `return`, at any depth, is (its source, None), so a
+    form this cannot read is unclassified too."""
+    function = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == "parse")
+    parents = {child: node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
+    forms = set()
+    for returned in (node for node in ast.walk(function) if isinstance(node, ast.Return)):
+        guard = parents[returned]
+        verbs = [compare.comparators[0].value for compare in ast.walk(guard.test)
+                 if isinstance(compare, ast.Compare) and isinstance(compare.left, ast.Name)
+                 and compare.left.id == "verb" and isinstance(compare.comparators[0], ast.Constant)] \
+            if isinstance(guard, ast.If) and guard.body[0] is returned else []
+        value = returned.value
+        handler = value.elts[0].id if isinstance(value, ast.Tuple) and isinstance(value.elts[0], ast.Name) else None
+        forms.add((verbs[0], handler) if len(verbs) == 1 and handler else (ast.unparse(returned), None))
+    return forms
+
+
+class ProjectBranchTests(RwGitCase):
+    """PB1–PB12 · a managed worktree whose project declares integration/sample, a branch no protected_branches pattern
+    covers. integration/sample is the base plus one commit to README; main gains one commit to g after it. The
+    project's robowright.json declares the branch: the broker never reads it, so it grants nothing."""
+
+    def setUp(self):
+        super().setUp()
+        project = self.projects / "sample"
+        project.mkdir(parents=True)
+        (project / "robowright.json").write_text(json.dumps(
+            {"repos": [{"name": "sample", "path": str(self.repo), "origin": None, "base": PROJECT_BRANCH}]}) + "\n")
+        self.base = self.head(self.repo)
+        self.git(self.worktree, "switch", "-q", "-c", PROJECT_BRANCH)
+        self.commit_in(self.worktree, "README", "project\n", "project work")
+        self.git(self.worktree, "switch", "-q", BRANCH)
+        self.main_tip = self.commit_in(self.repo, "g", "y\n", "main moved")
+        self.project_tip = self.project_id()
+
+    def project_id(self):
+        return self.git(self.repo, "rev-parse", f"refs/heads/{PROJECT_BRANCH}")
+
+    def on_project_branch(self):
+        """HEAD put on integration/sample by plain git, as only the fixture can."""
+        self.git(self.worktree, "switch", "-q", PROJECT_BRANCH)
+
+    def given_stopped(self, verb):
+        """HEAD on integration/sample and a `verb` (rebase or cherry-pick) of a commit to README stopped on its
+        conflict, the conflict resolved and staged by plain git: a --continue would finish it."""
+        self.on_project_branch()
+        theirs = self.commit_in(self.repo, "README", "main\n", "main edit")
+        self.git(self.worktree, verb, theirs, check=False)
+        self.assertTrue(self.git(self.worktree, "ls-files", "-u"), f"{verb} did not stop on a conflict")
+        (self.worktree / "README").write_text("resolved\n")
+        self.git(self.worktree, "add", "README")
+
+    def assert_unmoved(self):
+        self.assertEqual(self.project_id(), self.project_tip)
+
+    def test_switch__to_the_project_branch_is_refused(self):
+        """PB1 · `switch integration/sample`: branch-not-own; the branch unmoved, HEAD still on the own branch."""
+        self.refused("branch-not-own", "switch", PROJECT_BRANCH)
+
+        self.assert_unmoved()
+        self.assertEqual(self.branch(), BRANCH)
+
+    def test_switch__create_of_the_project_branch_is_refused(self):
+        """PB2 · `switch -c integration/sample`: branch-not-own; the branch unmoved, HEAD still on the own branch."""
+        self.refused("branch-not-own", "switch", "-c", PROJECT_BRANCH)
+
+        self.assert_unmoved()
+        self.assertEqual(self.branch(), BRANCH)
+
+    def test_push__of_the_project_branch_is_refused(self):
+        """PB3 · a draft-pr hook: `push integration/sample`, plain and with a lease: branch-not-own; the branch
+        unmoved and origin never holds it."""
+        origin = self.given_origin()
+        self.given_hook("draft-pr")
+        for lease in ([], ["--force-with-lease"]):
+            with self.subTest(lease=lease):
+                self.refused("branch-not-own", "push", *lease, PROJECT_BRANCH, remote=True)
+
+                self.assert_unmoved()
+                self.assertEqual(self.git(origin, "branch", "--list", PROJECT_BRANCH), "")
+
+    def test_commit__on_the_project_branch_is_refused(self):
+        """PB4 · HEAD on integration/sample, f staged: `commit` and `commit --amend`: head-not-own; the branch unmoved."""
+        self.on_project_branch()
+        (self.worktree / "f").write_text("x\n")
+        self.git(self.worktree, "add", "f")
+        message = str(self.given_message())
+        for amend in ([], ["--amend"]):
+            with self.subTest(amend=amend):
+                self.refused("head-not-own", "commit", *amend, "--message-file", message)
+
+                self.assert_unmoved()
+
+    def test_reset__of_the_project_branch_is_refused(self):
+        """PB5 · HEAD on integration/sample: `reset --soft` and `reset --keep` to the base: head-not-own; unmoved."""
+        self.on_project_branch()
+        for mode in ("--soft", "--keep"):
+            with self.subTest(mode=mode):
+                self.refused("head-not-own", "reset", mode, self.base)
+
+                self.assert_unmoved()
+
+    def test_rebase__of_the_project_branch_is_refused(self):
+        """PB6 · HEAD on integration/sample: `rebase <main>` and `rebase --onto <main> <base>`: head-not-own; unmoved."""
+        self.on_project_branch()
+        for args in (["rebase", self.main_tip], ["rebase", "--onto", self.main_tip, self.base]):
+            with self.subTest(args=args):
+                self.refused("head-not-own", *args)
+
+                self.assert_unmoved()
+
+    def test_cherry_pick__onto_the_project_branch_is_refused(self):
+        """PB7 · HEAD on integration/sample: `cherry-pick <main>`: head-not-own; unmoved."""
+        self.on_project_branch()
+
+        self.refused("head-not-own", "cherry-pick", self.main_tip)
+
+        self.assert_unmoved()
+
+    def test_cherry_pick__a_step_of_a_pick_stopped_on_the_project_branch_is_refused(self):
+        """PB8 · a pick stopped on integration/sample, resolved and staged: `cherry-pick --continue` and `--abort`:
+        head-not-own; unmoved."""
+        self.given_stopped("cherry-pick")
+        for step in ("--continue", "--abort"):
+            with self.subTest(step=step):
+                self.refused("head-not-own", "cherry-pick", step)
+
+                self.assert_unmoved()
+
+    def test_stash__push_on_the_project_branch_is_refused(self):
+        """PB9 · HEAD on integration/sample, README edited: `stash push README`: head-not-own; no entry, the edit
+        kept, unmoved."""
+        self.on_project_branch()
+        (self.worktree / "README").write_text("edited\n")
+
+        self.refused("head-not-own", "stash", "push", "README")
+
+        self.assert_unmoved()
+        self.assertEqual((self.worktree / "README").read_text(), "edited\n")
+        self.assertEqual(self.git(self.repo, "stash", "list"), "")
+
+    def test_rebase__a_step_of_a_rebase_stopped_on_the_project_branch_is_refused(self):
+        """PB10 · a rebase of integration/sample stopped, resolved and staged: `rebase --continue` and `--abort`:
+        head-not-own; unmoved."""
+        self.given_stopped("rebase")
+        for step in ("--continue", "--abort"):
+            with self.subTest(step=step):
+                self.refused("head-not-own", "rebase", step)
+
+                self.assert_unmoved()
+
+    def test_the_forms_that_move_no_branch_leave_the_project_branch_unmoved(self):
+        """PB11 · origin holding another integration/sample, this worktree's stash entry: `where`, `stash pop`,
+        `switch --detach <main>`, `fetch`, `add`, `restore`: the branch unmoved, whatever each exits with."""
+        origin = self.root / "origin.git"
+        self.git(self.root, "init", "-q", "--bare", "-b", "main", str(origin))
+        self.git(self.repo, "remote", "add", "origin", str(origin))
+        self.git(self.repo, "push", "-q", "origin", f"{self.main_tip}:refs/heads/{PROJECT_BRANCH}")
+        (self.worktree / "README").write_text("stashed\n")
+        self.ok("stash", "push", "README")
+        (self.worktree / "f").write_text("x\n")
+        for args in (["where"], ["stash", "pop"], ["fetch"], ["add", "f"], ["restore", "--staged", "f"],
+                     ["restore", "README"], ["switch", "--detach", self.main_tip]):
+            with self.subTest(args=args):
+                self.rw(*args, remote=True)
+
+                self.assert_unmoved()
+
+    def test_every_form_the_parser_takes_is_classified(self):
+        """PB12 · every (verb, handler) rw_git.parse returns is in exactly one of the three rules' sets, and every
+        classified form is one the parser takes: a new subcommand fails here until it is classified."""
+        sets = (NAMES_A_BRANCH, WRITES_ON_HEAD, MOVES_NO_BRANCH)
+        forms = parser_forms(TOOL.read_text())
+
+        self.assertEqual(sorted(forms - set().union(*sets)), [], "classify each form in a rule of PB1–PB11")
+        self.assertEqual(sorted(set().union(*sets) - forms), [], "a classified form the parser no longer takes")
+        self.assertEqual(sum(map(len, sets)), len(set().union(*sets)), "a form in two rules")
 
 
 if __name__ == "__main__":

@@ -647,9 +647,34 @@ def shape_branch(repo: str, slug: str, trusted: list) -> str | None:
         return None
 
 
-def default_branch(cwd: str, repo: str, trusted: list) -> str:
-    """`repo`'s declared `base`, as the local branch so no tag of that name is read; else origin/HEAD's branch, else
-    main."""
+def declared_base(project: str | None, repo: str) -> str | None:
+    """The project branch `project`'s robowright.json declares for `repo` (owner_git.declared_base); None when it declares
+    none, the folder is not one of the projects root's, or the declaration is refused."""
+    if project not in {f.name for f in project_folders()}:
+        return None
+    try:
+        return OWNER_GIT.declared_base(PROJECTS_ROOT / project, repo)
+    except OWNER_GIT.DeclarationRefused:
+        return None
+
+
+def waits_for(project: str) -> str:
+    """The branches `project`'s finished work lands on, in its robowright.json's order: each trusted repository's declared
+    base, else `main`, joined by ` or `."""
+    names: list = []
+    for repo in project_repos(project, trusted_repos()) or []:
+        name = declared_base(project, repo) or "main"
+        if name not in names:
+            names.append(name)
+    return " or ".join(names) or "main"
+
+
+def default_branch(cwd: str, repo: str, trusted: list, project: str | None) -> str:
+    """The branch `repo`'s work lands on, as the local branch so no tag of that name is read: `project`'s declared base,
+    else the `worktrees` entry's `base`, else origin/HEAD's branch, else main."""
+    declared = declared_base(project, repo)
+    if declared is not None:
+        return f"refs/heads/{declared}"
     shape = shape_of(repo, trusted)
     if shape is not None and shape.base is not None:
         return f"refs/heads/{shape.base}"
@@ -667,7 +692,7 @@ def is_in_main(session: dict, worktree: str, repo: str, trusted: list) -> bool:
     if branch is None:
         return False
     run = session["run"]
-    main = default_branch(worktree, repo, trusted)
+    main = default_branch(worktree, repo, trusted, session["project"])
     heads = [u.get("head") for u in run.get("units") or [] if u.get("head")]
     ref = heads[-1] if heads else branch
     if git(worktree, "merge-base", "--is-ancestor", "--end-of-options", ref, main) is not None:
@@ -761,11 +786,11 @@ def is_accept_recorded(session: dict, trusted: list, verified: dict | None) -> b
     if any(held.get(repo) is None for repo in repos):
         return False
     holders = [repo for repo, is_held in held.items() if is_held]
-    if any(not is_branch_in_main(repo, branches[repo], trusted) for repo in holders if repo not in repos):
+    if any(not is_branch_in_main(repo, branches[repo], trusted, session["project"]) for repo in holders if repo not in repos):
         return False
     own_holders = [repo for repo in holders if repo in repos]
     on_main = [repo for repo in (own_holders or repos)
-               if git(repo, "merge-base", "--is-ancestor", "--end-of-options", sha, default_branch(repo, repo, trusted)) is not None]
+               if git(repo, "merge-base", "--is-ancestor", "--end-of-options", sha, default_branch(repo, repo, trusted, session["project"])) is not None]
     is_recorded = any(is_change_of(repo, sha, branches[repo]) for repo in on_main) if own_holders else bool(on_main)
     # Held only when every trusted repository answered: one that could not may hold the branch.
     if is_recorded and verified is not None and None not in held.values():
@@ -789,9 +814,9 @@ def shape_branches(slug: str, trusted: list) -> tuple:
     return branches, {repo: has_branch(repo, branch) if branch is not None else None for repo, branch in branches.items()}
 
 
-def is_branch_in_main(repo: str, branch: str, trusted: list) -> bool:
+def is_branch_in_main(repo: str, branch: str, trusted: list, project: str | None) -> bool:
     """The branch itself, never a tip the session wrote: in the main clone a symbolic tip such as `HEAD` is main."""
-    main = default_branch(repo, repo, trusted)
+    main = default_branch(repo, repo, trusted, project)
     ref = f"refs/heads/{branch}"
     return (git(repo, "merge-base", "--is-ancestor", "--end-of-options", ref, main) is not None
             or is_squashed_into(repo, ref, main))
@@ -825,7 +850,7 @@ def has_reached_main(session: dict, listed: dict, trusted: list, verified: dict 
         verified[session["slug"]] = GONE
     own_holders = [repo for repo in holders if repo in own]
     if own_holders:
-        return any(is_branch_in_main(repo, branches[repo], trusted) for repo in own_holders)
+        return any(is_branch_in_main(repo, branches[repo], trusted, session["project"]) for repo in own_holders)
     # Another project's repository may hold a same-named branch of its own: a veto, never evidence.
     return not holders
 
@@ -2155,8 +2180,8 @@ def awaiting_acceptance(project: dict, href: str) -> str:
     if not built:
         return ""
     labels = [unit_label(u) for u in built]
-    count = f'{len(built)} unit{"s" if len(built) != 1 else ""} built, not in main yet'
-    return (f'<a class="alert awaiting" href="{e(href)}">{dot("built")}<div><b>Awaiting acceptance</b> <span class="muted">{e(project["title"])} · {count}</span>'
+    count = f'{len(built)} unit{"s" if len(built) != 1 else ""} built, not in {waits_for(project["name"])} yet'
+    return (f'<a class="alert awaiting" href="{e(href)}">{dot("built")}<div><b>Awaiting acceptance</b> <span class="muted">{e(project["title"])} · {e(count)}</span>'
             f'<div class="why" title="{e(", ".join(labels))}">{e(whole_labels(labels))}</div></div></a>')
 
 

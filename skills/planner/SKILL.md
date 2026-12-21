@@ -176,7 +176,11 @@ Every arrow in that diagram is also a **re-sync point** (standing principle 3) �
   `origin` its `git remote get-url origin`, or `null` (or omitted) for a repository with its own
   `.claude/robowright/project.md`; the resolver then reads no remote. Written with Robowright
   settings. A repository the Owner's `launch.json` `repos` does not list is refused by `accept.sh`
-  and the launcher; tell the Owner the line to add there, never write it
+  and the launcher; tell the Owner the line to add there, never write it. Ask, per repository,
+  whether the project's units land on a **project branch** first: a local branch (the Owner picks
+  the name), written as the entry's optional `base`. The branch must already exist in that checkout:
+  the resolver refuses a `base` that names no local branch, or that fails the branch-name check.
+  With no `base`, accept lands them on the branch the main clone has checked out
 
 **What the agent does**:
 
@@ -465,7 +469,10 @@ Every project carries `<project>/robowright.json` (from [`ROBOWRIGHT-TEMPLATE.js
 written in Phase 1 from the Owner's answers and copied into every brief's `run.json` as
 `robowright`. It also carries `repos`, the project's repositories as `{name, path, origin}`: the
 resolver reads them for the reading chain, and a brief's `repo` row names one by the checkout folder
-name: the basename of that entry's `path` after symlinks resolve. That is not its `name`. A given `origin` is
+name: the basename of that entry's `path` after symlinks resolve. That is not its `name`. An entry's
+optional `base` declares the project branch the project's units are accepted onto for that repository:
+the launcher refuses a brief whose `base_sha` that branch does not hold, and the Lead's accept line names it with
+`--onto`. Landing that branch on the repository's base ref is a separate Owner step. A given `origin` is
 checked against the checkout's remote; it may be `null` or omitted only where the repository has
 its own hook. Beside `repos` it carries `name`, the project's plain-English name, which the Owner
 answers in Phase 1; keep it to 40 characters, past which the dashboard cuts it with `…`. The
@@ -592,8 +599,10 @@ directory, so the launcher creates a missing worktree as the Owner, and only fro
 and `units[0].branch` the declared `branch` with `{session}`, `{ticket}` and `{slug}` filled from the session
 directory's name. With no entry that is `<main clone's real path>/.worktrees/<session dir name>` on
 `robowright/<session dir name>`. `base_sha` is the full 40-hex id of the brief's base
-(`git -C <main clone> rev-parse <base>^{commit}`), on the declared `base` where there is one, written now, not left
-for the Worker's preflight.
+(`git -C <main clone> rev-parse <base>^{commit}`), on the shape's `base` where there is one, written now, not left
+for the Worker's preflight. Where the project declares a base for the repository, the brief's base is that project
+branch's tip, not the base ref's: the launcher refuses, naming the branch and the project's `robowright.json`, a
+`base_sha` the declared base does not hold, as it refuses one off a `launch.json` `worktrees` base.
 
 **A unit that needs a finished Robowright Session's commit** gets one `run.json.depends_on` entry
 per dependency, `{session, repo, path, ref, build_output}` — the Planner writes it, the Worker

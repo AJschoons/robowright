@@ -1084,3 +1084,16 @@ N3.1, N3.2 and N3.3 were green at red; each is killed above. No tests deleted.
 078-N8.1 and 078-N8.2 are the regression tests for the U1 gate finding F1 (a `## Needs you` numbered or bulleted
 with `*` read 0 asks). Baseline on the unfixed tree, run over `OwnerBriefAsks`: both FAIL on `2 asks`,
 `Ran 17 tests` · `FAILED (failures=2)`. The unfixed reader is their kill; no further round was run.
+
+## 080 · work judged landed against the project's declared base (`default_branch`, `waits_for`)
+
+Unproven at red: D2, D4, D8, L2, L5 (`BEHAVIORS.md`, 080). The other eight 080 tests failed on their Thens before the
+change. One scoped run of `ProjectBranchLanding` and `ProjectBranchLabel` per round.
+
+| # | round | mutation | predicted | reddened | result |
+|---|---|---|---|---|---|
+| 080M-c | 1 | `declared_base` reads no declaration as `integration/sample` | D2, D4, L2 (+ L4) | D2, D4, L2, L4 | KILLED |
+| 080M-d | 1 | a refused declaration raises instead of reading as none | D8, L5 | D8, L5 | KILLED |
+
+No wrong prediction; no tests deleted. The escape of the awaiting-acceptance line (L3) was red on the first full run:
+the count was interpolated without `e()`, and the fix added it.

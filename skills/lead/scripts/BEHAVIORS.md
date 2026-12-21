@@ -312,12 +312,12 @@ main and the tip (the fixtures name no attribute), main, the tip, and two passin
 | G6.14 | moved; ESC, BEL and a C1 raw in the file's gate line | accept | as G5.1; none of those bytes in stdout or stderr | U2 rule 6: "none of its bytes reach the terminal unstripped" | `test_accept__raw_control_bytes_in_a_record_file_read_not_gated_and_are_not_printed` |
 | G7.1 | main not moved; a passing record naming the tip's tree, main, the tip | accept | exit 0; no `gated:` line | U2 rule 7: "whatever the record says" | `test_accept__an_unmoved_main_prints_no_gated_line_beside_a_passing_record` |
 | G7.2 | as G7.1 | accept | ACCEPTED.json `moved` false, `gated` null | U2 rule 7; D13: "`null` when not" | `test_accept__an_unmoved_main_is_recorded_not_moved_and_gated_null` |
-| G9.1 | main not moved; no record | accept | prs/U1/ACCEPTED.json is exactly `{sha: new main, at (with offset), tip, onto: old main, moved: false, gated: null}` | U2 rule 9; D13: the session form writes `{sha, at, tip, onto, moved, gated}` | `test_accept__writes_the_accept_record_beside_the_message_with_sha_at_tip_onto_moved_and_gated` |
-| G9.2 | moved; no record | accept | ACCEPTED.json `onto` the moved main, `moved` true, `gated` false, sha and tip as G9.1 | D13: "`onto`, the target's id before the accept" | `test_accept__a_merging_accept_records_onto_as_main_before_the_accept` |
+| G9.1 | main not moved; no record | accept | prs/U1/ACCEPTED.json is exactly `{sha: new main, at (with offset), tip, onto: old main, moved: false, gated: null, branch: main}` | U2 rule 9; D13: the session form writes `{sha, at, tip, onto, moved, gated}`; project-branch brief D15: "`ACCEPTED.json` gains `branch`, the target's name, in both forms ... The rows that pin the two key sets are rewritten" | `test_accept__writes_the_accept_record_beside_the_message_with_sha_at_tip_onto_moved_and_gated` |
+| G9.2 | moved; no record | accept | ACCEPTED.json exactly G9.1's keys; `onto` the moved main, `moved` true, `gated` false, `branch` `main`, sha and tip as G9.1 | D13: "`onto`, the target's id before the accept"; project-branch brief D15 | `test_accept__a_merging_accept_records_onto_as_main_before_the_accept` |
 | G9.3 | the message in prs/U2/ | accept | ACCEPTED.json in prs/U2/ naming the new main; none in prs/U1/ | D8, D14: the folder that holds the `--message` file | `test_accept__a_message_in_another_units_folder_gets_the_accept_record_there` |
 | G9.4 | prs/U1/ACCEPTED.json a link to a file outside the session | accept | `refused: record-unwritable:`, exit 2, nothing changed, the link's target unchanged | U2 rule 9; D14: "refuses `record-unwritable`, as `--direct` does" | `test_accept__a_link_at_the_accept_record_is_refused_record_unwritable_before_integrating` |
 | G9.5 | prs/U1/ read-only after the message is written | accept | nonzero; main at the squash; `run.json.accepted.sha` the squash; `Write it with: ` a line that writes the record | D14: written after `accept --head`; "dies with the line that writes it". **Assumed (Q13)**: `--direct`'s `Write it with: ` wording | `test_accept__an_accept_record_unwritable_after_the_fast_forward_prints_the_line_that_writes_it` |
-| X2 | main at `--base` (rewritten) | `--direct` | ACCEPTED.json exactly `{sha, at, base, tip, onto: base, moved: false, gated: null}` | D13: "`--direct` writes `{sha, at, base, tip, onto, moved, gated}`" | `test_direct__writes_the_accept_record_with_sha_at_base_tip_onto_moved_and_gated` |
+| X2 | main at `--base` | `--direct` | ACCEPTED.json exactly `{sha, at, base, tip, onto: base, moved: false, gated: null, branch: main}` | D13: "`--direct` writes `{sha, at, base, tip, onto, moved, gated}`"; project-branch brief D15 | `test_direct__writes_the_accept_record_with_sha_at_base_tip_onto_moved_and_gated` |
 | G8.1 | main past `--base`; the gated record (merged from `--base`) in prs/<slug>/ | `--direct` | one `gated: yes` line naming the record | U2 rule 8 | `test_direct__a_gated_record_prints_one_line_saying_so_and_naming_the_record` |
 | G8.2 | as G8.1 | `--direct` | ACCEPTED.json moved true, gated true, onto the moved main; sha, base, tip as before | U2 rule 8; D13 | `test_direct__a_gated_record_is_recorded_moved_and_gated_onto_main_before_the_accept` |
 | G8.3 | main past `--base`; no record | `--direct` | exit 0; one `gated: NO`; moved, not gated | U2 rule 8 with rule 5; D2 | `test_direct__a_moved_main_with_no_record_is_accepted_and_reads_not_gated` |
@@ -360,3 +360,218 @@ a scratch folder with made-up ids.
 | M3.8 | a not-run with no reason | record | nonzero; names `reason`; nothing written | U2 rule 3's example | `test_record__a_gate_not_run_with_no_reason_is_refused` |
 | M3.9 | each of: a pass with a reason; onto of 39; tip a branch name; no gate; nine gates; `Python-Suites`; `python--suites`; a 41-character name; a 201-character line; BEL in a line; ESC in a reason; a 201-character reason; a relative log; a log with `..`, `.` or an empty part; a 301-character log | record | nonzero; names the field; nothing written | D12, each clause | `test_record__every_other_value_out_of_shape_is_refused` |
 | M3.10 | eight gates each at D12's longest, over 4096 bytes together | record | nonzero; nothing written | D12: "the whole file within `owner_git.read_entry`'s limit", "checked by the writer" | `test_record__eight_gates_at_their_longest_are_refused_past_the_entry_limit` |
+
+## accept.sh · `--onto` lands a session on its project's declared base
+
+    python3 skills/lead/scripts/test_accept.py ProjectBranchAcceptTests ProjectBranchPreflightTests ProjectBranchMismatchTests NoDeclarationOntoTests StandaloneSessionTests RunJsonProjectTests
+
+The accept line names its target: `--onto=<branch>`, else the branch the main clone has checked out. Accept
+reads the project's declared base (`robowright.json.repos[].base`, through `owner_git.py declared-base`) only to
+refuse. A project that declares a base must be accepted with `--onto` naming it, and one that declares none must be
+accepted with no `--onto`. Any other line refuses `onto-mismatch` before anything is written. `--onto` is held to the
+branch-name check (`onto-invalid`) and must be an existing branch (`onto-missing`), both before anything is read from
+the session. The session's project is `run.json.project` when that is a non-empty string, else its folder's group. A
+target nothing holds moves by `update-ref`, so the main clone's clean check plays no part, and `tree-identical` reads
+the target's tree. Source: the project-branch brief, U1 rules 6–11, D9–D13. Rows marked Assumed are the spec writer's
+defaults (Q6, Q7, Q9 in the unit's evidence). Rows marked Q10 pin D10's Planner clauses, from which the implementer may
+depart on evidence, through a spec dispute.
+
+Fixture: the suite's session `sample-001-notes`, group `sample`, the main clone `sample` on `main`. "The project
+fixture" builds on it. `integration/sample` is one commit (`PROJECT.md`) past the commit the session was first cut
+from. The session branch is rebased onto it. `main` gains `CHANGELOG.md` on its own. `projects/sample/robowright.json`
+declares `integration/sample` for the main clone, and nothing holds that branch. "Refused X" is `assert_refused`: exit
+2, `refused: X: `, and the main clone's HEAD, status and refs, and the session's files, unchanged.
+
+| # | Given | When | Then | Source | Test |
+|---|---|---|---|---|---|
+| PB-A1 | the project fixture | accept `--onto=integration/sample` | exit 0; `integration/sample` one commit past its old id, parented on it | U1 rule 6 | `test_accept__onto_the_project_branch_lands_one_commit_on_its_old_id` |
+| PB-A2 | as PB-A1 | as PB-A1 | `main`'s id unchanged; the main clone on `main`, status empty, files `CHANGELOG.md`, `README.md` | U1 rule 6; the invariant "the base ref's id does not change" | `test_accept__onto_the_project_branch_leaves_main_and_the_main_clones_files_alone` |
+| PB-A3 | as PB-A1 | as PB-A1 | `run.json.accepted.sha` is the branch's new id | U1 rule 6 | `test_accept__onto_the_project_branch_records_the_landed_commit_as_accepted` |
+| PB-A4 | as PB-A1 | as PB-A1 | a line starting `tree-identical: yes` | U1 rule 6: the check "reads the target branch's tree" | `test_accept__onto_the_project_branch_says_the_tree_is_identical` |
+| PB-A5 | the project fixture; an untracked `draft.txt` in the main clone | accept `--onto=integration/sample` | exit 0; one commit on the branch; `draft.txt` kept | U1 rule 7; D13 | `test_accept__onto_an_unheld_project_branch_ignores_an_untracked_file_in_the_main_clone` |
+| PB-A6 | the project fixture | `--onto=` `-x`, `a..b`, `x@{-1}`, empty | refused `onto-invalid` | U1 rule 8; D12. **Assumed (Q7)** for the empty value | `test_accept__refused_onto_invalid_for_a_name_the_branch_name_check_refuses` |
+| PB-A7 | the project fixture; phase `end-of-stack` | `--onto=a..b` | refused `onto-invalid`, not `phase-not-done` | U1 rule 8: "before anything is read from the session" | `test_accept__onto_invalid_is_refused_before_run_json_is_read` |
+| PB-A8 | the project fixture | `--onto=integration/missing` | refused `onto-missing` | U1 rule 8. **Assumed (Q9)** | `test_accept__refused_onto_missing_for_a_branch_no_repository_holds` |
+| PB-A9 | the project fixture; a tag `release/sample`, no such branch | `--onto=release/sample` | refused `onto-missing` | U1 rule 8; the invariant "spelled `refs/heads/<name>`". **Assumed (Q9)** | `test_accept__refused_onto_missing_for_a_name_only_a_tag_holds` |
+| PB-A10 | the project fixture; phase `end-of-stack` | `--onto=integration/missing` | refused `onto-missing`, not `phase-not-done` | U1 rule 8. **Assumed (Q9)** | `test_accept__onto_missing_is_refused_before_run_json_is_read` |
+| PB-A11 | the project fixture | no `--onto` | refused `onto-mismatch` | U1 rule 9's first example; D10 | `test_accept__refused_onto_mismatch_when_a_declaring_projects_line_carries_no_onto` |
+| PB-A12 | the project fixture | `--onto=main` | refused `onto-mismatch` | U1 rule 9's second example | `test_accept__refused_onto_mismatch_when_the_line_names_main_over_the_declared_base` |
+| PB-A13 | no declaration; a branch `integration/sample` at `main` | `--onto=integration/sample` | refused `onto-mismatch` | U1 rule 9's third example; D10 (Q10) | `test_accept__refused_onto_mismatch_when_a_project_declaring_none_names_a_branch` |
+| PB-A14 | the project fixture; a branch `release/sample`; the declaration edited to it | `--onto=integration/sample` | refused `onto-mismatch` | U1 rule 9's fourth example; D10 | `test_accept__refused_onto_mismatch_after_the_declaration_was_edited_to_another_base` |
+| PB-A15 | no declaration | `--onto=main` | refused `onto-mismatch` | D10: "the line must carry no `--onto`" (Q10) | `test_accept__refused_onto_mismatch_when_a_project_declaring_none_names_main` |
+| PB-A16 | `projects/sample` removed; the main clone named by `projects/keeper`, declaring none; a branch `integration/sample` | `--onto=integration/sample` | refused `onto-mismatch` | D10: "a standalone brief takes no `--onto`" (Q10) | `test_accept__refused_onto_mismatch_when_a_standalone_sessions_line_names_a_branch` |
+| PB-A17 | as PB-A16 | no `--onto` | exit 0; one commit on `main`; `tree-identical: yes` | D10: "and behaves as today"; U1 rule 11 | `test_accept__a_standalone_session_with_no_onto_lands_on_main_as_today` |
+| PB-A18 | branches `integration/sample` and `team-a/epic_1` at `main`; `sample` declares the first, `other` the second; `run.json.project` `other` | `--onto=team-a/epic_1` | exit 0; one commit on `team-a/epic_1`, parented on its old id; `integration/sample` unchanged | U1 rule 10's example; D11 | `test_accept__run_json_project_picks_the_declaration_and_the_line_lands_there` |
+| PB-A19 | as PB-A18 | `--onto=integration/sample` | refused `onto-mismatch` | U1 rule 10's example | `test_accept__run_json_project_over_the_folder_group_refuses_the_groups_branch` |
+| PB-A20 | `projects/sample` declares `a..b` | no `--onto` | refused `onto-mismatch` | D12; D10's why. **Assumed (Q6)** | `test_accept__refused_onto_mismatch_when_the_declared_base_fails_the_branch_name_check` |
+| PB-A22 | 11 | no declaration; the session folder spelled through a link to the sessions root | accept with no `--onto` | exit 0; `main` one commit ahead | U1 rule 11 ("behaves as today"); gate review F1: the declaration's reader refused the link | `test_accept__a_session_folder_named_through_a_linked_root_is_accepted_as_today` |
+| PB-A23 | 11 | no declaration; a tag `main` beside the checked-out branch `main` | accept with no `--onto` | exit 0; the branch `main` one commit ahead | U1 rule 11; gate review F2: `symbolic-ref --short` printed `heads/main` | `test_accept__a_tag_named_like_the_checked_out_branch_is_accepted_as_today` |
+
+U1 rule 11 is the rest of this suite: a project with no declared base, accepted with no `--onto`, passes the rows that predate project branches
+unedited, but for the `branch` key G9.1, G9.2 and X2 carry (D15).
+
+Expected at red: every row but PB-A17 fails on its Then. The base reads `--onto` as a usage error and exits 1, and
+it lands PB-A11 and PB-A20 on `main`. PB-A17 pins today's behavior and passes; it owes its kill in `TEST-LEDGER.md`.
+
+## accept.sh · the target named wherever it is held
+
+    python3 skills/lead/scripts/test_accept.py MainTargetOutputTests MainMovedOutputTests SessionConflictNextStepTests ProjectBranchOutputTests ProjectBranchMovedOutputTests ProjectBranchConflictTests MainCloneHolderTests LinkedHolderTests ConcurrentMoveTests DirectMainOutputTests DirectProjectBranchAcceptTests DirectProjectBranchPreflightTests DirectProjectBranchMovedTests DirectHolderTests
+
+Both forms take `--onto=<branch>`; `--direct` reads the declaration from its `<project_dir>`. How the target moves
+depends on its holder: the main clone (its clean check, `main-dirty`, and a fast-forward there), one linked worktree
+(it passes `owner_git.py worktree`, is clean or refused `onto-dirty`, and the fast-forward runs there), or none
+(`update-ref` from the id read before the commit, so a concurrent move ends the accept with nothing recorded). Every
+line that names the target names its branch; on a target called `main` with no `--onto`, each such line is today's,
+byte for byte. `ACCEPTED.json` gains `branch` in both forms. The session form's conflict refusal names the follow-up
+build cut from the target; the direct form keeps its rebase step. Source: the project-branch brief, U2 rules 1–6, 11
+and 12, D13–D15, D19, D22. Rows marked Assumed are the spec writer's defaults (Q1–Q7, Q10 in the unit's evidence).
+"Today's" rows pin behavior the base's accept.sh already had; each owes its kill.
+
+Fixture: the suite's session `sample-001-notes` and its main clone `sample` on `main`. "The project fixture" is
+PB-A1's: `integration/sample` one commit (`PROJECT.md`) past the cut, the session branch rebased onto it, `main` one
+commit (`CHANGELOG.md`) past the cut, `projects/sample` declaring `integration/sample`, nothing holding it. "Moved"
+on the project branch is `NEWS.md` committed on it after the rebase. "The holder" is a linked worktree of the main
+clone at `<root>/sample-project` with `integration/sample` checked out. "The direct fixture" is X1's: the build's
+branch two commits past `--base`, main's tip. "The direct project fixture" is the project fixture with
+`--direct`: `--base` the project branch's tip, the build's branch rebased onto it. "Names main in no line": no line of
+stdout or stderr uses `main` as a word, but for `main clone`, once the scratch root's path is taken out.
+
+| # | Given | When | Then | Source | Test |
+|---|---|---|---|---|---|
+| PB-A24 | the suite's session; no declaration | accept | exit 0; the stdout lines naming main are exactly `integrated: <squash> on main in <main clone>` and `tree-identical: yes (main has <tree>, the tree of <branch> at <tip>)`; none on stderr | U2 rule 5: "On a target called `main`, with no `--onto`, the output ... byte-identical to today's"; the base's accept.sh:553, :571 | `test_accept__an_unmoved_accept_on_main_names_main_only_in_todays_two_lines` |
+| PB-A25 | as PB-A24 | accept | a stdout line exactly `recorded: <unit folder>/ACCEPTED.json` | U2 rule 11; D22: "Every session accept prints `recorded: <path>`" | `test_accept__an_unmoved_session_accept_prints_the_path_it_recorded` |
+| PB-A26 | an untracked `draft.txt` in the main clone | accept | refused `main-dirty`; the line exactly `refused: main-dirty: <main clone> has uncommitted or untracked files: main fast-forwards only over a clean tree` | U2 rule 5; the base's accept.sh:525 | `test_accept__main_dirty_on_main_reads_as_today` |
+| PB-A27 | main gains `CHANGELOG.md` after the cut | accept | exit 0; the stdout lines naming main are exactly the integrated line and `main moved: 1 commit since <cut>` | U2 rule 5; the base's accept.sh:258, :553 | `test_accept__a_moved_accept_on_main_names_main_only_in_todays_two_lines` |
+| PB-A28 | as PB-A27, no record | accept | the gated line exactly `gated: NO: no record at <unit folder>/MERGED-TREE.json names the tree that landed with every gate passing; the merge was not gated` | U2 rule 5; the base's accept.sh:283. **Assumed (Q1)**: the NO line names no target, so it stays | `test_accept__a_moved_accept_on_main_with_no_record_prints_todays_not_gated_line` |
+| PB-A29 | as PB-A27, the gated record | accept | the gated line exactly `gated: yes: <path> says every gate it lists passed on the tree that landed, onto main at its id before the accept, from the tip accepted` | U2 rule 5; the base's accept.sh:281 | `test_accept__a_gated_accept_on_main_prints_todays_gated_line` |
+| PB-A30 | as PB-A27; main also commits the session's `title.txt` identically | accept | one patch-id line, `patch-id: DIFFERENT (main <id>, <branch> <id>): read git show <squash> against the branch` | U2 rule 5; the base's accept.sh:266 | `test_accept__a_different_patch_id_on_main_reads_as_today` |
+| PB-A31 | main adds `list.txt` with its own text; no declaration | accept | refused `range-conflicts`, nothing changed; the line holds `follow-up build` and `cut from main`, and no `rebase` | U2 rule 12; D19. **Assumed (Q3)**: rule 12 changes this line on main too, over rule 5's byte-identity. **Assumed (Q4)**: the words | `test_accept__a_conflict_on_main_names_a_follow_up_build_cut_from_main_and_no_rebase` |
+| PB-A32 | the project fixture | accept `--onto=integration/sample` | stdout carries `integrated: <squash> on integration/sample in <main clone>` and `tree-identical: yes (integration/sample has <tree>, the tree of <branch> at <tip>)` | U2 rule 5; D14 | `test_accept__an_unmoved_accept_onto_the_project_branch_names_it_in_both_lines` |
+| PB-A33 | as PB-A32 | as PB-A32 | exit 0; names main in no line | U2 rule 5; D14. **Assumed (Q2)**: how "uses `main` as the name of the target" is read | `test_accept__an_unmoved_accept_onto_the_project_branch_names_main_in_no_line` |
+| PB-A34 | as PB-A32 | as PB-A32 | ACCEPTED.json keys `at, branch, gated, moved, onto, sha, tip`; `branch` `integration/sample`, `sha` its new id, `onto` its old id, `moved` false | U2 rule 6; D15 | `test_accept__an_accept_onto_the_project_branch_records_the_branch` |
+| PB-A35 | the project fixture, moved | accept `--onto=integration/sample` | a stdout line exactly `integration/sample moved: 1 commit since <cut>` | U2 rule 5's example | `test_accept__a_moved_project_branch_says_how_far_it_moved_by_its_name` |
+| PB-A36 | as PB-A35 | as PB-A35 | exit 0; names main in no line | U2 rule 5: "no line of that accept uses `main` as the name of the target". **Assumed (Q2)** | `test_accept__a_moved_project_branch_accept_names_main_in_no_line` |
+| PB-A37 | as PB-A35 | as PB-A35 | one `patch-id: same` line | U2 rule 5's example: "the `patch-id:` line" | `test_accept__a_moved_project_branch_prints_the_patch_id_line` |
+| PB-A38 | as PB-A35; a gated record for the project branch's id and the merged tree | as PB-A35 | one `gated: yes` line holding `onto integration/sample at its id before the accept` | U2 rule 5's example: "a `gated:` line naming `integration/sample`"; D14. **Assumed (Q1)**: the naming line is `gated: yes` | `test_accept__a_gated_record_onto_the_project_branch_prints_a_gated_line_naming_it` |
+| PB-A39 | as PB-A35; the project branch also commits the session's `title.txt` identically | as PB-A35 | one patch-id line, `patch-id: DIFFERENT (integration/sample <id>, <branch> <id>): ` | U2 rule 5; D14 | `test_accept__a_different_patch_id_on_the_project_branch_names_it` |
+| PB-A40 | as PB-A35 | as PB-A35 | ACCEPTED.json `branch` `integration/sample`, `onto` its moved id, `moved` true, `gated` false | U2 rule 6; D15 | `test_accept__a_moved_project_branch_records_the_branch_and_its_moved_id` |
+| PB-A41 | the project fixture; the project branch then commits its own `list.txt` | accept `--onto=integration/sample` | refused `range-conflicts`, nothing changed; the line holds `follow-up build` and `cut from integration/sample`, and no `rebase` | U2 rule 12; D19; D14. **Assumed (Q4)** | `test_accept__a_conflict_on_the_project_branch_names_a_follow_up_build_cut_from_it_and_no_rebase` |
+| PB-A42 | the project fixture; the main clone switched to `integration/sample` | accept `--onto=integration/sample` | exit 0; one commit on its old id; the main clone on it at the new id, status empty, files `PROJECT.md`, `README.md`, `list.txt`, `title.txt`; `main` unchanged | U2 rule 2: "landed as today ... its files are the landed tree afterwards"; D13 | `test_accept__onto_a_branch_the_main_clone_holds_lands_there_and_its_files_are_the_landed_tree` |
+| PB-A43 | as PB-A42; an untracked `draft.txt` in the main clone | as PB-A42 | refused `main-dirty`, nothing changed | U2 rule 2: "the main clone must be clean (`main-dirty`)" | `test_accept__onto_a_branch_the_main_clone_holds_is_refused_main_dirty_over_an_untracked_file` |
+| PB-A44 | as PB-A43 | as PB-A42 | the line exactly `refused: main-dirty: <main clone> has uncommitted or untracked files: integration/sample fast-forwards only over a clean tree` | U2 rule 5; D14: "the refusal texts name the branch. Refusal codes keep their names"; accept.sh:525's form | `test_accept__main_dirty_on_a_held_project_branch_names_the_branch` |
+| PB-A45 | as PB-A42; no declaration | accept, no `--onto` | exit 0; one commit on `integration/sample`; `main` unchanged | U2 rule 2: "`--onto` or not"; D9: "without it the target is the main clone's checked-out branch, as today" | untested: no mutation slot was left to prove a test for it, so it was removed |
+| PB-A46 | the project fixture; the holder | accept `--onto=integration/sample` | exit 0; one commit on its old id; the holder still on it, its `HEAD` the new id | U2 rule 3: "landed there"; D13 | `test_accept__onto_a_branch_a_linked_worktree_holds_lands_one_commit_there` |
+| PB-A47 | as PB-A46 | as PB-A46 | the holder's files `PROJECT.md`, `README.md`, `list.txt`, `title.txt`; `git status --porcelain` there empty | U2 rule 3: "that worktree's files are the landed tree and `git status` there is empty" | `test_accept__the_holders_files_are_the_landed_tree_and_its_status_is_empty` |
+| PB-A48 | as PB-A46 | as PB-A46 | `main` unchanged; the main clone on `main`, clean, files `CHANGELOG.md`, `README.md` | the invariant "on an accept onto a project branch the base ref's id does not change"; D13 | `test_accept__onto_a_held_branch_leaves_main_and_the_main_clone_alone` |
+| PB-A49 | as PB-A46; `PROJECT.md` edited, not committed, in the holder | as PB-A46 | refused `onto-dirty`, nothing changed; the holder's HEAD, status and `PROJECT.md` unchanged | U2 rule 3: "With an uncommitted ... file there, accept refuses `onto-dirty` and writes nothing" | `test_accept__an_uncommitted_edit_in_the_holder_is_refused_onto_dirty_and_kept` |
+| PB-A50 | as PB-A46; an untracked `draft.txt` in the holder | as PB-A46 | refused `onto-dirty`, nothing changed; the draft kept | U2 rule 3: "or untracked file" | `test_accept__an_untracked_file_in_the_holder_is_refused_onto_dirty_and_kept` |
+| PB-A51 | as PB-A50 | as PB-A46 | the `onto-dirty` line names the holder's path and `integration/sample` | D14: "the refusal texts name the branch". **Assumed (Q6)**: and the holder's path | `test_accept__onto_dirty_names_the_holder_and_the_branch` |
+| PB-A52 | as PB-A46; the holder's `.git` names a worktree of another clone | as PB-A46 | refused `worktree-foreign-gitdir`, nothing changed; that clone's `main` unchanged | U2 rule 3: "A holder that fails `owner_git.py worktree` refuses as that check does"; L18's case | `test_accept__a_holder_whose_git_file_names_another_repository_is_refused_as_the_worktree_check_refuses` |
+| PB-A53 | as PB-A46; an untracked `draft.txt` in the main clone | as PB-A46 | exit 0; one commit on the branch; the draft kept | D13 names only the holder's checks for a linked holder. **Assumed (Q5)**: the main clone's clean check plays no part | `test_accept__an_untracked_file_in_the_main_clone_does_not_refuse_a_linked_holders_accept` |
+| PB-A54 | the project fixture; a `git` on PATH that, at accept's first `update-ref`, first moves `integration/sample` to a child of its id | accept `--onto=integration/sample` | nonzero; `integration/sample` at that child | U2 rule 4: "accept ends nonzero, the branch keeps the other process's id" | `test_accept__a_target_moved_between_read_and_write_keeps_the_other_processs_commit` |
+| PB-A55 | as PB-A54 | as PB-A54 | `run.json` has no `accepted`; no `ACCEPTED.json` in the unit folder | U2 rule 4: "nothing is recorded as accepted" | `test_accept__a_target_moved_between_read_and_write_records_nothing_as_accepted` |
+| PB-A56 | the direct fixture; main at `--base`; no declaration | `--direct` | exit 0; the stdout lines naming main are exactly `integrated: <squash> on main in <main clone>` and `main at the base: <squash> carries the tree of <branch> at <tip>` | U2 rule 5: "in both forms"; the base's accept.sh:426, :441 | `test_direct__an_unmoved_accept_on_main_names_main_only_in_todays_two_lines` |
+| PB-A57 | the direct fixture; main gains `CHANGELOG.md` | `--direct` | exit 0; the lines naming main exactly the integrated line and `main moved: 1 commit since <base>` | U2 rule 5; the base's accept.sh:258, :426 | `test_direct__a_moved_accept_on_main_names_main_only_in_todays_two_lines` |
+| PB-A58 | the direct fixture | `--direct --base <the branch's first commit>` | refused `base-not-on-main`; the line exactly `refused: base-not-on-main: --base <id> is not on main (<main>): the range would leave out the branch's commits before it; give the commit the build was cut from` | U2 rule 5; the base's accept.sh:393 | untested: no mutation slot was left to prove a test for it, so it was removed |
+| PB-A59 | the direct fixture; main commits its own `list.txt` | `--direct` | refused `range-conflicts`; the line exactly `refused: range-conflicts: <base>..<branch> conflicts with main (<main>): nothing integrated; rebase <branch> onto main first` | U2 rule 12: "the direct form's keeps its own next step"; the base's accept.sh:417 | untested: no mutation slot was left to prove a test for it, so it was removed |
+| PB-A60 | the direct project fixture | `--direct --onto=integration/sample` | exit 0; one commit on `integration/sample` parented on `--base`, its old id, with the tip's tree | U2 rule 1 with U1 rule 6 | `test_direct__onto_the_project_branch_lands_one_commit_with_the_tips_tree_on_its_old_id` |
+| PB-A61 | as PB-A60 | as PB-A60 | `main` unchanged; the main clone on `main`, clean, files `CHANGELOG.md`, `README.md` | U2 rule 1 with U1 rule 6 | `test_direct__onto_the_project_branch_leaves_main_and_the_main_clone_alone` |
+| PB-A62 | as PB-A60 | as PB-A60 | `prs/<slug>/ACCEPTED.json` keys `at, base, branch, gated, moved, onto, sha, tip`; `sha` the branch's new id, `branch` `integration/sample`, `base` and `onto` its old id, `moved` false, `gated` null | U2 rule 1: "writes `<project_dir>/prs/<slug>/ACCEPTED.json` naming the commit"; rule 6 | `test_direct__onto_the_project_branch_writes_the_record_naming_the_commit_and_the_branch` |
+| PB-A63 | as PB-A60 | as PB-A60 | a stdout line exactly `integration/sample at the base: <squash> carries the tree of <branch> at <tip>` | U2 rule 1: "prints `integration/sample at the base:`"; D14 | `test_direct__onto_the_project_branch_says_it_is_at_the_base_by_its_name` |
+| PB-A64 | as PB-A60 | as PB-A60 | names main in no line | U2 rule 5. **Assumed (Q2)** | `test_direct__onto_the_project_branch_names_main_in_no_line` |
+| PB-A65 | the direct project fixture; an untracked `draft.txt` in the main clone | `--direct --onto=integration/sample` | exit 0; one commit on the branch; the draft kept | U2 rule 1 with U1 rule 7 | `test_direct__onto_an_unheld_project_branch_ignores_an_untracked_file_in_the_main_clone` |
+| PB-A66 | the direct project fixture | `--onto=` `-x`, `a..b`, `x@{-1}` | refused `onto-invalid`, nothing changed | U2 rule 1 with U1 rule 8; D12 | `test_direct__refused_onto_invalid_for_a_name_the_branch_name_check_refuses` |
+| PB-A67 | as PB-A66 | `--onto=integration/missing` | refused `onto-missing`, nothing changed | U2 rule 1 with U1 rule 8 | `test_direct__refused_onto_missing_for_a_branch_no_repository_holds` |
+| PB-A68 | as PB-A66 | `--base` the cut (on both branches), no `--onto` | refused `onto-mismatch`, nothing changed | U2 rule 1 with U1 rule 9's first example; D10 | `test_direct__refused_onto_mismatch_when_the_declaring_projects_line_carries_no_onto` |
+| PB-A69 | as PB-A66 | `--base` the cut, `--onto=main` | refused `onto-mismatch`, nothing changed | U2 rule 1 with U1 rule 9's second example | `test_direct__refused_onto_mismatch_when_the_line_names_main_over_the_declared_base` |
+| PB-A70 | as PB-A66; no declaration | `--onto=integration/sample` | refused `onto-mismatch`, nothing changed | U2 rule 1 with U1 rule 9's third example; D10 (U1's Q10) | `test_direct__refused_onto_mismatch_when_a_project_declaring_none_names_a_branch` |
+| PB-A71 | the direct project fixture; the project branch then commits `NEWS.md` | `--direct --onto=integration/sample` | exit 0; a stdout line exactly `integration/sample moved: 1 commit since <base>` | U2 rule 5; D14 | `test_direct__a_moved_project_branch_says_how_far_it_moved_by_its_name` |
+| PB-A72 | the direct project fixture; the project branch then commits its own `list.txt` | as PB-A71 | refused `range-conflicts`, nothing changed; the line holds `rebase <branch> onto integration/sample first` and no `follow-up build` | U2 rule 12: "the direct form's keeps its own"; D19; D14 | `test_direct__a_conflict_on_the_project_branch_keeps_the_rebase_step_naming_it` |
+| PB-A73 | the direct project fixture | `--onto=integration/sample --base <the build's first commit>` | refused `base-not-on-main`; the line holds `--base <id> is not on integration/sample (<its id>)` | U2 rule 5; D14: codes keep their names (`base-not-on-main`), texts name the branch | `test_direct__base_not_on_the_project_branch_is_refused_base_not_on_main_naming_it` |
+| PB-A74 | the direct project fixture; the holder | `--direct --onto=integration/sample` | exit 0; the holder's `HEAD` the new commit, its files the landed tree, its status empty | U2 rule 3; D13. **Assumed (Q7)**: rules 3 and 4 hold in the direct form | `test_direct__onto_a_branch_a_linked_worktree_holds_lands_there_with_a_clean_status` |
+| PB-A75 | as PB-A74; an untracked `draft.txt` in the holder | as PB-A74 | refused `onto-dirty`, nothing changed; the draft kept | U2 rule 3. **Assumed (Q7)** | `test_direct__an_untracked_file_in_the_holder_is_refused_onto_dirty` |
+| PB-A76 | the direct project fixture; PB-A54's `git` | as PB-A74 | nonzero; `integration/sample` at the other commit; no `ACCEPTED.json` | U2 rule 4. **Assumed (Q7)** | `test_direct__a_target_moved_between_read_and_write_keeps_the_other_commit_and_records_nothing` |
+
+Rule 1's no-declaration case and rule 6's key sets on `main` are the rest of this file: every `--direct` row above
+(X1–X11, G8.1–G8.7) passes, with G9.1, G9.2 and X2 carrying `branch` (D15).
+
+Expected at red (predicted; nothing was run): `--direct` with `--onto` is a usage error before this change, so PB-A60–PB-A76
+fail on exit 1 where 0 or 2 is expected (PB-A76 on the branch's id). A linked holder dies exit 1 (PB-A46–PB-A53). The
+moved project branch prints `main moved:` (PB-A35, PB-A36). No record has `branch` (PB-A34, PB-A40, G9.1, G9.2, X2).
+The session conflict text has no follow-up build (PB-A31, PB-A41). Green at red, each owing its kill first:
+PB-A24–PB-A30 (today's lines), PB-A32, PB-A33, PB-A37–PB-A39 (U1 already names the target there), PB-A42–PB-A44 (a
+main-clone holder lands as today), PB-A54 and PB-A55 (the `update-ref` that lands an unheld target already carries the old id).
+
+## merged_tree.py · `prepare` reads no attribute, and merges onto the branch `--onto` names
+
+    python3 skills/lead/scripts/test_merged_tree.py PrepareAttributeFlagTests PrepareOntoTests PrepareOntoRefusalTests PrepareOntoGatedTests
+
+`prepare --onto=<branch>` merges the tip onto that branch of the main clone, not onto its `HEAD`, and prints the tree
+an accept with the same `--onto` lands; it refuses a name the branch-name check refuses or no branch holds, and
+leaves no folder. Without `--onto` it is unchanged (M1.1–M2.2). Its merge and checkout carry `no_attributes`'
+options, so a `core.attributesFile` in the Owner's global config names no driver or filter there. Source: the
+project-branch brief, U2 rules 7, 8 and 11, D16, D23. Rows marked Assumed are the spec writer's defaults (Q8).
+
+Fixture: PB-M1 and PB-M2 run on M1's session fixture, with a scratch global git config naming a
+`core.attributesFile`. PB-M3 to PB-M10 run on the accept suite's project fixture (PB-A1's), the main clone on `main`,
+after which `integration/sample` gains `NEWS.md`.
+
+| # | Given | When | Then | Source | Test |
+|---|---|---|---|---|---|
+| PB-M1 | `notes.txt` edited on both sides (line 3 on main, line 6 on the branch); the global `core.attributesFile` naming `notes.txt merge=binary` | prepare | exit 0; the checkout's `notes.txt` is the eight lines with `line three` and `line six` | U2 rule 11: "a test that fails when `prepare`'s merge runs without the attribute flags"; `no_attributes`: nothing reads attributes from "core.attributesFile" | `test_prepare__merges_past_a_merge_driver_core_attributes_file_names` |
+| PB-M2 | main moved; the global `core.attributesFile` naming `text eol=crlf` for `*.txt` and `*.md` | prepare | exit 0; the checkout's `title.txt` and `CHANGELOG.md` hold the tree's bytes, LF only | U2 rule 11 (the checkout is in `merge`, merged_tree.py:141-153); `no_attributes` | `test_prepare__checks_the_merged_tree_out_with_no_filter_core_attributes_file_names` |
+| PB-M3 | the project fixture, moved | prepare `--onto=integration/sample` | exit 0; stdout exactly `tree <the test's merge-tree of integration/sample and the tip>`, `onto <integration/sample>`, `tip <tip>` | U2 rule 7: "merges the tip onto that branch ... whatever the main clone has checked out"; M1.1's lines | `test_prepare__onto_the_project_branch_prints_its_merged_tree_its_id_and_the_tip` |
+| PB-M4 | as PB-M3 | as PB-M3 | the folder holds `NEWS.md`, `PROJECT.md`, `README.md`, `list.txt`, `title.txt`, and not main's `CHANGELOG.md` | U2 rule 7 | `test_prepare__onto_the_project_branch_checks_out_its_files_and_not_mains` |
+| PB-M5 | as PB-M3 | prepare `--onto=integration/sample`, then accept `--onto=integration/sample` | prepare's `tree` line is `integration/sample`'s tree after the accept | U2 rule 7: "prints the tree id accept lands for a line with the same `--onto`"; the invariant of the same words | `test_prepare__onto_the_project_branch_prints_the_tree_accept_onto_it_lands` |
+| PB-M6 | as PB-M3 | prepare `--onto=` `-x`, `a..b`, `x@{-1}` | nonzero; stdout empty; no folder | U2 rule 7: "refuses a branch that fails the branch-name check ... and leaves no folder"; D12. **Assumed (Q8)**: no refusal code, nothing on stdout | `test_prepare__onto_a_name_the_branch_name_check_refuses_ends_nonzero_with_no_folder` |
+| PB-M7 | as PB-M3 | prepare `--onto=integration/missing` | as PB-M6 | U2 rule 7: "or does not exist". **Assumed (Q8)** | `test_prepare__onto_a_branch_that_does_not_exist_ends_nonzero_with_no_folder` |
+| PB-M8 | as PB-M3; a tag `release/sample`, no such branch | prepare `--onto=release/sample` | as PB-M6 | U2 rule 7; the invariant "spelled `refs/heads/<name>`". **Assumed (Q8)** | `test_prepare__onto_a_name_only_a_tag_holds_ends_nonzero_with_no_folder` |
+| PB-M9 | as PB-M3 | prepare `--onto=integration/sample`, `record` from its three lines with one passing gate, then accept `--onto=integration/sample` | exit 0; one `gated: yes` line | U2 rule 8: "A merged-tree record made from rule 7's output reads `gated: yes` on that accept" | `test_accept__a_record_made_from_prepare_onto_the_project_branch_reads_gated_yes` |
+| PB-M10 | as PB-M3 | prepare with no `--onto`, `record` from its lines, then accept `--onto=integration/sample` | exit 0; one `gated: NO` line | U2 rule 8: "one made without `--onto` while the main clone holds another branch reads `gated: NO`" | `test_accept__a_record_made_from_prepare_without_onto_reads_gated_no` |
+
+Expected at red (predicted; nothing was run): `prepare` takes no `--onto` before this change and exits 1 with its usage, so
+PB-M3, PB-M4, PB-M5 and PB-M9 fail on their Then. Green at red, each owing its kill first: PB-M1 and PB-M2 (the flags
+exist; these are the owed pins of D23), PB-M6–PB-M8 (the usage refusal also leaves no folder), PB-M10.
+
+## run-roster.py · an accepted session says its commit and the branch it landed on (080 U4)
+
+
+Roster fixture defaults (`AcceptedCase`): a session folder `sample-001-first` under the scratch sessions root, phase
+`done`, every unit done, last written an hour before `NOW`, no events log (so its flags hold `no-event-log`),
+`run.json.accepted = {sha: 1a2b3c4d×5, at}` unless the row says otherwise. `ACCEPTED_SHA` = `1a2b3c4d1a2b…` (40 hex),
+its first seven `1a2b3c4`; `OTHER_SHA` = `9f8e7d6c×5`. A record is `accept.sh`'s key set
+`{sha, at, tip, onto, moved, gated, branch}` (U2 rule 6) at `prs/U1/ACCEPTED.json` unless the row says otherwise.
+"Cell" is the table's verdict column. `describe`/`render` are called in-process; `--json` and the FIFO row run the
+script with a scratch `$HOME` and `--only sample-001-first`.
+
+| # | Rule | Given | When | Then | Expected value from | Test |
+|---|---|---|---|---|---|---|
+| 080-R1 | R1 | accepted, no record | `describe` | `verdict` is `done` | D20: "The roster's verdict for a finished session stays `done`" | `AcceptedRowTests.test_describe__keeps_the_verdict_done__when_the_session_is_accepted` |
+| 080-R2 | R1 | accepted, no `prs/` | `render` | cell matches `^done · accepted 1a2b3c4( · \|$)`; no `onto` | U4-1: "its roster row says `accepted <first seven of the commit id>`"; placement Assumed Q2 | `…test_render__says_accepted_and_the_first_seven_of_the_commit__when_the_session_is_accepted` |
+| 080-R3 | R1 | done, no `accepted` | `render` | cell holds no `accepted` and no `onto` | U4-1: "One with no `accepted` is unchanged" | `…test_render__adds_nothing__when_the_session_is_not_accepted` |
+| 080-R4 | R1 | `accepted.sha` each of `1a2b3c` (6), `main`, `1A2B3C4D×5`, 41 hex, `7`, `zz\x1b]0;PWNED\x07` | `render` | cell holds no `accepted`; no unfenced line holds `PWNED` | Invariants: "`run.json.accepted.sha`, which the roster now prints" is held to its shape; form Assumed Q4 | `…test_render__adds_nothing__when_the_accepted_commit_id_is_out_of_shape` |
+| 080-R5 | R1 | `accepted.sha` = `1a2b3c4` (7 hex, the shortest the guard writes) | `render` | cell matches `^done · accepted 1a2b3c4( · \|$)` | Assumed Q4 (7 is in shape) | `…test_render__says_accepted__when_the_commit_id_is_seven_characters` |
+| 080-R6 | R2 | record in `prs/U1` naming `integration/sample` | `render` | cell matches `^done · accepted 1a2b3c4 · onto integration/sample( · \|$)` | U4-2: "the row adds `onto <branch>`"; placement Assumed Q2 | `AcceptRecordTests.test_render__says_onto_the_branch__when_the_accept_record_names_one` |
+| 080-R7 | R2 | `prs/U1` holds only `commit-message.txt`; the record is in `prs/U2` | `render` | cell as R6 | `SECURITY.md:167`: the record is "beside the `--message` file", which may be "any `<session_dir>/prs/<unit>/` folder"; Assumed Q2 | `…test_render__says_onto_the_branch__when_the_record_is_in_another_unit_folder` |
+| 080-R8 | R2 | `prs/U1`: record of `OTHER_SHA` naming `team-a/epic_1`; `prs/U2`: record of this accept naming `integration/sample` | `render` | cell as R6 | Assumed Q1 | `…test_render__takes_the_branch_from_this_accepts_record__when_two_unit_folders_hold_one` |
+| 080-R9 | R2 | the only record names `OTHER_SHA` and `integration/sample` | `render` | cell says `accepted 1a2b3c4`; no `onto` | Assumed Q1 | `…test_render__adds_no_branch__when_the_record_names_another_commit` |
+| 080-R10 | R2 | `prs/U1/ACCEPTED.json` a link to a valid record naming `team-a/epic_1` | `render` | cell says `accepted 1a2b3c4`; no `onto`; no unfenced line holds `team-a/epic_1` | U4-2: "A record that is … a link … adds nothing, and none of its bytes are printed unfenced" | `…test_render__adds_no_branch_and_prints_none_of_it__when_the_record_is_a_link` |
+| 080-R11 | R2 | a valid record naming `team-a/epic_1`, padded with spaces to 4097 bytes | `render` | cell says `accepted 1a2b3c4`; no `onto`; `team-a/epic_1` not unfenced | U4-2: "too long … adds nothing"; limit Assumed Q5 | `…test_render__adds_no_branch_and_prints_none_of_it__when_the_record_is_longer_than_4096_bytes` |
+| 080-R12 | R2 | the same record naming `integration/sample`, padded to exactly 4096 bytes | `render` | cell as R6 | Assumed Q5 (at the limit is read) | `…test_render__says_onto_the_branch__when_the_record_is_exactly_4096_bytes` |
+| 080-R13 | R2 | record text `{"sha": "<ACCEPTED_SHA>", "branch": "team-a/epic_1"` (unterminated) | `render` | cell says `accepted 1a2b3c4`; no `onto`; `team-a/epic_1` not unfenced | U4-2: "not JSON … adds nothing, and none of its bytes are printed unfenced" | `…test_render__adds_no_branch_and_prints_none_of_it__when_the_record_is_not_json` |
+| 080-R14 | R2 | record `branch` each of `-x`, `a..b`, `x@{-1}`, `""`, `7`, `integration/sample.lock`, 256 × `a` | `render` | cell still says `accepted 1a2b3c4`; no `onto` | U4-2: "naming a branch that fails the check adds nothing"; D12's check (255 bytes, `UNWRITABLE`, leading `-`, `check-ref-format`); examples from U1 rule 2 | `…test_render__adds_no_branch__when_the_record_names_one_that_fails_the_branch_name_check` |
+| 080-R15 | R2 | record `branch` `integration/\x1b]0;PWNED\x07sample` | `render` | cell says `accepted 1a2b3c4`; no `onto`; output holds no `\x1b` or `\x07`; no unfenced line holds `PWNED` | U4-2: "none of its bytes are printed unfenced"; session-inputs: "Fence or strip session text" | `…test_render__prints_no_byte_of_the_branch__when_it_holds_control_bytes` |
+| 080-R16 | R2 | `prs/U1/ACCEPTED.json` a FIFO | the roster runs (20 s limit) | exits 0 in time; cell says `accepted 1a2b3c4`, no `onto` | Assumed Q6 | `…test_roster__finishes_and_adds_no_branch__when_the_record_is_a_fifo` |
+| 080-R17 | R3 | accepted; record naming `integration/sample` | `--json` | the row's `(verdict, accepted_sha, accepted_branch)` = `("done", ACCEPTED_SHA, "integration/sample")` | U4-3: "`--json` carries the commit id and the branch as two keys … `verdict` is unchanged"; names Assumed Q3 | `AcceptedJsonTests.test_json__carries_the_commit_and_the_branch__when_the_session_is_accepted` |
+| 080-R18 | R3 | no `accepted`; a record naming `integration/sample` | `--json` | `("done", None, None)` | U4-3: "`null` when absent"; D20: "An accepted one adds …"; names Assumed Q3 | `…test_json__carries_nulls__when_the_session_is_not_accepted` |
+| 080-R19 | R3 | accepted; no record | `--json` | `("done", ACCEPTED_SHA, None)` | U4-3: "`null` when absent"; names Assumed Q3 | `…test_json__carries_a_null_branch__when_there_is_no_accept_record` |
+| 080-R20 | R1 | done, not accepted, a record naming `integration/sample`; one `--since` tick; then `run.json.accepted` written | the next `--since` tick | the row prints, its cell `done · accepted 1a2b3c4 · onto integration/sample` | U4-1 and D20: the row says the accept; the Lead reads the roster through `--since` (`skills/lead/SKILL.md`), where an unprinted row is unseen. Added at the unit gate (Spec dispute Q13) | `AcceptedSinceTests.test_since__prints_the_row__when_the_session_is_accepted_between_ticks` |
+
+Assumed (no answer in the contract):
+- Q1 — of the records in `prs/*/`, only one whose `sha` equals `run.json.accepted.sha` gives the branch; none, or two
+  naming different branches, adds nothing.
+- Q2 — the words go in the verdict cell after `done`, before any flag: `done · accepted 1a2b3c4 · onto integration/sample`.
+- Q3 — `--json` keys `accepted_sha` (the full id) and `accepted_branch`; `onto` already names the target's old id in
+  `ACCEPTED.json`.
+- Q4 — `run.json.accepted.sha` is printed only when it is 7–40 lowercase hex.
+- Q5 — a record over 4096 bytes is too long; exactly 4096 is read. Q6 — a FIFO is never waited on.
