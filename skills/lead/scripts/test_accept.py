@@ -152,6 +152,8 @@ class AcceptCase(unittest.TestCase):
         path.write_text(json.dumps(settings) + "\n")
 
     def given_session(self, phase, worktree=None, units=None):
+        """run.json baselined through `adopt`; its `base_sha` is the commit the fixture branch was cut from, main's
+        merge base with it now, as `given_base_sha` replaces."""
         run = {
             "ticket": "sample-001-notes",
             "worktree": str(worktree or self.worktree),
@@ -161,11 +163,39 @@ class AcceptCase(unittest.TestCase):
             "rebriefs": [],
             "stop_reason": None,
             "units": units or [{"id": "U1", "status": "done", "head": self.git(self.worktree, "rev-parse", "HEAD"), "gate_attempts": 1}],
+            "base_sha": self.git(self.main, "merge-base", "main", self.git(self.worktree, "rev-parse", "HEAD")),
         }
         (self.dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
         done = subprocess.run([sys.executable, str(SESSION_STATE), str(self.dir), "adopt", "--by", "owner", "--reason", "fixture"],
                               capture_output=True, text=True, env=self.env())
         self.assertEqual(done.returncode, 0, done.stderr)
+
+    def given_base_sha(self, commit):
+        """run.json's `base_sha`, the field session-state.py's `rebase` writes, set to `commit` (removed when None) and
+        baselined again."""
+        run = self.run_json()
+        run.pop("base_sha", None)
+        if commit is not None:
+            run["base_sha"] = commit
+        (self.dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
+        done = subprocess.run([sys.executable, str(SESSION_STATE), str(self.dir), "adopt", "--by", "owner", "--reason", "fixture"],
+                              capture_output=True, text=True, env=self.env())
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def given_landed(self, commit):
+        """`commit`'s tree landed on main as an accept from main at its base lands it: a commit-tree of that tree parented
+        on main, and main fast-forwarded to it. Returns the landed commit."""
+        landed = self.git(self.main, "commit-tree", f"{commit}^{{tree}}", "-p", "main", "-m", "notes: an earlier unit, accepted")
+        self.git(self.main, "merge", "--ff-only", "-q", landed)
+        return landed
+
+    def base_lines(self, out, err):
+        """The `base: ` lines accept printed, all on stdout."""
+        self.assertNotIn("base: ", err)
+        return [line for line in out.splitlines() if line.startswith("base: ")]
+
+    def landed_names(self):
+        return sorted(self.git(self.main, "ls-tree", "--name-only", "main").split())
 
     # ------------------------------------------------------------ when / then
 
@@ -510,10 +540,12 @@ class MovedMainOutputTests(AcceptCase):
         self.assertIn(f"main moved: 2 commits since {cut}", out)
 
     def test_accept__says_the_patch_id_differs_when_main_already_made_one_of_the_sessions_edits(self):
-        """MV11 main committing the session's title.txt identically integrates, exit 0, and prints `patch-id: DIFFERENT` — the Owner reads `same` for a commit that is not the reviewed change."""
+        """MV11 main committing the session's title.txt identically, with NEWS.md in the same commit, integrates, exit 0, and prints `patch-id: DIFFERENT` — the Owner reads `same` for a commit that is not the reviewed change."""
         # The session's text under main's own subject: the session's commit itself would make main an ancestor of the tip.
+        # NEWS.md in the same commit, so main's tree is no tree of the branch's.
         (self.main / "title.txt").write_text(f"{FIRST_SUBJECT}\n")
-        self.git(self.main, "add", "title.txt")
+        (self.main / "NEWS.md").write_text("news: the title, made on main\n")
+        self.git(self.main, "add", "title.txt", "NEWS.md")
         self.git(self.main, "commit", "-q", "-m", "notes: the title, made on main")
         code, out, err = self.accept()
         self.assertEqual(code, 0, err)
@@ -538,26 +570,12 @@ class MovedMainMergeTests(AcceptCase):
         (self.main / "notes.txt").write_text(NOTES.replace(old, new))
         self.git(self.main, "commit", "-q", "-am", subject)
 
-    def given_base_sha(self, commit):
-        """run.json's `base_sha`, the field session-state.py's `rebase` writes, set to `commit` and baselined again."""
-        run = self.run_json()
-        run["base_sha"] = commit
-        (self.dir / "run.json").write_text(json.dumps(run, indent=2) + "\n")
-        done = subprocess.run([sys.executable, str(SESSION_STATE), str(self.dir), "adopt", "--by", "owner", "--reason", "fixture"],
-                              capture_output=True, text=True, env=self.env())
-        self.assertEqual(done.returncode, 0, done.stderr)
-
-    def landed_names(self):
-        return sorted(self.git(self.main, "ls-tree", "--name-only", "main").split())
-
-    def test_accept__a_moved_main_merge_ignores_the_base_run_json_names(self):
-        """MV3 run.json.base_sha naming the session's tip, on a main moved by CHANGELOG.md, still lands main's file and the session's — a session could choose what the merge drops by writing its base."""
+    def test_accept__a_moved_main_merge_refuses_a_base_run_json_names_off_main(self):
+        """MV3 run.json.base_sha naming the session's tip, on a main moved by CHANGELOG.md, is refused base-mismatch with nothing written — a session could choose what the merge drops by writing its base."""
         tip = self.branch_tip()
         self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
         self.given_base_sha(tip)
-        code, _, err = self.accept()
-        self.assertEqual(code, 0, err)
-        self.assertEqual(self.landed_names(), ["CHANGELOG.md", "README.md", "list.txt", "title.txt"])
+        self.assert_refused("base-mismatch")
 
     def test_accept__a_moved_main_merge_runs_no_driver_the_main_checkout_names(self):
         """MV4 a `.gitattributes` on main naming a merge driver that always fails for notes.txt, main spelling out line 3 beside the session's line 6, lands both edits — the merge would run a driver main's checkout names, as the Owner."""
@@ -582,6 +600,189 @@ class MovedMainMergeTests(AcceptCase):
         self.given_notes_at_the_cut()
         self.main_edits_notes("line 6\n", "line 6, edited on main\n", "notes: edit line 6 on main")
         self.assert_refused("range-conflicts")
+
+
+# The session's own commit in the stacked fixtures: it rewrites list.txt, the file the predecessor added.
+OWN_SUBJECT = "notes: list the titles by date"
+# A second predecessor's commit, rewriting list.txt before the session does.
+SECOND_PREDECESSOR_SUBJECT = "notes: list the titles by name"
+
+
+class StackedCase(AcceptCase):
+    """A session cut from its predecessor's reviewed tip. The predecessor P is the fixture branch's two commits, cut
+    from main; the session's own commit rewrites list.txt, which P added, so a merge from the cut conflicts. P lands as
+    a commit-tree of its tip's tree on main (`given_landed`), the commit an accept from main at its base makes."""
+
+    def setUp(self):
+        super().setUp()
+        self.cut = self.git(self.main, "rev-parse", "main")
+        self.p = self.branch_tip()
+
+    def given_session_on(self, predecessor, base_sha):
+        """The session's own commit on `predecessor`, the branch's tip now, and run.json naming it with `base_sha`;
+        returns the session's tip."""
+        self.assertEqual(self.branch_tip(), predecessor)
+        self.commit(self.worktree, "list.txt", OWN_SUBJECT)
+        self.given_session(phase="done")
+        self.given_base_sha(base_sha)
+        return self.branch_tip()
+
+    def tree(self, commit):
+        return self.git(self.main, "rev-parse", f"{commit}^{{tree}}")
+
+
+class StackedSessionTests(StackedCase):
+    """SB1–SB3, SB7 · a stacked session accepted after its predecessor landed merges from the tip it was cut from, which
+    git derives, and lands only its own changes."""
+
+    def test_accept__a_session_on_a_landed_predecessor_lands_its_own_tree_from_the_predecessors_tip(self):
+        """SB1 P landed as main's head and base_sha naming P's tip: exit 0, one commit on the landed commit carrying the session tip's tree, a `base: ` line naming P's tip and the landed commit, `patch-id: same`, and `main moved: 1 commit since <the cut>` — git's own base, the cut, puts P's changes on both sides and the accept conflicts."""
+        landed = self.given_landed(self.p)
+        tip = self.given_session_on(self.p, self.p)
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        new = self.git(self.main, "rev-parse", "main")
+        self.assertEqual(self.git(self.main, "rev-list", "--parents", "-n", "1", new).split(), [new, landed])
+        self.assertEqual(self.tree(new), self.tree(tip))
+        lines = self.base_lines(out, err)
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn(self.p, lines[0])
+        self.assertIn(landed, lines[0])
+        self.assertIn("patch-id: same", out)
+        self.assertIn(f"main moved: 1 commit since {self.cut}", out)
+
+    def test_accept__a_session_on_a_landed_predecessor_keeps_a_later_main_commit(self):
+        """SB2 SB1, and main then gains CHANGELOG.md: exit 0, main's names plus the session's own list.txt text, `patch-id: same`, and `main moved: 2 commits since <the cut>` — the derived base would drop main's newer commit, or count from it."""
+        self.given_landed(self.p)
+        self.given_session_on(self.p, self.p)
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.landed_names(), ["CHANGELOG.md", "README.md", "list.txt", "title.txt"])
+        self.assertEqual(self.git(self.main, "show", "main:list.txt"), OWN_SUBJECT)
+        self.assertIn("patch-id: same", out)
+        self.assertIn(f"main moved: 2 commits since {self.cut}", out)
+
+    def test_accept__a_session_on_two_landed_predecessors_merges_from_the_newer(self):
+        """SB3 P1 landed, then P2 (cut from P1's tip, rewriting list.txt) landed; the session on P2's tip, base_sha P2's tip: exit 0, the `base: ` line names P2's tip and not P1's, and the squash carries the session tip's tree — the older match puts P2's change on both sides."""
+        self.given_landed(self.p)
+        self.commit(self.worktree, "list.txt", SECOND_PREDECESSOR_SUBJECT)
+        p2 = self.branch_tip()
+        self.given_landed(p2)
+        tip = self.given_session_on(p2, p2)
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        lines = self.base_lines(out, err)
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn(p2, lines[0])
+        self.assertNotIn(self.p, lines[0])
+        self.assertEqual(self.tree("main"), self.tree(tip))
+
+    def test_accept__a_session_on_a_landed_predecessor_still_refuses_a_conflict_in_its_own_range(self):
+        """SB7 SB1's stack, and main then rewrites list.txt, the line the session's own commit rewrites, with other text: refused range-conflicts, not base-mismatch, nothing written — a conflict in the session's own range would be named as a disagreement about its base, or land one side."""
+        self.given_landed(self.p)
+        self.given_session_on(self.p, self.p)
+        self.commit(self.main, "list.txt", "notes: list the titles, edited on main")
+
+        err = self.assert_refused("range-conflicts")
+
+        self.assertNotIn("base-mismatch", err)
+
+
+class StackedCrossCheckTests(StackedCase):
+    """SB4–SB6, SB8–SB10 · run.json's base_sha is only compared with the base git derives: any disagreement on a moved
+    main is refused base-mismatch with nothing written; an unmoved main never reads it."""
+
+    def test_accept__a_derived_base_base_sha_does_not_name_is_refused_naming_both(self):
+        """SB4 main committing the session's title.txt identically, base_sha the cut: refused base-mismatch naming the derived commit and base_sha, nothing written — a merge from a base the session did not say it was cut from drops or re-carries changes silently."""
+        first = self.git(self.main, "rev-parse", f"{BRANCH}~1")
+        # The session's text under main's own subject: the same subject in the same second is the session's commit.
+        (self.main / "title.txt").write_text(f"{FIRST_SUBJECT}\n")
+        self.git(self.main, "add", "title.txt")
+        self.git(self.main, "commit", "-q", "-m", "notes: the title, made on main")
+
+        err = self.assert_refused("base-mismatch")
+
+        self.assertIn(first, err)
+        self.assertIn(self.cut, err)
+
+    def test_accept__a_base_sha_off_main_with_no_landed_predecessor_is_refused_saying_it_lands_first(self):
+        """SB5 P never landed, main gains CHANGELOG.md, base_sha P's tip: refused base-mismatch, nothing written, the text saying the earlier unit is accepted first — git's own base would land P's changes inside this session's squash."""
+        self.given_session_on(self.p, self.p)
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+
+        err = self.assert_refused("base-mismatch")
+
+        self.assertIn("earlier unit", err)
+        self.assertIn("accepted first", err)
+
+    def test_accept__a_base_sha_missing_malformed_or_naming_no_commit_is_refused_and_never_printed(self):
+        """SB6 base_sha absent, 40 zeros, a string holding an escape byte and STAND-IN (main gaining CHANGELOG.md), or the first seven characters of P's tip on SB1's stack: each refused base-mismatch with nothing written, the STAND-IN string and the seven characters in neither stdout nor stderr — a session's text would reach git or the Owner's terminal unchecked."""
+        cases = {
+            "absent": None,
+            "no commit": NO_COMMIT,
+            "escape": "\x1b[2J STAND-IN base",
+            "seven characters": "stacked",
+        }
+        for name, value in cases.items():
+            with self.subTest(base_sha=name):
+                self.tearDown()
+                self.setUp()
+                if value == "stacked":
+                    self.given_landed(self.p)
+                    value = self.p[:7]
+                    self.given_session_on(self.p, value)
+                else:
+                    self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+                    self.given_base_sha(value)
+                before = self.snapshot()
+
+                code, out, err = self.accept()
+
+                self.assertEqual(code, 2, err)
+                self.assertIn("refused: base-mismatch: ", err)
+                self.assertEqual(self.snapshot(), before)
+                if name in ("escape", "seven characters"):
+                    printed = "STAND-IN" if name == "escape" else value
+                    self.assertNotIn(printed, out + err)
+
+    def test_accept__an_unmoved_main_never_reads_base_sha(self):
+        """SB8 main at the cut and run.json with no base_sha: exit 0, `tree-identical: yes`, no `base: ` line — an unmoved accept, today's, would refuse a session that never had a base_sha."""
+        self.given_base_sha(None)
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assertIn("tree-identical: yes", out)
+        self.assertEqual(self.base_lines(out, err), [])
+
+    def test_accept__a_session_whose_own_tree_main_already_has_is_refused_naming_that_commit(self):
+        """SB9 main committing the session tip's title.txt and list.txt identically, base_sha the cut: refused base-mismatch naming main's commit, nothing written — an empty squash lands and reads as the session's accept."""
+        (self.main / "title.txt").write_text(f"{FIRST_SUBJECT}\n")
+        (self.main / "list.txt").write_text(f"{SECOND_SUBJECT}\n")
+        self.git(self.main, "add", "title.txt", "list.txt")
+        self.git(self.main, "commit", "-q", "-m", "notes: the session's change, made on main")
+        made = self.git(self.main, "rev-parse", "main")
+
+        err = self.assert_refused("base-mismatch")
+
+        self.assertIn(made, err)
+
+    def test_accept__a_session_cut_from_main_lands_as_today_with_no_base_line(self):
+        """SB10 main gains CHANGELOG.md and base_sha is the cut: exit 0, no `base: ` line, `main moved: 1 commit since <the cut>` — a session cut from main itself would be refused or told of a base it never had."""
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.base_lines(out, err), [])
+        self.assertIn(f"main moved: 1 commit since {self.cut}", out)
 
 
 class MovedMainPreflightTests(AcceptCase):
@@ -1076,6 +1277,65 @@ class DirectMovedMainTests(DirectCase):
         self.given_main_moved(name=CONFLICTING)
         self.assert_direct_refused("range-conflicts")
         self.assertFalse((self.records / "ACCEPTED.json").exists())
+
+
+class DirectStackedTests(DirectCase):
+    """SB11–SB14 · a direct build cut from its predecessor's tip, --base that tip: accepted after the predecessor landed
+    when --base's tree is the tree of a commit main gained, and merged from --base. The predecessor is the fixture
+    branch's two commits, landed as a commit-tree of its tip's tree (`given_landed`); the build's own commit rewrites
+    list.txt, which the predecessor added."""
+
+    def given_build_on_the_predecessor(self):
+        """The build's own commit on the branch's tip, the predecessor's; returns the build's tip."""
+        self.commit(self.worktree, "list.txt", OWN_SUBJECT)
+        return self.branch_tip()
+
+    def test_direct__a_build_on_a_landed_predecessor_lands_its_tree_from_its_base(self):
+        """SB11 P landed as main's head, the build cut from P's tip, --base P's tip: exit 0, the squash carries the tip's tree, a `base: ` line naming --base and the landed commit, `main moved: 1 commit since <the cut>`, `patch-id: same`, and ACCEPTED.json with the unstacked build's keys and base --base — today's base-not-on-main leaves a stacked build a hand restack."""
+        landed = self.given_landed(self.tip)
+        tip = self.given_build_on_the_predecessor()
+
+        code, out, err = self.direct(base=self.tip)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.git(self.main, "rev-parse", "main^{tree}"), self.git(self.main, "rev-parse", f"{tip}^{{tree}}"))
+        lines = self.base_lines(out, err)
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn(self.tip, lines[0])
+        self.assertIn(landed, lines[0])
+        self.assertIn(f"main moved: 1 commit since {self.base}", out)
+        self.assertIn("patch-id: same", out)
+        record = self.record()
+        self.assertEqual(sorted(record), ["at", "base", "branch", "gated", "moved", "onto", "sha", "tip"])
+        self.assertEqual(record["base"], self.tip)
+
+    def test_direct__a_build_on_a_landed_predecessor_keeps_a_later_main_commit(self):
+        """SB12 SB11, and main then gains CHANGELOG.md: exit 0, main's names plus the build's own list.txt text, `patch-id: same` — the merge would drop main's newer commit."""
+        self.given_landed(self.tip)
+        self.given_build_on_the_predecessor()
+        self.given_main_moved()
+
+        code, out, err = self.direct(base=self.tip)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.landed_names(), ["CHANGELOG.md", "README.md", "list.txt", "title.txt"])
+        self.assertEqual(self.git(self.main, "show", "main:list.txt"), OWN_SUBJECT)
+        self.assertIn("patch-id: same", out)
+
+    def test_direct__a_base_off_main_whose_tree_main_never_had_is_still_refused(self):
+        """SB13 --base P's tip, P never landed, main gains CHANGELOG.md: refused base-not-on-main with nothing written — the range would leave out P's commits, or land them inside this build's squash."""
+        self.given_build_on_the_predecessor()
+        self.given_main_moved()
+
+        self.assert_direct_refused("base-not-on-main", base=self.tip)
+
+    def test_direct__a_base_after_the_landed_predecessor_is_still_refused(self):
+        """SB14 P landed, the build's two own commits on P's tip, --base the build's own first commit: refused base-not-on-main with nothing written — an older tree match accepts --base and the range leaves the build's first commit out."""
+        self.given_landed(self.tip)
+        first = self.given_build_on_the_predecessor()
+        self.commit(self.worktree, "sizes.txt", "notes: a size for each note")
+
+        self.assert_direct_refused("base-not-on-main", base=first)
 
 
 class DirectRefusalTests(DirectCase):

@@ -239,8 +239,8 @@ written before this change keep working"); R10 is stated only for a `Name` heade
     python3 skills/lead/scripts/test_accept.py MovedMainTests MovedMainOutputTests MovedMainMergeTests MovedMainPreflightTests UnrelatedMainTests HappyPathTests
 
 A done session whose main gained commits after it was cut is accepted: the session form merges the reviewed tip onto
-the moved main the way `--direct` does: git finds the merge base (nothing for the merge is read from `run.json`, which a session
-writes), the merge reads no attributes from a checkout, index or `core.attributesFile`, a conflict is refused `range-conflicts`, and the output carries
+the moved main the way `--direct` does: git finds the merge base, unless a derived base exists (the stacked-unit
+section below); `run.json`'s `base_sha`, which a session writes, is compared with that base and never used as one; the merge reads no attributes from a checkout, index or `core.attributesFile`, a conflict is refused `range-conflicts`, and the output carries
 `--direct`'s `main moved:` and `patch-id:` lines in place of `tree-identical`. An
 unmoved main behaves as before. "The cut" is `git merge-base main <tip>`.
 
@@ -251,7 +251,7 @@ cut": `notes.txt` (eight lines) on main, the branch rebased onto it and spelling
 |---|---|---|---|---|---|
 | MV1 | main gains `CHANGELOG.md` after the cut | accept | exit 0; one commit on the moved main, its tree `CHANGELOG.md`, `README.md`, `list.txt`, `title.txt` | the brief's rule 1; replaces L2 (a refusal of the tip behind main), which the brief retires | `test_accept__a_main_with_a_commit_the_tip_lacks_gains_one_commit_holding_both` (L2, rewritten) |
 | MV2 | as MV1 | accept | `run.json.accepted.sha` is the new main | the brief's rule 1; `session-state.py accept --head` called unchanged | `test_accept__a_moved_main_records_the_merged_commit_as_accepted` |
-| MV3 | main gains `CHANGELOG.md`; `run.json.base_sha` names the tip | accept | exit 0; the tree holds `CHANGELOG.md` and the session's files | the brief: "The session form passes no merge base: git finds it. Nothing for the merge is read from `run.json`" | `test_accept__a_moved_main_merge_ignores_the_base_run_json_names` |
+| MV3 | main gains `CHANGELOG.md`; `run.json.base_sha` names the tip | accept | `refused: base-mismatch:`, exit 2, nothing changed | the brief: "Nothing for the merge is read from `run.json`"; since the stacked-accept change a recorded base off a moved target with no derived base is refused | `test_accept__a_moved_main_merge_refuses_a_base_run_json_names_off_main` |
 | MV4 | notes at the cut; main spells out line 3, then commits `.gitattributes` naming a driver that always fails | accept | exit 0; `notes.txt` holds `line three` and `line six` | the brief's hotspot: the session form's merge takes `--direct`'s attributes-off flags (X15 for `--direct`) | `test_accept__a_moved_main_merge_runs_no_driver_the_main_checkout_names` |
 | MV5 | main adds `list.txt` with its own text | accept | `refused: range-conflicts:`, exit 2, nothing changed | the brief's rule 2; one refusal code for one cause, `--direct`'s | `test_accept__refused_range_conflicts_when_main_added_the_sessions_file_with_other_text` |
 | MV6 | notes at the cut; main rewrites line 6 | accept | `refused: range-conflicts:`, exit 2, nothing changed | the brief's rule 2: "the target changed the line the session changed" | `test_accept__refused_range_conflicts_when_main_changed_the_line_the_session_changed` |
@@ -259,7 +259,7 @@ cut": `notes.txt` (eight lines) on main, the branch rebased onto it and spelling
 | MV8 | main gains `CHANGELOG.md` and `NEWS.md` | accept | exit 0; `main moved: 2 commits since <cut>` | the brief: the session form prints what `--direct` prints | `test_accept__a_main_moved_two_commits_says_two_commits_since_the_cut` |
 | MV9 | as MV1 | accept | `patch-id: same` | the brief's rule 3 | `test_accept__a_moved_main_says_the_landed_diff_is_the_branchs` |
 | MV10 | as MV1 | accept | exit 0; no `tree-identical` anywhere in the output | the brief's rule 3: `tree-identical: NO` with exit 1 would fail every merging accept | `test_accept__a_moved_main_prints_no_tree_identical_line` |
-| MV11 | main commits the session's `title.txt` text identically, under its own subject | accept | exit 0; `patch-id: DIFFERENT` | the brief's rule 3 | `test_accept__says_the_patch_id_differs_when_main_already_made_one_of_the_sessions_edits` |
+| MV11 | main commits the session's `title.txt` text identically, with `NEWS.md`, under its own subject | accept | exit 0; `patch-id: DIFFERENT` | the brief's rule 3 | `test_accept__says_the_patch_id_differs_when_main_already_made_one_of_the_sessions_edits` |
 | MV12 | main at the cut | accept | no `main moved` and no `patch-id:` line; L1.5 still pins `tree-identical: yes` | the brief's rule 4: an unmoved main behaves exactly as before | `test_accept__prints_no_moved_main_line_when_main_has_not_moved` |
 | MV13 | main reset to a root commit: no commit in common with the tip | accept | nonzero; no `refused:` line; nothing changed; `accepted` unset | the brief's rule 5. **Assumed (Q1)**: not a refusal, since it is no conflict and the brief names no new code. **Assumed (Q2)**: nothing the snapshot reads changes | `test_accept__a_main_sharing_no_commit_with_the_tip_ends_nonzero_with_nothing_integrated` |
 | MV14 | main gains `CHANGELOG.md`; `README.md` edited uncommitted | accept | `refused: main-dirty:`, exit 2, nothing changed | the brief's goal: "every other preflight refusal stays" | `test_accept__a_moved_main_with_uncommitted_files_is_still_refused_main_dirty` |
@@ -575,3 +575,41 @@ Assumed (no answer in the contract):
   `ACCEPTED.json`.
 - Q4 — `run.json.accepted.sha` is printed only when it is 7–40 lowercase hex.
 - Q5 — a record over 4096 bytes is too long; exactly 4096 is read. Q6 — a FIFO is never waited on.
+
+## accept.sh · a stacked unit merges from the tip it was cut from, once that tip has landed
+
+    python3 skills/lead/scripts/test_accept.py StackedSessionTests StackedCrossCheckTests DirectStackedTests
+
+A stacked unit is cut from its predecessor's reviewed tip before that predecessor is accepted. Once the predecessor's
+squash is on the target, the target is no ancestor of the stacked unit's tip, and a merge from the cut puts the
+predecessor's changes on both sides. On a moved target the session form merges from the **derived base**: the newest
+commit of the tip's own history (the tip included, in `git log --topo-order`) whose tree is the tree of a commit the
+target gained, which is its **proving commit**. `run.json`'s `base_sha` is only compared with it, never used as a
+base: a disagreement is refused `base-mismatch` with nothing written. The direct form accepts a `--base` off the
+target when its tree is the tree of a commit the target gained, and merges from `--base` as before. "The cut" is
+`git merge-base <target> <tip>`.
+
+Fixture (`StackedCase`, `DirectStackedTests`): the predecessor P is the suite's branch's two commits (`title.txt`,
+`list.txt`), cut from main; it lands as a `commit-tree` of P's tip's tree parented on main, main fast-forwarded to it
+(`given_landed`). The unit's own commit rewrites `list.txt`, the file P added, so a merge from the cut conflicts.
+`given_session` now writes `base_sha` as main's merge base with the branch, the commit it was cut from.
+
+| # | Given | When | Then | Source | Test |
+|---|---|---|---|---|---|
+| SB1 | P landed as main's head; `base_sha` P's tip | accept | exit 0; the squash's parent is the landed commit and its tree the session tip's; one `base: ` line holding P's tip and the landed commit; `patch-id: same`; `main moved: 1 commit since <the cut>` | the base is derived from git; the output names the base used and its proving commit, counts from the cut and compares the patch-id from the base used | `test_accept__a_session_on_a_landed_predecessor_lands_its_own_tree_from_the_predecessors_tip` |
+| SB2 | SB1, then main gains `CHANGELOG.md` | accept | exit 0; main's names plus the session's own `list.txt` text; `patch-id: same`; `main moved: 2 commits since <the cut>` | the base is derived from git; the target's later commits are kept | `test_accept__a_session_on_a_landed_predecessor_keeps_a_later_main_commit` |
+| SB3 | P1 landed, then P2 (cut from P1's tip, rewriting `list.txt`) landed; the session on P2's tip, `base_sha` P2's tip | accept | exit 0; the `base: ` line holds P2's tip, not P1's; the squash's tree is the session tip's | "newest" is the first match in `git log --topo-order` from the tip | `test_accept__a_session_on_two_landed_predecessors_merges_from_the_newer` |
+| SB4 | main commits the session's `title.txt` identically; `base_sha` the cut | accept | `refused: base-mismatch:`, exit 2, nothing changed; stderr holds the derived commit and `base_sha` | the recorded base is only compared: a derived base it does not name is refused | `test_accept__a_derived_base_base_sha_does_not_name_is_refused_naming_both` |
+| SB5 | P never landed; main gains `CHANGELOG.md`; `base_sha` P's tip | accept | `refused: base-mismatch:`, exit 2, nothing changed; stderr says the earlier unit is accepted first | no derived base and a recorded base off the target is refused; the text names the route out | `test_accept__a_base_sha_off_main_with_no_landed_predecessor_is_refused_saying_it_lands_first` |
+| SB6 | main gains `CHANGELOG.md` and `base_sha` absent, 40 zeros, or an escape byte and `STAND-IN`; or SB1's stack with `base_sha` the first seven characters of P's tip | accept | each `refused: base-mismatch:`, exit 2, nothing changed; the `STAND-IN` string and the seven characters in neither stdout nor stderr | a recorded base missing or not a full commit id is refused before the comparison with a derived base and never printed; a full id naming no commit is no ancestor of the target | `test_accept__a_base_sha_missing_malformed_or_naming_no_commit_is_refused_and_never_printed` |
+| SB7 | SB1's stack, then main rewrites `list.txt` with other text | accept | `refused: range-conflicts:`, not `base-mismatch`, exit 2, nothing changed | a conflict in the session's own range is refused as before | `test_accept__a_session_on_a_landed_predecessor_still_refuses_a_conflict_in_its_own_range` |
+| SB8 | main at the cut; `run.json` has no `base_sha` | accept | exit 0; `tree-identical: yes`; no `base: ` line | an unmoved target reads no base and prints today's lines | `test_accept__an_unmoved_main_never_reads_base_sha` |
+| SB9 | main commits the session tip's `title.txt` and `list.txt` identically; `base_sha` the cut | accept | `refused: base-mismatch:`, exit 2, nothing changed; stderr holds main's commit | a derived base that is the tip itself means nothing is left to integrate: refused whatever `base_sha` says, naming the proving commit | `test_accept__a_session_whose_own_tree_main_already_has_is_refused_naming_that_commit` |
+| SB10 | main gains `CHANGELOG.md`; `base_sha` the cut | accept | exit 0; no `base: ` line; `main moved: 1 commit since <the cut>` | with no derived base and a recorded base on the target, the merge and the output are today's | `test_accept__a_session_cut_from_main_lands_as_today_with_no_base_line` |
+| SB11 | P landed as main's head; the build cut from P's tip; `--base` P's tip | `--direct` | exit 0; the squash's tree is the tip's; one `base: ` line holding `--base` and the landed commit; `main moved: 1 commit since <the cut>`; `patch-id: same`; `ACCEPTED.json`'s keys the unstacked build's, `base` `--base` | a `--base` off the target whose tree the target gained is accepted and merged from; `ACCEPTED.json` gains no key | `test_direct__a_build_on_a_landed_predecessor_lands_its_tree_from_its_base` |
+| SB12 | SB11, then main gains `CHANGELOG.md` | `--direct` | exit 0; main's names plus the build's own `list.txt` text; `patch-id: same` | as SB11 | `test_direct__a_build_on_a_landed_predecessor_keeps_a_later_main_commit` |
+| SB13 | `--base` P's tip; P never landed; main gains `CHANGELOG.md` | `--direct` | `refused: base-not-on-main:`, exit 2, nothing changed | no match keeps the refusal and its text | `test_direct__a_base_off_main_whose_tree_main_never_had_is_still_refused` |
+| SB14 | P landed; the build has two commits of its own on P's tip; `--base` the build's own first commit | `--direct` | `refused: base-not-on-main:`, exit 2, nothing changed | only a `--base` whose own tree the target gained is accepted: an older match would leave the build's first commit out of the range | `test_direct__a_base_after_the_landed_predecessor_is_still_refused` |
+
+Changed by this section: MV3 (a recorded base off a moved main is now refused, the same purpose: a session cannot
+choose what the merge drops) and MV11's fixture (main commits `NEWS.md` with the title, so no tree matches).

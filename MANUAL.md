@@ -202,7 +202,10 @@ To accept finished work, run the line the Lead hands you, the first form for a R
 and the second for a direct build, with the full id of the reviewed tip; `-S` signs the squash. It
 prints the worktree teardown, which is yours to run. If `main`, or the project branch below, gained commits
 after the work was started, the line merges the work onto it as it is now. If both changed the same lines, it stops
-and changes nothing. Its `gated:` line says whether a record file, saved in the same folder as
+and changes nothing. Work built on earlier work that was still waiting lands only its own changes when it is
+accepted after the earlier work. When the line cannot tell what the work was built from, which can happen when other
+work landed in the middle of such a chain, it stops and changes nothing. Its `gated:` line says whether a record
+file, saved in the same folder as
 the commit message file, names exactly that merged result with every check it lists passing. The
 Lead writes that record when it gates the merge, and tells you when one it did not write is there.
 `gated: NO` is not an error. It means no such record covers that result, and the accept still

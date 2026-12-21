@@ -96,7 +96,10 @@ a later step of yours; no accept does it.
 move the same way, and everything in this paragraph applies to it, with the branch's name where this says `main`. The
 accept line then merges the session's work onto the newer `main` and lands it as one commit; it
 does not refuse. If the two changed the same lines, it stops with nothing changed and says the
-two conflict. It also prints how many commits `main` gained and a line that starts `gated:`.
+two conflict. Work built on earlier work that was still waiting lands only its own changes when it is accepted after
+the earlier work. When the line cannot tell what the work was built from, which can happen when other work landed in
+the middle of such a chain, it stops with nothing changed. It also prints how many commits `main` gained and a line
+that starts `gated:`.
 `gated: yes` means a record file, saved in the same folder as the commit message file, names
 exactly the merged result that landed, and every check it lists passed. The script does not check
 who wrote that record or whether it lists every check the project has. The Lead writes it, and

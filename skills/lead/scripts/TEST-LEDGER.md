@@ -152,3 +152,43 @@ All thirteen are killed. 080U-3's round-1 miss was a cross-file interaction: wit
 launcher read no declaration and its check never ran. A held-out example found that a projects root reached through a
 link refused every declaration under it; PB-O14 is the regression test, red on the unfixed join and green after.
 Three of three rounds.
+
+## 082 · a stacked unit merges from the tip it was cut from (`accept.sh`)
+
+Run: `python3 skills/lead/scripts/test_accept.py`, each kill scoped to the classes its predicted tests are in. Rows in
+`BEHAVIORS.md`, SB1–SB14, with MV3, MV11 and PB-A39. One mutation at a time, a literal replacement checked against its
+anchor, the scoped suite run, and the file restored from the commit; `git status` was clean after each.
+
+The fixture change came first: `given_session` writes `base_sha`, the commit the branch was cut from; the whole file
+stayed green with no test added. Red at the spec commit: SB1–SB6, SB9, SB11, SB12 and the rewritten MV3, each on its
+assertion. Green at red, so each owed a kill: SB7, SB8, SB10, SB13, MV11 (its fixture changed), PB-A39 (unedited: its
+project branch already holds `NEWS.md`, so its tree matches none of the session's).
+
+| # | mutation | predicted | observed | verdict |
+|---|---|---|---|---|
+| 082-1 | the derivation finds nothing | SB1, SB2, SB3, SB4, SB7, SB9, SB11, SB12 | the same | KILLED |
+| 082-2 | the oldest match wins | SB3 | SB3 | KILLED |
+| 082-3 | a derived base is used whatever `base_sha` says | SB4 | SB4 | KILLED |
+| 082-4 | no derived base and `base_sha` off the target merges as before | SB5, MV3, SB6 (40 zeros) | the same | KILLED |
+| 082-5 | `base_sha` is not held to `COMMIT_FORM` | SB6 (the escape string, the seven characters) | the same | KILLED |
+| 082-6 | the cross-check also runs on an unmoved target | SB8 | SB8 | KILLED |
+| 082-7 | the session's merge gets no `--merge-base` | SB1, SB2, SB3 | the same | KILLED |
+| 082-8 | the patch-id compares from the cut | SB1, SB2 | the same | KILLED |
+| 082-9 | no `base: ` line, in either form | SB1, SB3, SB11 | the same | KILLED |
+| 082-10 | a `base: ` line when no base was derived | SB10 | SB10 | KILLED |
+| 082-11 | the direct form refuses every `--base` off the target | SB11, SB12 | the same | KILLED |
+| 082-12 | the direct form takes any `--base` off the target | SB13, X8 | the same | KILLED |
+| 082-13 | the tip is not a candidate | SB9 | SB9 | KILLED |
+| 082-14 | the no-shared-commit check runs after the cross-check | MV13 | MV13 | KILLED |
+| 082-15 | `patch-id` always prints `same` | MV11, PB-A39 | the same | KILLED |
+| 082-16 | the direct form takes an off-target `--base` an older commit of its history matches | SB14 | SB14 | KILLED |
+
+No wrong prediction. 082-3 does not redden SB9: the tip-is-the-base refusal is its own check, before the comparison
+with `base_sha`. 082-5 reddens SB6 on its print assertion: nothing resolves `base_sha`, so without the shape check the
+seven characters are refused by the comparison and the escape string by the ancestor check, each text printing the
+value.
+
+The review found the direct form's own-tree clause unpinned (no test failed under 082-16); SB14 was added, written
+after the code, so it owed 082-16. Every kill was then run again on the fixed commit: each observed set as above, but
+082-12 also reddens SB14, whose case it covers; its prediction was written before SB14 existed. Every new test is
+killed.

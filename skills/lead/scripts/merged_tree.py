@@ -9,7 +9,8 @@ it never requires one and never decides what to integrate from it.
         the main clone's checked-out commit, there with the merge-tree call and attribute flags accept.sh uses, and
         checks the merged tree out. Give it the accept line's --onto.
         Nothing is written in the main clone. Prints `tree <id>`, `onto <id>`, `tip <id>`. A direct build passes its
-        --merge-base; a session passes none, and git finds it. On a conflict it names the files and leaves no folder.
+        --merge-base; a session passes one only when it is a stacked unit, its base the tip it was cut from, and
+        otherwise none, and git finds it. On a conflict it names the files and leaves no folder.
 
     merged_tree.py record --path=<file> --tree=<id> --onto=<id> --tip=<id> (--gate=<name> --verdict=pass|fail|not-run
                           --line=<text> --log=<absolute path> [--reason=<text>])...

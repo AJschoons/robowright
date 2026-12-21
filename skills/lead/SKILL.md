@@ -721,6 +721,25 @@ the same route:
    records the session accepted at that commit. Its roster row then reads `accepted <id>` with no `onto`: the
    session's own folder holds no accept record.
 
+**Stacked units.** A unit cut from another unit's reviewed tip lands only its own changes once that predecessor is
+accepted: on a moved target, accept merges from the newest commit of the tip's history whose tree the target gained,
+and prints a `base: ` line naming that commit and the target commit that holds its tree. `run.json` `base_sha` is only
+compared with it. So a batch accepts each stack's units in order, before any unit cut from the target itself. A
+disagreement refuses `base-mismatch` and writes nothing, in one of four cases:
+
+- `base_sha` is missing or not a full commit id: the base cannot be checked.
+- A base was derived that `base_sha` does not name: another unit landed mid-stack, or a target commit carries exactly
+  the tree of one of the session's commits.
+- No base was derived and `base_sha` is not on the target: the predecessor has not landed. Accept it first, then this
+  session.
+- The derived base is the tip itself: the target already holds the session's tree. Before anything else, check whether
+  the commit the refusal names is this session's own landing.
+
+For the first two, and for the third when the predecessor is already accepted, carry the session over by the numbered
+route above, with one change to step 1: pick only the session's own commits, those after the tip its brief says it
+was cut from, `<that tip>..<the session's tip>`. In the second case that tip is the one `base_sha` names when the
+brief agrees, not the commit git derived.
+
 **Gating the merge is your call**, or a recommendation the Worker made in `HANDBACK.md`, where it made one. Nothing requires
 it for a unit: accept never refuses a missing, stale or failing record, and says only whether one gates what landed.
 To gate it, before you hand over the line:
@@ -729,7 +748,10 @@ To gate it, before you hand over the line:
    under $TMPDIR>`, plus `--merge-base=<base>` for a direct build and the line's own `--onto=<branch>` when it carries
    one: without it `prepare` merges onto the main clone's checked-out branch, and a record of that tree reads
    `gated: NO` on an accept onto another branch. It prints `tree`, `onto` and `tip` ids and leaves
-   the merged tree checked out in that folder; on a conflict it names the files and leaves no folder.
+   the merged tree checked out in that folder; on a conflict it names the files and leaves no folder. For a stacked
+   unit, run it after the predecessor's accept, with `--merge-base=<the tip the unit was cut from>`. Prepared before
+   that accept, the record names another target and accept prints `gated: NO`. Without the option, `prepare` stops on
+   a conflict where the unit rewrote its predecessor's lines, though the accept merges cleanly.
 2. Run every gate (`~/.claude/skills/worker/PROJECT-HOOK.md` → the `accept` row) in that folder, as the project hook says, from your
    own sandbox, never the Owner's shell. A gate you cannot run from a scratch checkout, because it needs a device or a sandbox-excluded command, is
    recorded `not-run` with the reason.
