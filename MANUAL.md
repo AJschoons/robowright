@@ -219,12 +219,12 @@ text like any other. After the last unit, with `project_report` on, the Lead sta
 in report mode, which writes `<project_dir>/REPORT.md`.
 
 A project can collect its work on a **project branch** before any of it reaches `main`. Some teams call this an epic branch or an integration branch.
-You pick its name and tell the Planner, who writes it as `base` on the repository's entry in the project's
-`robowright.json`. The branch must already exist in that repository, under a name git accepts, or no role will
-start on the project until it is fixed. The Lead's accept line then carries `--onto=<that branch>`: the work lands on that branch, and `main` stays where it was. The line
-must match the project's `robowright.json`. If it names another branch, or no branch when the project names one, the
-accept refuses with `onto-mismatch` and changes nothing. Landing the project branch on `main` is a later step of
-yours; no accept does it.
+You pick its name and tell the Planner, who gives you the line that creates it, then writes the name as `base` on the
+repository's entry in the project's `robowright.json`. The branch must exist in that repository, or no role will start
+on the project until it is fixed. Its name is one git accepts, in printable ASCII, at most 255 bytes, with no `@{` and
+no leading `-`. The Lead's accept line then carries `--onto=<that branch>`: the work lands on that branch, and `main`
+stays where it was. The line must match the project's `robowright.json`. If it names another branch, or no branch when the project names one, the
+accept refuses with `onto-mismatch` and changes nothing.
 
 Read the line before you run it. A line a Worker or a direct build wrote is session text: compose it
 yourself from the build's base, `git rev-parse` of the reviewed tip in your main clone and the hook's
@@ -240,6 +240,15 @@ write](SECURITY.md#values-a-session-can-write) says why.
 # The Lead starts this Explainer
 /explainer report <project>
 ```
+
+When a project with a project branch is finished, the Lead asks how that branch should go onto `main`, then gives you one
+line to run. As one squash, `main` gains a single commit. As the whole branch, `main` gains the branch's own commits,
+plus one merge commit if `main` has commits the branch does not. The line stops and changes nothing unless a record says
+that every check the line lists passed on exactly what would land. It also stops when the two branches conflict, when the project
+branch moved since the line was written, when `main` moved since the checks ran, or when the checkout that has `main`
+checked out has uncommitted or untracked files. A conflict is yours to resolve on the project branch, in whatever way
+you like. Tell the Lead once the line has run: it takes the branch's name out of the project's settings, and once it says
+that is done, you delete the branch with the line the land printed.
 
 Depth: [`skills/lead/SKILL.md` → What already exists](skills/lead/SKILL.md#what-already-exists--use-it-do-not-rebuild-it),
 and [`skills/explainer/SKILL.md` → Mode: report](skills/explainer/SKILL.md#mode-report).

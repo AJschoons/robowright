@@ -427,5 +427,139 @@ class PrepareOntoGatedTests(PrepareOntoCase):
         self.assertTrue(self.the_gated_line(accept_out, accept_err).startswith("gated: NO"), accept_out)
 
 
+# ------------------------------------------------------------------ gated --gates, and the tree a land takes (LD rows)
+
+
+class GatedGateListCase(RecordCase):
+    """A record written as JSON by the test, and `gated` asked of it with the ids it names."""
+
+    def entry(self, name, verdict="pass"):
+        """One gate as the record lists it; a not-run carries its reason."""
+        gate = {"name": name, "verdict": verdict, "line": f"{name}: Ran 3 tests, OK", "log": self.log(name)}
+        return dict(gate, reason="the scratch checkout reaches no device") if verdict == "not-run" else gate
+
+    def given_record(self, *gates):
+        """A record of TREE, ONTO and TIP holding `gates`, each a passing gate's name or a whole entry."""
+        self.path.write_text(json.dumps({"tree": TREE, "onto": ONTO, "tip": TIP, "at": "2026-01-02T03:04:05+00:00",
+                                         "gates": [self.entry(g) if isinstance(g, str) else g for g in gates]}) + "\n")
+
+    def gated(self, gates=None, tree=TREE, onto=ONTO, tip=TIP):
+        """What `gated` prints for the record, with --gates=<gates> unless None."""
+        options = [] if gates is None else [f"--gates={gates}"]
+        done = subprocess.run([sys.executable, str(MERGED_TREE), "gated", f"--path={self.path}", f"--tree={tree}",
+                               f"--onto={onto}", f"--tip={tip}", *options], capture_output=True, text=True,
+                              env=dict(os.environ, HOME=str(self.home)), cwd=self.tmp.name, timeout=60)
+        return done.stdout
+
+
+class GatedGateListTests(GatedGateListCase):
+    """LD49 to LD53 · with --gates, `yes` needs the record to hold exactly those gates, once each, all passing."""
+
+    def test_gated__a_record_holding_exactly_the_listed_gates_prints_yes_in_any_order(self):
+        """LD49 a record of build then suite prints yes for --gates=build,suite and for suite,build — a land over a good record is refused for the order the Lead ran the gates in."""
+        self.given_record("build", "suite")
+        for gates in ("build,suite", "suite,build"):
+            with self.subTest(gates=gates):
+                self.assertEqual(self.gated(gates), "yes\n")
+
+    def test_gated__a_record_missing_a_listed_gate_or_holding_another_or_one_twice_prints_no(self):
+        """LD50 for --gates=build,suite a record of build alone, of build, suite and sweep, of build, suite and suite, and of build twice each print no — a gate the line names never ran, or the record is not the list the Owner read."""
+        for gates in (("build",), ("build", "suite", "sweep"), ("build", "suite", "suite"), ("build", "build")):
+            with self.subTest(record=gates):
+                self.given_record(*gates)
+                self.assertEqual(self.gated("build,suite"), "no\n")
+
+    def test_gated__the_listed_gates_do_not_stand_in_for_a_pass_or_the_ids(self):
+        """LD51 with both listed gates in the record: suite failed, suite not run, or another tree, target or tip prints no — naming the gates lets a failed one, or a run on another tree, through."""
+        for verdict in ("fail", "not-run"):
+            with self.subTest(suite=verdict):
+                self.given_record("build", self.entry("suite", verdict))
+                self.assertEqual(self.gated("build,suite"), "no\n")
+        self.given_record("build", "suite")
+        for key in ("tree", "onto", "tip"):
+            with self.subTest(another=key):
+                self.assertEqual(self.gated("build,suite", **{key: "d4" * 20}), "no\n")
+
+    def test_gated__a_gate_list_out_of_shape_prints_no(self):
+        """LD52 over a record of build alone, an empty --gates, build twice, nine names, a capital, an empty name, a newline and 41 characters each print no — a list of repeats reads as the one gate that ran, or the command fails with nothing for accept to read."""
+        self.given_record("build")
+        for case, gates in (("empty", ""), ("build twice", "build,build"), ("nine names", "build,g2,g3,g4,g5,g6,g7,g8,g9"),
+                            ("a capital", "Build"), ("an empty name", "build,"), ("a newline", "build\n"),
+                            ("41 characters", "a" * 41)):
+            with self.subTest(gates=case):
+                self.assertEqual(self.gated(gates), "no\n")
+
+    def test_gated__takes_eight_names_one_of_them_forty_characters_long(self):
+        """LD53 eight distinct names, one of 40 characters, over a record holding them prints yes — the list allows less than the record does, and a project with eight gates can never land."""
+        names = ("g1", "g2", "g3", "g4", "g5", "g6", "g7", "a" * 40)
+        self.given_record(*names)
+        self.assertEqual(self.gated(",".join(names)), "yes\n")
+
+
+class GatedAsTodayTests(GatedGateListCase):
+    """LD54, LD55 · without --gates no list is asked of a record: a unit's accept names none."""
+
+    def test_gated__without_a_gate_list_any_passing_record_still_prints_yes(self):
+        """LD54 with no --gates, a record of one passing gate and one repeating a name print yes, and one with a failed gate no — a unit's accept starts to read not gated over records it reads as gated now."""
+        for case, gates, printed in (("one gate", ("build",), "yes\n"), ("a repeated name", ("build", "build"), "yes\n"),
+                                     ("a failed gate", ("build", self.entry("suite", "fail")), "no\n")):
+            with self.subTest(record=case):
+                self.given_record(*gates)
+                self.assertEqual(self.gated(), printed)
+
+    def test_record__still_writes_a_gate_named_twice(self):
+        """LD55 `record` given build twice writes both, exit 0 — the check a land needs is put on the writer, and a record the Lead can write now is refused."""
+        code, _, err = self.record(self.gate("build"), self.gate("build", line="Ran 4 tests, OK"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual([g["name"] for g in self.written()["gates"]], ["build", "build"])
+
+
+class PreparedLandTests(PrepareCase, test_accept.LandCase):
+    """LD56 · the Lead's steps for a land, in order: prepare onto main, record the gates, and the Owner's line."""
+
+    def merged_tree(self, *args):
+        """merged_tree.py with `args`, which must succeed; returns its stdout."""
+        done = subprocess.run([sys.executable, str(MERGED_TREE), *args], capture_output=True, text=True, env=self.env(),
+                              cwd=self.tmp.name, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def given_both_sides_edited_past_a_merge_driver(self):
+        """notes.txt edited on both sides, line 6 on the project branch and line 3 on main, and a .gitattributes on main
+        naming the binary merge driver for it."""
+        (self.main / "notes.txt").write_text(test_accept.NOTES)
+        self.git(self.main, "add", "notes.txt")
+        self.git(self.main, "commit", "-q", "-m", "notes: eight lines")
+        self.git(self.main, "switch", "-q", PROJECT_BRANCH)
+        self.git(self.main, "rebase", "-q", "main")
+        (self.main / "notes.txt").write_text(test_accept.NOTES.replace("line 6\n", "line six\n"))
+        self.git(self.main, "commit", "-q", "-am", "notes: spell out six")
+        self.git(self.main, "switch", "-q", "main")
+        (self.main / "notes.txt").write_text(test_accept.NOTES.replace("line 3\n", "line three\n"))
+        self.git(self.main, "commit", "-q", "-am", "notes: spell out three")
+        (self.main / ".gitattributes").write_text("notes.txt merge=binary\n")
+        self.git(self.main, "add", ".gitattributes")
+        self.git(self.main, "commit", "-q", "-m", "attributes: a merge driver for notes")
+        self.project_tip = self.rev(PROJECT_BRANCH)
+
+    def test_land__lands_the_tree_prepare_checked_out_past_a_merge_driver(self):
+        """LD56 prepare --onto=main for the project branch's tip, record its ids with build and suite, then land: exit 0, and main's tree is the one prepare printed, both edits in it — the land merges under attributes prepare does not read, so it conflicts, or no record can ever gate it."""
+        self.given_both_sides_edited_past_a_merge_driver()
+        printed = self.merged_tree("prepare", f"--repo={self.main}", f"--tip={self.project_tip}", f"--into={self.into}",
+                                   "--onto=main")
+        ids = dict(line.split(" ", 1) for line in printed.splitlines())
+        self.merged_tree("record", f"--path={self.records / 'MERGED-TREE.json'}", f"--tree={ids['tree']}",
+                         f"--onto={ids['onto']}", f"--tip={ids['tip']}",
+                         "--gate=build", "--verdict=pass", "--line=build: OK", f"--log={self.root / 'logs' / 'build.log'}",
+                         "--gate=suite", "--verdict=pass", "--line=suite: OK", f"--log={self.root / 'logs' / 'suite.log'}")
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.git(self.main, "rev-parse", "main^{tree}"), ids["tree"])
+        self.assertEqual((self.main / "notes.txt").read_text(),
+                         "line 1\nline 2\nline three\nline 4\nline 5\nline six\nline 7\nline 8\n")
+
+
 if __name__ == "__main__":
     unittest.main()

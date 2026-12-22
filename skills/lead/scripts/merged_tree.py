@@ -2,7 +2,7 @@
 """
 merged_tree — the scratch checkout of the tree a merging accept lands, and the Lead's record of the hook's gates run
 on it. accept.sh reads that record, MERGED-TREE.json beside the squash message, and says whether it gates the merge;
-it never requires one and never decides what to integrate from it.
+an accept never requires one and never decides what to integrate from it; a land refuses without one.
 
     merged_tree.py prepare --repo=<main clone> --tip=<commit> --into=<new folder> [--merge-base=<commit>] [--onto=<branch>]
         Clones the main clone into <new folder>, which must not exist, merges <tip> onto the branch --onto names, else
@@ -18,9 +18,10 @@ it never requires one and never decides what to integrate from it.
         and --reason belong to the --gate before them; --reason only, and always, with not-run. Nothing is written
         when any value is out of shape (record_problem below) or the record would pass owner_git.read_entry's limit.
 
-    merged_tree.py gated --path=<file> --tree=<id> --onto=<id> --tip=<id>
+    merged_tree.py gated --path=<file> --tree=<id> --onto=<id> --tip=<id> [--gates=<name>,<name>...]
         `yes` when the record at <file> names that tree, target and tip, holds to its shape, and every gate in it
-        passed; else `no`. Read through owner_git.read_entry: no link followed, no FIFO waited on. It prints nothing
+        passed, and with --gates only when it holds each gate listed once and no other, in any order; else `no`, as for
+        a --gates that is not one to eight distinct gate names. Read through owner_git.read_entry: no link followed, no FIFO waited on. It prints nothing
         the record holds.
 
 The gates themselves never run here: the Lead runs each in the checkout, as the project hook says.
@@ -53,7 +54,8 @@ CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 USAGE = ("usage: merged_tree.py prepare --repo=<main clone> --tip=<commit> --into=<new folder> [--merge-base=<commit>]"
          " [--onto=<branch>]"
          " | record --path=<file> --tree=<id> --onto=<id> --tip=<id> (--gate=<name> --verdict=<v> --line=<text>"
-         " --log=<path> [--reason=<text>])... | gated --path=<file> --tree=<id> --onto=<id> --tip=<id>")
+         " --log=<path> [--reason=<text>])... | gated --path=<file> --tree=<id> --onto=<id> --tip=<id>"
+         " [--gates=<name>,<name>...]")
 
 
 class Failed(Exception):
@@ -73,6 +75,17 @@ def is_clean_path(value: str) -> bool:
     return value.startswith("/") and not any(part in ("", ".", "..") for part in value.split("/")[1:])
 
 
+def is_gate_name(value) -> bool:
+    return isinstance(value, str) and len(value) <= NAME_LIMIT and GATE_NAME.fullmatch(value) is not None
+
+
+def gate_list(value: str):
+    """The names a comma-joined --gates holds, or None unless they are one to GATES_LIMIT distinct gate names."""
+    names = value.split(",")
+    is_shaped = len(names) <= GATES_LIMIT and len(set(names)) == len(names) and all(map(is_gate_name, names))
+    return names if is_shaped else None
+
+
 def gate_problem(gate) -> str:
     """The field of one gate entry that is out of shape, or ''."""
     if not isinstance(gate, dict):
@@ -80,7 +93,7 @@ def gate_problem(gate) -> str:
     has_reason = "reason" in gate
     if set(gate) - {"reason"} != GATE_KEYS:
         return "gates"
-    if not (isinstance(gate["name"], str) and len(gate["name"]) <= NAME_LIMIT and GATE_NAME.fullmatch(gate["name"])):
+    if not is_gate_name(gate["name"]):
         return "name"
     if gate["verdict"] not in VERDICTS:
         return "verdict"
@@ -227,22 +240,26 @@ def record(args) -> int:
     return 0
 
 
-def is_gated(path: str, tree: str, onto: str, tip: str) -> bool:
+def is_gated(path: str, tree: str, onto: str, tip: str, names) -> bool:
+    """`names`, when not None, are the gates the record must hold, each once, and no other."""
     data = owner_git.read_entry(path)
     try:
         entry = json.loads(data.decode("utf-8")) if data is not None else None
     except (ValueError, RecursionError):
         return False
     return (not record_problem(entry) and (entry["tree"], entry["onto"], entry["tip"]) == (tree, onto, tip)
-            and all(gate["verdict"] == "pass" for gate in entry["gates"]))
+            and all(gate["verdict"] == "pass" for gate in entry["gates"])
+            and (names is None or sorted(gate["name"] for gate in entry["gates"]) == sorted(names)))
 
 
 def gated(args) -> int:
-    found = options(args, {"path", "tree", "onto", "tip"})
+    found = options(args, {"path", "tree", "onto", "tip", "gates"})
     if "path" not in found:
         raise Failed(USAGE)
     ids = [commit_option(found, key) for key in ("tree", "onto", "tip")]
-    print("yes" if is_gated(found["path"], *ids) else "no")
+    names = gate_list(found["gates"]) if "gates" in found else None
+    is_list_refused = "gates" in found and names is None
+    print("yes" if not is_list_refused and is_gated(found["path"], *ids, names) else "no")
     return 0
 
 

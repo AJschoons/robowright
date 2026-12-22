@@ -89,8 +89,23 @@ work is accepted onto that branch, not onto `main`. The line the Lead hands you 
 change. A line whose `--onto` does
 not match the project's `robowright.json`, or that has none when the project names a branch, stops with
 `onto-mismatch` and changes nothing. If that branch is checked out somewhere with uncommitted or untracked files, the accept stops
-and changes nothing (`main-dirty` for your main checkout, `onto-dirty` for another worktree). Landing the branch on `main` is
-a later step of yours; no accept does it.
+and changes nothing (`main-dirty` for your main checkout, `onto-dirty` for another worktree).
+
+You create that branch yourself, with a line you are handed at the start. When the project is finished, the Lead asks how
+the branch should go onto `main`, and gives you one line to run:
+
+- **as one squash**: `main` gains a single commit;
+- **as the whole branch**: `main` gains the branch's own commits, plus one merge commit if `main` has commits the branch does not.
+
+The line stops and changes nothing:
+
+- unless a record says that every check the line lists passed on exactly what would land;
+- when the two branches conflict, which is yours to resolve on the project branch, in whatever way you like;
+- when the project branch moved since the line was written, or `main` moved since the checks ran;
+- when the checkout that has `main` checked out has uncommitted or untracked files.
+
+Tell the Lead once the line has run: it takes the branch's name out of the project's settings. Once it says that is done,
+delete the branch with the line the land printed.
 
 **When `main` moved before you accept.** Other work may land on `main` while a session runs. A project branch can
 move the same way, and everything in this paragraph applies to it, with the branch's name where this says `main`. The
@@ -123,6 +138,7 @@ accept if you want the merged result checked first.
 | Each brief | `BRIEF.md`: units, acceptance checks, the one-way doors that stop the session, what is out of scope, and the budget | Whether this is the contract you want executed unattended, and what it may cost | `BRIEF.md` and `run.json` in the session directory |
 | Mid-session, rarely | One message from the Lead: the options, what each costs downstream, and its recommendation | A decision on your floor (see below), or every stop if you chose `owner` delegation | `LEDGER.md` and `DECISIONS.md`, in your words |
 | A session finishes | The owner brief and the decision review | Whether you agree with what was decided on your behalf, then whether the work is good | Accepted, rejected, or a feedback brief |
+| A project with a project branch is finished | The Lead's question, then one line to run | Whether the branch goes onto `main` as one squash or whole | `PROJECT.md` |
 | The last unit is accepted | `REPORT.md` | Whether it is accurate, and whether anyone else should read it | Published with your approval, or not at all |
 
 ## Who holds the work

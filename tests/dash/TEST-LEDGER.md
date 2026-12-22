@@ -1097,3 +1097,36 @@ change. One scoped run of `ProjectBranchLanding` and `ProjectBranchLabel` per ro
 
 No wrong prediction; no tests deleted. The escape of the awaiting-acceptance line (L3) was red on the first full run:
 the count was interpolated without `e()`, and the fix added it.
+
+## LD · a land record says a project branch's builds landed (`land_record`, `landings_of`, `has_landed`)
+
+Run over `LandRecordCounts`, `LandRecordReading` and `LandRecordServed`, but LD-D15 over `LandRecordReading` alone and
+LD-D6′ over `LandRecordCounts` alone. Rows in `BEHAVIORS.md`, LD1–LD42. Each mutation is
+one or more literal replacements checked against their anchors, in its own scratch copy, and every prediction was written
+before the run.
+
+Red before the change, each on its assertion: LD1, LD5, LD6, LD9, LD21, LD22, LD34, LD36, LD37 and LD40–LD42. LD38 and LD39
+were red only because the build did not read `complete`, so neither had shown it can see a leak: each owed a kill for that.
+The other 28 were green, so each owed a kill.
+
+| # | mutation | predicted | observed | verdict |
+|---|---|---|---|---|
+| LD-D1 | any recorded commit has landed | LD2–LD4, LD7, LD8, LD12, LD16–LD20, LD23–LD33, LD35, LD41, LD42 | the same | KILLED |
+| LD-D2 | git is not asked where the land's commit is | LD3, LD7, LD12 | the same | KILLED |
+| LD-D3 | the record's list is not asked for the build's commit | LD4, LD35, LD42 | the same | KILLED |
+| LD-D4 | the land is looked for in every repository, and records are read from every project | LD7, LD8 | the same | KILLED |
+| LD-D5 | the held branch's change and the veto go unchecked, the land is looked for on `main` whatever is declared, and a launched session's records count | LD10, LD11, LD12, LD15 | the same | KILLED |
+| LD-D6 | where a land record lists the build it alone decides, and `run.json.accepted` is not read | LD13, LD14 | LD14 | LD13 SURVIVED |
+| LD-D7 | the record is read as any file is | LD16–LD20 | the same | KILLED |
+| LD-D8 | bad JSON is not caught | LD23, LD24, LD34 | the same | KILLED |
+| LD-D9 | neither the containers nor the folder's name is checked | LD25, LD30–LD33 | the same | KILLED |
+| LD-D10 | any text is an id | LD26, LD28 | the same | KILLED |
+| LD-D11 | an id's type is not checked, and no count of records stops the read | LD27, LD29, LD35 | the same | KILLED |
+| LD-D12 | a folder without a record uses up one of the fifty | LD36, LD37 | the same | KILLED |
+| LD-D13 | a hard link is taken | LD17 | LD17 | KILLED |
+| LD-D14 | a build verified once is held whatever its record says next | LD42 | LD42 | KILLED |
+| LD-D15 | a record's `from` is shown in the page's foot and in the feed | LD38, LD39 | the same, each on the marker | KILLED |
+| LD-D6′ | LD-D6 again, after LD13's fix | LD13, LD14 | the same | KILLED |
+
+LD13 first passed for a second reason: the build was cut from the project branch, so its own tree was in that branch's
+history, and the tree alone reads as landed. It is now cut from `main`.

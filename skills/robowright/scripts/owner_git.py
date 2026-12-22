@@ -38,6 +38,7 @@ name may hold one.
                                    folder name's group; an empty line for a session in no project
     owner_git.py onto <name>       exit 0 when <name> passes the branch-name check and a configured repository has
                                    refs/heads/<name>; else `refused: onto-invalid` or `refused: onto-missing`, exit 2
+    owner_git.py from <name>       exit 0 when <name> passes the branch-name check, else `refused: from-invalid`, exit 2
     owner_git.py show              stdin to stdout with every C0, DEL and C1 control but tab and newline dropped
 """
 
@@ -647,6 +648,12 @@ def main(args) -> int:
                              f"robowright.json names has a branch {args[1]}\n")
             return EXIT_REFUSED
         return 0
+    if len(args) == 2 and args[0] == "from":
+        problem = branch_name_problem(args[1])
+        if problem is not None:
+            emit(sys.stderr, f"refused: from-invalid: --from {shown(json.dumps(args[1]))} is {problem}\n")
+            return EXIT_REFUSED
+        return 0
     if len(args) == 3 and args[0] == "session-base":
         try:
             base = session_base(args[1], args[2])
@@ -670,7 +677,7 @@ def main(args) -> int:
         return 0
     print("usage: owner_git.py worktree <path> | owner_git.py branch <name> | owner_git.py attributes <repo> | owner_git.py attr-source | "
           "owner_git.py flags <repo> | owner_git.py declared-base <project_dir> <repo> | owner_git.py session-base <session_dir> <repo> | "
-          "owner_git.py onto <name> | owner_git.py show", file=sys.stderr)
+          "owner_git.py onto <name> | owner_git.py from <name> | owner_git.py show", file=sys.stderr)
     return 1
 
 

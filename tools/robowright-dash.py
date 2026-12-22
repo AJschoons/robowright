@@ -73,6 +73,9 @@ UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 BRANCH_SLUG = re.compile(r"[A-Za-z0-9]+([._-][A-Za-z0-9]+)*(?<!\.lock)")
 # A direct build's accept record, in the project folder's prs/<slug>/, and the commit id it must name.
 ACCEPT_RECORD = "ACCEPTED.json"
+# A project branch's land record, in the project folder's prs/<slug>/, and how many of them are read for one project.
+LAND_RECORD = "LANDED.json"
+LAND_RECORDS_READ = 50
 FULL_COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # The id a branch verified gone from every trusted repository is held under: a deleted branch does not come back.
 GONE = "gone"
@@ -740,6 +743,45 @@ def recorded_accept(session: dict) -> str | None:
     return sha if isinstance(sha, str) and FULL_COMMIT_ID.fullmatch(sha) else None
 
 
+def land_record(path: str) -> tuple | None:
+    """(the commit a land put on its target, the commits it carried there) from the LANDED.json at `path`, which
+    `accept.sh --land` writes and a session can replace; None when it is refused, unreadable or out of shape."""
+    try:
+        record = json.loads(OWNER_GIT.read_unlinked(path))
+    except (OSError, ValueError, RecursionError, OWNER_GIT.Unreadable):
+        return None
+    sha, commits = (record.get("sha"), record.get("commits")) if isinstance(record, dict) else (None, None)
+    if not isinstance(commits, list):
+        return None
+    is_in_shape = all(isinstance(commit, str) and FULL_COMMIT_ID.fullmatch(commit) for commit in [sha, *commits])
+    return (sha, commits) if is_in_shape else None
+
+
+def landings_of(project: str, sha: str) -> list:
+    """The commits `project`'s land records say carried `sha` onto a target, from the first LAND_RECORDS_READ folders of
+    prs/, by name, that hold a record. The record is session-writable: the caller asks git where each commit is."""
+    prs = os.path.join(os.path.realpath(PROJECTS_ROOT), project, "prs")
+    try:
+        names = sorted(name for name in os.listdir(prs) if BRANCH_SLUG.fullmatch(name))
+    except OSError:
+        return []
+    paths = (os.path.join(prs, name, LAND_RECORD) for name in names)
+    records = map(land_record, itertools.islice(filter(os.path.lexists, paths), LAND_RECORDS_READ))
+    return [record[0] for record in records if record is not None and sha in record[1]]
+
+
+def is_on(repo: str, sha: str, branch: str) -> bool:
+    return git(repo, "merge-base", "--is-ancestor", "--end-of-options", sha, branch) is not None
+
+
+def has_landed(repo: str, sha: str, trusted: list, project: str) -> bool:
+    """`repo`'s main holds commit `sha`, or the commit of a land of `project`'s that carried it: a squash land leaves the
+    commits it carried out of main's history. Git confirms the land's commit, never that the land carried `sha`: a
+    session that writes both records can make its own build read as landed."""
+    main = default_branch(repo, repo, trusted, project)
+    return is_on(repo, sha, main) or any(is_on(repo, landed, main) for landed in landings_of(project, sha))
+
+
 def patch_id(repo: str, old: str, new: str) -> str | None:
     """`git patch-id --stable` of the diff old..new over its changed lines only, so an edit beside the change leaves it the
     same; read with no attributes, so no textconv or diff driver runs."""
@@ -771,10 +813,11 @@ def is_change_of(repo: str, sha: str, branch: str) -> bool:
 def is_accept_recorded(session: dict, trusted: list, verified: dict | None) -> bool:
     """A direct build's accept record is evidence only in a trusted repository its project names: a commit on the main of
     one that holds its shape's branch, carrying the branch's change there, or, when none of them holds it, a commit on
-    the main of any of them; once the branch is gone there is nothing left to compare, or to lose. The project folder is
-    session-writable, so the record alone is not evidence. A repository the project does not name, holding its own
-    shape's branch unmerged into its own main, vetoes: that may be the build's unaccepted work. Merged, it says nothing,
-    unlike in has_reached_main, which has no record to check. A cached id returns before the veto."""
+    the main of any of them; once the branch is gone there is nothing left to compare, or to lose. A commit is on a main
+    as has_landed reads it. The project folder is session-writable, so the record alone is not evidence. A repository
+    the project does not name, holding its own shape's branch unmerged into its own main, vetoes: that may be the build's
+    unaccepted work. Merged, it says nothing, unlike in has_reached_main, which has no record to check. A cached id
+    returns before the veto."""
     sha = recorded_accept(session)
     if sha and verified is not None and verified.get(session["slug"]) == sha:
         return True
@@ -789,8 +832,7 @@ def is_accept_recorded(session: dict, trusted: list, verified: dict | None) -> b
     if any(not is_branch_in_main(repo, branches[repo], trusted, session["project"]) for repo in holders if repo not in repos):
         return False
     own_holders = [repo for repo in holders if repo in repos]
-    on_main = [repo for repo in (own_holders or repos)
-               if git(repo, "merge-base", "--is-ancestor", "--end-of-options", sha, default_branch(repo, repo, trusted, session["project"])) is not None]
+    on_main = [repo for repo in (own_holders or repos) if has_landed(repo, sha, trusted, session["project"])]
     is_recorded = any(is_change_of(repo, sha, branches[repo]) for repo in on_main) if own_holders else bool(on_main)
     # Held only when every trusted repository answered: one that could not may hold the branch.
     if is_recorded and verified is not None and None not in held.values():

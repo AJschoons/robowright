@@ -227,7 +227,8 @@ omitted, and the numbering never shifts.
       not prove the list is complete: the Lead lists **every gate**, which is the gate command
       where §4 names one, else the §4 build and the §5 whole suite, for each client the merged
       range touches; then the §8 regression sweep, or the check §8 names in its place.
-    - A missing, stale or failing record never refuses an accept: nothing is required for a unit.
+    - A missing, stale or failing record never refuses an accept: nothing is required for a unit. Only a land requires
+      one.
     - `ACCEPTED.json` records the squash, the tip, the target branch's id before it, whether that
       branch moved, whether the merge was gated, and the target's name, `branch`.
     - Every output line that names the target names its branch: `integrated: <id> on <branch>`, `<branch> moved:`.
@@ -238,6 +239,14 @@ omitted, and the numbering never shifts.
     at `--base`, `--onto` held to the base `<project_dir>` declares as above, and records the accept in `<project_dir>/prs/<unit>/ACCEPTED.json`. A
     repository that integrates another way, such as a pull request merged on the forge, names that
     command instead.
+
+    **The land line.** A project branch goes onto the base ref (section 1) by its own line, which the Lead composes and
+    the Owner runs: `~/.claude/skills/lead/scripts/accept.sh --land=squash|branch --repo=<main clone> --from=<project
+    branch> --onto=<base ref's branch> --tip <tip> --gates=<name>,<name>... [--message <file>] <project_dir> <slug>`. `--onto` is a local
+    branch: where the base ref is remote-tracking, such as `origin/main`, it names the local one, `main`. The Owner picks the shape at
+    each land. `--gates` names **every gate**, as defined above, and the land refuses `land-ungated` unless
+    `<project_dir>/prs/<slug>/MERGED-TREE.json` says that exactly those gates passed on the tree it lands (`lead` →
+    Landing a project branch).
 11. **Toolbelt map** — every script or tool a Robowright Session may need in this repository, one
     line each, with anything denied or Owner-only marked as such. Plus **the MCP servers**, if a
     session here needs any: which servers a brief here may pick in `run.json.mcp`, from the

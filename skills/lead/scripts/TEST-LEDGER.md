@@ -227,3 +227,83 @@ ref, so each owed a kill: RF5–RF8 and RF12.
 Every new test is killed. 083-7 is a guard in the script, not a test: a commit id equals no malformed name, so no input
 tells the two apart. It holds a name to its shape before use, against a later edit that compares or prints it loosely.
 RF7's "no id" case was added after the red run, to pin that a broken ref's name is not printed; 083-19 is its kill.
+
+## The land · `--land` puts a project branch on the base ref as one squash (`accept.sh`, `merged_tree.py`)
+
+Run: the `Land…`, `…FormUsageTests`, `GatedGateListTests`, `GatedAsTodayTests` and `PreparedLandTests` classes. Rows in
+`BEHAVIORS.md`, LD1–LD60. Each mutation is a literal replacement checked against its anchor, in its own scratch copy, and
+every prediction was written before the first run.
+
+Red at the spec commit: every row of LD1–LD56 but LD47, LD48, LD54 and LD55, each on its assertion. Those four pin what the
+other forms and `gated` already did, so each owed a kill.
+
+| # | mutation | predicted | observed | verdict |
+|---|---|---|---|---|
+| LD-M1 | the line's own checks (usage, tip, shape, gates, both names, slug) are dropped | LD8, LD12–LD16, LD18, LD19, LD24, LD36, LD42 | the same | KILLED |
+| LD-M2 | the message file is read wherever it is, with `cat` | LD30, LD33, LD34, LD42 | the same | KILLED |
+| LD-M3 | `--repo` is trusted, and the declaration and the script's own place go unchecked | LD11, LD21, LD22, LD37, LD42, LD43 | the same | KILLED |
+| LD-M4 | the two branches are read by bare name, the tip is not compared, and an earlier land is not looked for | LD17, LD20, LD23, LD29, LD44, LD45 | the same | KILLED |
+| LD-M5 | the target moves by `update-ref` whichever checkout holds it | LD2, LD38, LD45 | those and LD56 | KILLED; LD56 also reads the landed file in the checkout |
+| LD-M6 | the message is taken as read | LD1, LD32, LD35, LD39, LD40, LD45 | the same | KILLED |
+| LD-M7 | the commit takes the tip's own tree | LD3, LD6, LD10, LD28, LD40, LD45, LD56 | the same | KILLED |
+| LD-M8 | no gate, and neither nothing-to-land check | LD4, LD5, LD6, LD25, LD26, LD41, LD44, LD46 | the same | KILLED |
+| LD-M9 | the record lists the commits oldest first | LD27, LD28 | the same | KILLED |
+| LD-M10 | `gated:` before `landed:`, a landing ref written, a failed record write ignored | LD2, LD31, LD39, LD40, LD41 | the same | KILLED |
+| LD-M11 | the other forms take the land's options in silence | LD47, LD48 | the same | KILLED |
+| LD-M12 | the listed gates need only be in the record | LD4, LD50, LD51 | the same | KILLED |
+| LD-M13 | the gates must be in the record's order | LD7, LD49 | the same | KILLED |
+| LD-M14 | a list out of shape reads as no list | LD52 | LD52 | KILLED |
+| LD-M15 | seven gates at most | LD9, LD53 | the same | KILLED |
+| LD-M16 | a record may not repeat a gate name | LD54, LD55 | the same | KILLED |
+
+LD25 needs both nothing-to-land checks gone: with one left, the other gives the same refusal. The first is there for its
+order, before an earlier land's record, which LD44 pins.
+
+LD57 to LD60 pin defects a review found, so their baseline is the land before each fix, where each failed on its
+assertion: the land went on and the main clone showed the project's files as deleted. LD57 and LD58 failed before the land asked
+for a branch's exact name; LD59 and LD60 before it stopped at a second branch differing only by case, and at a symbolic ref. LD58 is
+skipped on a disk that tells `Main` from `main`. The second case of LD57 (`--from`) and of LD59
+(`--onto=Main`) failed at that baseline on `already-landed`, left by the case before it, so only their first cases were
+seen failing for the defect itself.
+
+## The land · `--land=branch` lands the whole branch, and both shapes say what is left to do (`accept.sh`)
+
+Run: `LandBranchTests`, `LandBranchRefusalTests`, `LandBranchUnrecordedTests`, `LandSecondNameTests`, `LandSignTests`,
+`LandTargetHolderTests`, `LandSourceHeldTests`, `LandBranchOutputTests`, `LandDeleteBlockTests`, `LandCommitsCapTests` and
+`LandDisplayTests`. Rows in `BEHAVIORS.md`, LD61–LD97. Each mutation is one or more literal replacements checked against
+their anchors, in its own scratch copy, and every prediction was written before the run.
+
+Red at the spec commit: every row but LD71, LD75, LD76, LD80 and LD97, each on its assertion. Those five pin what the land
+already did, so each owed a kill.
+
+| # | mutation | predicted | observed | verdict |
+|---|---|---|---|---|
+| LD-M17 | the whole branch makes a commit on an unmoved target too | LD61–LD64, LD68, LD72, LD73, LD79, LD81, LD84–LD86, LD89, LD91, LD92, LD94, LD96 | the same | KILLED |
+| LD-M18 | the whole branch never makes one | LD65–LD67, LD77, LD82, LD87, LD95 | the same | KILLED |
+| LD-M19 | the merge commit's first parent is the tip | LD65, LD66, LD77, LD82 | the same | KILLED |
+| LD-M20 | no gate where no commit is made | LD68, LD78 | the same | KILLED |
+| LD-M21 | `-S` is dropped, and a target no checkout holds moves from whatever id it has | LD76, LD77, LD83 | the same | KILLED |
+| LD-M22 | nothing is said of an unused message, an unused `-S` or a moved target | LD63, LD64, LD87 | the same | KILLED |
+| LD-M23 | the main clone is not listed as holding the project branch | LD91 | LD91 | KILLED |
+| LD-M24 | the `held:` line is printed raw, and the delete line unquoted | LD92, LD96 | the same | KILLED |
+| LD-M25 | no line about `base` | LD88–LD91 | the same | KILLED |
+| LD-M26 | the record's limit is 899 | LD93, LD94 | the same | KILLED |
+| LD-M27 | the limit is not mentioned, and names that differ only by letter case are taken | LD74, LD93 | the same | KILLED |
+| LD-M28 | a symbolic `--from` is taken, and the record's folder is not checked | LD71, LD75 | the same | KILLED |
+| LD-M29 | a dirty linked holder is taken, and so is a merge that changes nothing | LD70, LD80 | the same | KILLED |
+| LD-M30 | an earlier land is not looked for, and a failed record write is ignored | LD72, LD73 | the same | KILLED |
+| LD-M31 | no checkout is taken as the target's holder | LD61, LD79, LD80, LD84 | the same | KILLED |
+| LD-M32 | the message and the refusals are printed raw, and a declared base goes unchecked | LD95, LD97 | the same | KILLED |
+
+LD69 has no mutation of its own: it was seen failing on its assertion at the spec commit, and it guards against a merge
+commit made from a conflicted tree. LD97 needs both halves of its mutation: a declared base is held to the branch-name
+check before it is printed, and a refusal is stripped as well.
+
+LD98 to LD101 pin defects a review found, so their baseline is the land before the fix, where each failed on its
+assertion: with a rebase of `main` stopped in a checkout the land went on, and an `--onto` ending in a line feed was
+refused `same-branch`. LD98, LD100 and LD101 are in `LandRebaseTests`, which the run above leaves out.
+
+LD102 to LD104 pin a defect the whole-change review found, and were written before the fix: each failed on its
+assertion, the land exiting 0 with the target not at the landed commit. They are in `LandTargetUnmovedTests`, which the
+run above leaves out too. A check that only asks whether the target has the landed
+commit would let LD103's land through.

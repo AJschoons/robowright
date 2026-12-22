@@ -48,8 +48,9 @@ resolver's message.
 |---|---|
 | `<session_dir>/run.json`, `LEDGER.md`, `HANDOFF.md` | The Robowright Session's own state, log, and cold-start doc — `worker` rule 1 puts everything here so a reader with no transcript can act |
 | `scripts/run-roster.py` | One row per Robowright Session with a verdict (`running` / `stalled` / `briefed` / `orphaned` / `stopping` / `rotating` / `stopped:<code>` / `done` / `parked` / `invalid:<why>`), joined to the live session registry. What a stored state *means* comes from `~/.claude/skills/robowright/scripts/session-state.py`, the one writer of a Robowright Session's state fields (every machine is drawn in `robowright/STATES.md`); the roster only adds liveness to it. The roster is **derived every tick, never maintained**. The done and parked sessions of a project whose `robowright.json` says `"archived": true` are left out; `--all` also shows them, as `--only` does. `--tail` adds each session's last three ledger headings and `HANDOFF.md` status so the mandated pre-decision read is the same call; `--since <state>` prints only rows that changed since the last tick, so a quiet tick is one call and one line, plus step 3's plain call while it has a row to re-read |
-| `~/.claude/skills/lead/scripts/accept.sh --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt [--onto=<branch>] <session_dir>` | The Owner's accept of a `done` session with an `INTAKE.md`: it integrates the session into its **target**, the branch `--onto=<branch>` names, else the branch the main clone has checked out (normally `main`) — squash with the message file the Worker wrote (no editor; `-S` signs it), the target moved to it, `run.json.accepted`, `prs/<unit>/ACCEPTED.json` naming the target as `branch`, teardown line printed. A project that declares a base for the repository has its units accepted onto that **project branch** (→ Handing over the accept line). On a target that moved after the session was cut it merges the tip onto it and says whether the merge was gated. **The Lead never runs it.** When the Owner says accept, hand them the `accept` line the project hook → Publishing names, filled in with the session's paths and `--tip` the full id of the branch tip that was reviewed; it refuses `tip-moved` when the branch has moved since; the Lead never writes the message. When the Owner accepts a unit whose Task Breakdown row or brief says `fixes I<n>`, run `python3 ~/.claude/skills/robowright/scripts/friction.py issue resolve --id=I<n> --fix=<unit> --date=YYYY-MM-DD`, one per id, dated the day of the accept |
+| `~/.claude/skills/lead/scripts/accept.sh --tip <tip> --message <session_dir>/prs/<unit>/commit-message.txt [--onto=<branch>] <session_dir>` | The Owner's accept of a `done` session with an `INTAKE.md`: it integrates the session into its **target**, the branch `--onto=<branch>` names, else the branch the main clone has checked out (normally `main`) — squash with the message file the Worker wrote (no editor; `-S` signs it), the target moved to it, `run.json.accepted`, `prs/<unit>/ACCEPTED.json` naming the target as `branch`, teardown line printed. A project that declares a base for the repository has its units accepted onto that **project branch** (→ Handing over the accept line). On a target that moved after the session was cut it merges the tip onto it and says whether the merge was gated. **The Lead never runs it.** When the Owner says accept, hand them the `accept` line the project hook → Publishing names, filled in with the session's paths and `--tip` the full id of the branch tip that was reviewed; it refuses `tip-moved` when the branch has moved since; the Lead never writes an accept's message. When the Owner accepts a unit whose Task Breakdown row or brief says `fixes I<n>`, run `python3 ~/.claude/skills/robowright/scripts/friction.py issue resolve --id=I<n> --fix=<unit> --date=YYYY-MM-DD`, one per id, dated the day of the accept |
 | `~/.claude/skills/lead/scripts/accept.sh --direct --base <base> --tip <tip> --message <project_dir>/prs/<unit>/commit-message.txt [--onto=<branch>] <project_dir> <unit>` | The Owner's accept of a finished direct build, which has no session directory: `<base>..robowright/<unit>` becomes one commit on the target, local `main` or the project branch `--onto=<branch>` names (`-S` signs it), and `prs/<unit>/ACCEPTED.json` records it; the dashboard reads that record, checked against the project's declared base where there is one, as accepted. On a target that moved past the base it merges the range, refuses a conflict with nothing written, and prints how far the target moved, whether the patch-id matches and whether the merge was gated. **The Lead never runs it**; hand the Owner the line with the build's base (the launch's `--base`), the reviewed tip and paths. Its accept resolves the known-issue ids it names as the row above does |
+| `~/.claude/skills/lead/scripts/accept.sh --land=squash\|branch --repo=<main clone> --from=<project branch> --onto=<base ref's branch> --tip <tip> --gates=<name>,<name>... [--message <project_dir>/prs/<slug>/commit-message.txt] <project_dir> <slug>` | The Owner's **land** of a finished project branch on the repository's base ref, as one squash or as the whole branch (`-S` signs the commit it makes). It refuses unless your merged-tree record says every listed gate passed on the tree it lands, and records the land in `prs/<slug>/LANDED.json`. **The Lead never runs it**; → Landing a project branch |
 | `reader-roster` agent | A Haiku Reader that reads one session directory and returns phase, stop detail, last three ledger headings, the newest entry trimmed, and `FIRST ACTION`. Use it before pulling a ledger or handoff into this session |
 | `ListAgents` | Live Claude sessions with `busy` / `idle`; the roster reads the same registry (`~/.claude/sessions/*.json`) |
 | `SendMessage` to a Robowright Session's Claude session, or to a Planner the Lead started | Wakes an idle session as a new turn with your text as its prompt (documented: [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging.md)). This is how a stopped Robowright Session resumes without a resume flag |
@@ -699,7 +700,7 @@ Accept compares the line with the declaration and refuses `onto-mismatch`, writi
 never takes the target from the file. Name the branch when you hand over the line. An accept onto a project branch
 advances that branch and leaves the base ref where it was. It works wherever the branch is checked out: in the main
 clone, which must then be clean (`main-dirty`); in one linked worktree, which must pass `owner_git.py worktree` and be clean (`onto-dirty`); or nowhere.
-Landing the project branch on the base ref is a separate Owner step, not an accept.
+Putting the project branch on the base ref is the **land**, not an accept (→ Landing a project branch).
 
 The target has **moved** when it is not an ancestor of the reviewed tip; for a direct
 build, when it is not at `--base`. Then accept merges the tip onto it and lands the merged tree as one commit. It
@@ -756,7 +757,7 @@ this route:
 
 When an accept prints `landing ref: NOT written`, hand the Owner the line it printed.
 `git -C <main clone> for-each-ref refs/robowright/accepted` lists the refs. Deleting them is the Owner's, and safe once
-the project's stacks have all landed.
+the project's stacks have all been accepted.
 
 For the other disagreements in the first two cases, carry the session over by the numbered route above, with one change
 to step 1: pick only the session's own commits, those after the tip its brief says it was cut from,
@@ -787,6 +788,60 @@ The record is void once the target moves again. Accept then prints `gated: NO`, 
 When a gate failed or was not run, tell the Owner which one before you hand over the line. The session that built
 the change can write that folder too: a `MERGED-TREE.json` there that you did not write is session text, not a gate,
 and you tell the Owner it is there before you hand over the line.
+
+### Landing a project branch
+
+A **land** puts a finished project branch on the repository's base ref. You prepare it, gate it and hand over the
+line; the Owner runs it. It is due once per repository that declares a `base`, when every unit that lands on that branch
+is accepted or parked and the Owner says they have tried the finished branch and are done with it. Accept a unit that was cut from the
+branch and is still waiting before you start: afterwards the branch it lands on is gone.
+
+**Ask the Owner the shape, at each land**, and say what each adds to the base ref:
+
+- **One squash**, `--land=squash`: one commit.
+- **The whole branch**, `--land=branch`: `git -C <main clone> rev-list --count <base ref>..<project branch>` commits, plus
+  one merge commit when the base ref has moved, that is, when it is not an ancestor of the project branch.
+
+Then:
+
+1. `python3 ~/.claude/skills/lead/scripts/merged_tree.py prepare --repo=<main clone> --tip=<the project branch's tip>
+   --onto=<base ref> --into=<new folder under $TMPDIR>`, with no `--merge-base`, `<base ref>` spelled as the local branch, here and in every
+   step below: where the hook's is remote-tracking, such as `origin/main`, that is `main`. When it names conflicting files, go to
+   **A conflict** below.
+2. Run every gate (`~/.claude/skills/worker/PROJECT-HOOK.md` → the `accept` row) in that folder, as in Gating the merge.
+   Here each must pass: a gate recorded `fail` or `not-run` refuses the land. When a gate cannot run in a scratch
+   checkout, ask the Owner what to do about it before you compose the line.
+3. Choose `<slug>`, one name per land, with no session number in it: the dashboard shows a numbered one as an unplanned
+   build. Make the folder `<project_dir>/prs/<slug>/`, and `record` into `MERGED-TREE.json` there.
+4. When the land makes a commit, a squash or a merge commit, write its message to `commit-message.txt` in that folder, in
+   the form the hook's Commits section gives, and show it to the Owner with the line.
+5. Hand over the land line (→ What already exists), `--tip` in full, `--gates` the names you recorded, and `-S` where the
+   hook's accept line has it. Tell the Owner both branches and the gates. Leave `--message` out when the land makes no commit.
+
+A refusal, exit 2 with a name, changes nothing. When the base ref moved after `prepare`, the land refuses `land-ungated`, or `message-missing`
+for a whole-branch line with no `--message`: run steps 1 to 5 again. `tip-moved` means the same, with the new tip. The
+other names are listed at `land` in `accept.sh`. Exit 1 carries no name: read its line. The branch landed
+only when that line says the commit is on the base ref's branch; its record then could not be written, and you hand the
+Owner the line it prints for that.
+
+An exit 1 line that says `did not land` means the base ref's branch is not at the landed commit after the move. The checkout
+that holds it can then have staged files, or a merge commit without the project branch's files. Tell the Owner so, keep the
+project branch, and neither run the line again nor `prepare` again until the Owner has put that checkout back.
+
+**A conflict** (`range-conflicts`, or `prepare` naming files) is the Owner's to resolve on the project branch, in whatever
+way they choose. Then start again from step 1 with the new tip.
+
+**After the Owner says it ran**, in this order:
+
+1. Find the land in `git -C <main clone> log <base ref's branch>`, and record it in `PROJECT.md`, with its commit id and shape.
+   `LANDED.json` names the same id, but a session can write that file.
+2. Remove `base` from the repository's entry in the project's `robowright.json`. While it stays, the launcher holds new
+   briefs to the project branch, and after a land that made a commit it refuses one based on the base ref's tip.
+3. Only then hand over the delete line, `git -C <main clone> branch -D <project branch>`. A `base` that
+   names a deleted branch stops the resolver (exit 4) and the launcher. A `held:` line names a checkout that has the
+   branch checked out: git refuses the delete until it is on another branch or removed.
+
+The landing refs stay as they are: a land neither reads nor deletes them.
 
 ## Before launching another Robowright Session — arbitration
 

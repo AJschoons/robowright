@@ -1578,3 +1578,89 @@ Assumed (no answer in the contract):
   order, joined by ` or `.
 - Q11 — with a declared base, work in `main` but not in it has not landed.
 - Q12 — rule 4's "as today" for a project with no declared base is today's `with the Lead` (055-A2).
+
+## LD · a land record says a project branch's builds are on the branch they landed on
+
+Written before the code. A project branch that lands on `main` as one squash leaves none of its own commits there, and
+once the project stops declaring it, each direct build accepted onto it names a commit `main` does not hold. The land
+writes `LANDED.json` in a folder of the project's `prs/`; the dashboard reads it.
+
+Fixture (`LandRecordCase`, on `ProjectBranchCase`): `sample-001-first` is a direct build cut from `integration/sample`,
+its branch and its outside worktree still there, its change one commit on `integration/sample` that `ACCEPTED.json` names.
+A second commit follows it there. `main` then gains that branch as one squash, so neither the recorded commit nor the
+build's own tree is in `main`, and the project declares no `base`. "The land record" is `prs/sample-land/LANDED.json` with
+every key the land writes: `sha` the squash, `commits` the three commits the project branch had over `main`, newest first.
+Each row changes only what its Given names, so LD1 is the control of every row that reads `with the Lead`, but for those
+that name another.
+
+Rules:
+- R1 — A direct build's recorded commit counts as on the branch its repository lands on when a land record of its project
+  lists that commit and the record's own commit is on that branch.
+- R2 — With no land record, the build reads as before.
+- R3 — A land record whose commit is not on that branch, in that repository, completes nothing. R3a: nor does another
+  project's.
+- R4 — A land record completes only the builds whose recorded commit it lists.
+- R5 — A land record that cannot be read safely, or is out of shape, is ignored: no error, no wait.
+- R6 — A record is read only from a folder whose name is one branch-name segment.
+- R7 — Every other check on a direct build's accept record stays: the held branch's change, and the veto.
+- R8 — Reading is bounded: no link followed, 64 KiB a record, 50 records a project. Nothing read is shown.
+- R9 — An accepted session, and a project whose declared base still exists, read as before.
+- R10 — Under `--serve`, a build completed through a land record is held as one completed by its accept record is.
+
+| # | Rule | Given | When | Then | Expected value from | Test |
+|---|---|---|---|---|---|---|
+| LD1 | R1 | the land record as the land writes it | `sample` | U1 reads `complete` | a land record on the landing branch that lists the recorded commit completes the build | `LandRecordCounts.test_reads_a_direct_build_complete__when_a_land_record_on_main_lists_its_commit` |
+| LD2 | R2 | no land record | `sample` | U1 reads `with the Lead` | without a land record the build reads as before land records (080-D2) | `LandRecordCounts.test_reads_a_direct_build_with_the_lead__when_its_project_has_no_land_record` |
+| LD3 | R3 | `sha` the project branch's own tip | `sample` | U1 reads `with the Lead` | a session can write the record, so its commit must be on the landing branch | `LandRecordCounts.test_reads_a_direct_build_with_the_lead__when_the_land_records_commit_is_not_on_main` |
+| LD4 | R4 | `commits` without the build's recorded commit | `sample` | U1 reads `with the Lead` | a land completes only the builds whose commits it lists | `LandRecordCounts.test_reads_a_direct_build_with_the_lead__when_the_land_record_does_not_list_its_commit` |
+| LD5 | R1 | one more commit on `main` after the squash | `sample` | U1 reads `complete` | on a branch means in its history, not at its tip | `LandRecordCounts.test_reads_a_direct_build_complete__when_main_has_moved_on_since_the_land` |
+| LD6 | R3 | the project also names a trusted repository that holds neither the branch nor the squash | `sample` | U1 reads `complete` | the land is looked for on the landing branch of the repository that holds the build | `LandRecordCounts.test_reads_a_direct_build_complete__when_its_project_names_two_repositories_and_the_land_is_on_its_own_ones_main` |
+| LD7 | R3 | LD6, `sha` the second repository's `main` tip | `sample` | U1 reads `with the Lead` | as LD6 | `LandRecordCounts.test_reads_a_direct_build_with_the_lead__when_the_land_records_commit_is_on_another_repositorys_main` |
+| LD8 | R3a | the record in project `notes`'s `prs/`, `notes` naming the same repository | `sample` | U1 reads `with the Lead` | only a land record of the build's own project counts | `LandRecordCounts.test_reads_a_direct_build_with_the_lead__when_the_land_record_is_another_projects` |
+| LD9 | R1 | the build torn down, the project branch deleted, its commits pruned; a repository only `notes` names holds a same-named branch merged into its own `main` (so the branch-gone reading says nothing) | `sample` | U1 reads `complete` | the list in the record stands in for commits git no longer has | `LandRecordCounts.test_reads_a_torn_down_direct_build_complete__when_its_recorded_commit_is_no_longer_in_the_repository` |
+| LD10 | R7 | one more commit on the build's own branch after the accept | `sample` | U1 reads `with the Lead` | while the branch is held, its change must be the recorded commit's | `LandRecordCounts.test_reads_a_direct_build_with_the_lead__when_its_branch_holds_work_the_land_did_not_carry` |
+| LD11 | R7 | a repository only `notes` names holds the build's branch, unmerged | `sample` | U1 reads `with the Lead` | an unmerged same-named branch in another project's repository vetoes (WSD29) | `LandRecordCounts.test_reads_a_direct_build_with_the_lead__when_another_projects_repository_holds_its_branch_unmerged` |
+| LD12 | R9 | the project declares `integration/second`, cut from `main` before the land | `sample` | U1 reads `with the Lead` | the landing branch is the declared base where there is one (080-R4) | `LandRecordCounts.test_reads_a_direct_build_with_the_lead__when_the_land_is_on_main_and_not_on_the_projects_declared_base` |
+| LD13 | R9 | `integration/sample` still there and declared; the build cut from `main`, so its own tree is in neither branch and only its accept record speaks for it | `sample` | U1 reads `complete` | a recorded commit on the declared base is accepted, land record or none (080-D1) | `LandRecordCounts.test_reads_a_direct_build_complete__when_its_project_still_declares_the_landed_branch` |
+| LD14 | R9 | a launched session with `run.json.accepted`; the record does not list its commit | `sample` | U1 reads `complete` | `run.json.accepted` is the Owner's accept (039-L4) | `LandRecordCounts.test_reads_a_session_complete__when_run_json_accepted_is_set_and_the_land_record_does_not_list_it` |
+| LD15 | R9 | a launched session with no `run.json.accepted`, its branch held and in neither branch | `sample` | U1 reads `awaiting acceptance` | a land record speaks for direct builds only (today: 080-D4) | `LandRecordCounts.test_reads_a_session_awaiting_acceptance__when_only_a_land_record_lists_its_commit` |
+| LD16 | R5 | `LANDED.json` a symlink to a good record outside the project | `sample` | U1 reads `with the Lead` | a land record is read without following a link | `LandRecordReading.test_ignores_a_land_record__when_it_is_a_symbolic_link` |
+| LD17 | R5 | `LANDED.json` a hard link to a good record outside the project | `sample` | U1 reads `with the Lead` | a land record is read without following a link; a file with two names is refused, as `robowright.json` is | `LandRecordReading.test_ignores_a_land_record__when_it_is_a_hard_link` |
+| LD18 | R5 | `prs/sample-land` a symlink to a folder outside holding a good record | `sample` | U1 reads `with the Lead` | a land record is read without following a link, the folder's included | `LandRecordReading.test_ignores_a_land_record__when_its_folder_is_a_symbolic_link` |
+| LD19 | R5 | `LANDED.json` a FIFO with no writer | `sample` | U1 reads `with the Lead`, within 20 s | a read never waits on a writer | `LandRecordReading.test_ignores_a_land_record_at_once__when_it_is_a_fifo` |
+| LD20 | R5 | a good record padded with trailing spaces to 65,537 bytes | `sample` | U1 reads `with the Lead` | a session-written file is read up to 64 KiB, and a longer one is refused, not cut | `LandRecordReading.test_ignores_a_land_record__when_it_is_one_byte_over_the_read_limit` |
+| LD21 | R8 | the same record padded to 65,536 bytes | `sample` | U1 reads `complete` | the limit itself is allowed; LD20's control | `LandRecordReading.test_reads_a_direct_build_complete__when_the_land_record_is_exactly_at_the_read_limit` |
+| LD22 | R8 | `commits` 900 ids of 40 characters, the build's last | `sample` | U1 reads `complete` | a land lists at most 900 commits, and a record of that size is read whole | `LandRecordReading.test_reads_a_direct_build_complete__when_it_is_the_oldest_of_the_900_commits_a_land_record_can_list` |
+| LD23 | R5 | a good record without its closing brace | `sample` | U1 reads `with the Lead` | a file that is not JSON is ignored, with no error | `LandRecordReading.test_ignores_a_land_record__when_it_is_not_json` |
+| LD24 | R5 | a good record with the byte `0xff` in `from` | `sample` | U1 reads `with the Lead` | as LD23: JSON is UTF-8 | `LandRecordReading.test_ignores_a_land_record__when_it_is_not_utf_8` |
+| LD25 | R5 | a list holding a good record | `sample` | U1 reads `with the Lead` | a record is one object | `LandRecordReading.test_ignores_a_land_record__when_it_is_not_an_object` |
+| LD26 | R5 | `sha` the word `main` | `sample` | U1 reads `with the Lead` | a value read from a session-written file is held to its shape first: `sha` and each of `commits` is a full commit id | `LandRecordReading.test_ignores_a_land_record__when_its_sha_is_the_word_main` |
+| LD27 | R5 | no `sha` | `sample` | U1 reads `with the Lead` | a value read from a session-written file is held to its shape first: `sha` and each of `commits` is a full commit id | `LandRecordReading.test_ignores_a_land_record__when_it_has_no_sha` |
+| LD28 | R5 | `commits` also lists the word `main` | `sample` | U1 reads `with the Lead` | one id out of shape and the whole record is ignored | `LandRecordReading.test_ignores_a_land_record__when_one_of_its_commits_is_the_word_main` |
+| LD29 | R5 | `commits` also lists an empty list | `sample` | U1 reads `with the Lead` | as LD28, with no error | `LandRecordReading.test_ignores_a_land_record__when_one_of_its_commits_is_not_text` |
+| LD30 | R5 | `commits` an object keyed by the ids | `sample` | U1 reads `with the Lead` | `commits` is a list; Assumed Q3 | `LandRecordReading.test_ignores_a_land_record__when_its_commits_are_an_object` |
+| LD31 | R5 | no `commits` | `sample` | U1 reads `with the Lead` | as LD30; Assumed Q3 | `LandRecordReading.test_ignores_a_land_record__when_it_has_no_commits` |
+| LD32 | R6 | the record in `prs/sample-land.lock/` | `sample` | U1 reads `with the Lead` | a record is read only from a folder whose name one branch segment can have | `LandRecordReading.test_never_reads_a_land_record__when_its_folder_is_named_what_no_branch_can_be` |
+| LD33 | R6 | the record in a folder named `sample-land` and a line feed | `sample` | U1 reads `with the Lead` | as LD32, the whole name | `LandRecordReading.test_never_reads_a_land_record__when_its_folders_name_ends_in_a_line_feed` |
+| LD34 | R5 | `prs/sample-fill-01/LANDED.json` cut short, then LD1's record | `sample` | U1 reads `complete` | a refused record is ignored, not the ones after it | `LandRecordReading.test_reads_a_direct_build_complete__when_a_land_record_before_the_one_that_lists_it_is_not_json` |
+| LD35 | R8 | 50 other land records in folders named before `sample-land`, then LD1's | `sample` | U1 reads `with the Lead` | at most 50 land records of a project are read, the first 50 by folder name | `LandRecordReading.test_never_reads_a_land_record__when_fifty_folders_named_before_it_hold_one` |
+| LD36 | R8 | 49 other land records, LD1's, then one named after it | `sample` | U1 reads `complete` | at most 50 land records of a project are read, the first 50 by folder name; LD35's control | `LandRecordReading.test_reads_a_direct_build_complete__when_its_land_record_is_the_fiftieth_by_name` |
+| LD37 | R8 | 60 folders with no `LANDED.json` named before `sample-land`, then LD1's | `sample` | U1 reads `complete` | only a folder that holds a land record uses up one of the 50; Assumed Q1 | `LandRecordReading.test_reads_a_direct_build_complete__when_sixty_folders_named_before_its_land_record_hold_none` |
+| LD38 | R8 | markers in `at`, `branch`, `from` and `gates` | `sample`, then `--once <out>` | U1 `complete`; no marker, and none of the ids `sha`, `tip`, `onto`, in the summary or on a page | nothing from a land record is shown | `LandRecordReading.test_shows_nothing_of_a_land_record__on_any_page_or_in_the_summary` |
+| LD39 | R8 | LD38's record; `sample-002-second` stopped | GET `/attention.json` | the feed's one row is `002-second`; none of LD38's texts in it | nothing from a land record is shown, in the JSON feed too | `LandRecordReading.test_shows_nothing_of_a_land_record__in_the_attention_feed` |
+| LD40 | R10 | the land record removed between the two | GET `/`, then GET `/` | 100% complete on both | a verified accept is held for the life of the process (061-D2) | `LandRecordServed.test_keeps_a_direct_build_complete__when_its_land_record_is_removed_after_a_refresh_read_it` |
+| LD41 | R10 | no land record until between the two | GET `/`, then GET `/` | 0%, then 100% | a negative is never held (061-D4) | `LandRecordServed.test_reads_a_direct_build_complete_on_the_next_refresh__when_its_land_record_is_written_after_a_refresh` |
+| LD42 | R10 | `ACCEPTED.json` rewritten between the two to the build's branch tip, which no land record lists | GET `/`, then GET `/` | 100%, then 0% | what is held is the commit it was verified against (061-D3) | `LandRecordServed.test_checks_the_build_again__when_its_accept_record_is_rewritten_after_a_land_record_completed_it` |
+
+Green before the code, 28 rows, each owing its kill in `TEST-LEDGER.md`: LD2, LD3, LD4, LD7, LD8, LD10, LD11, LD12,
+LD13, LD14, LD15, LD16, LD17, LD18, LD19, LD20, LD23, LD24, LD25, LD26, LD27, LD28, LD29, LD30, LD31, LD32, LD33,
+LD35. Nothing read a land record then, so every row whose record is refused or does not count passed. The other 14 were
+red: LD1, LD5, LD6, LD9, LD21, LD22, LD34, LD36, LD37, LD40, LD41 and LD42 on their Thens, LD38 and LD39 only on
+`complete`, never on a leak.
+
+Assumed, or left open:
+- Q1 — the 50 are counted over the folders that hold a `LANDED.json`; a folder without one uses up none (LD35 to LD37).
+- Q2 — not pinned: a project that declares a new project branch which already holds the land's commit. By R1 the build
+  reads `complete`; before land records it read `with the Lead`.
+- Q3 — `commits` that is no list, or is missing, is a record out of shape (LD30, LD31).
+- Q4 — not pinned: whether a record that is refused, or whose folder's name is, uses up one of the 50.

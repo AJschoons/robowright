@@ -178,8 +178,9 @@ Every arrow in that diagram is also a **re-sync point** (standing principle 3) �
   settings. A repository the Owner's `launch.json` `repos` does not list is refused by `accept.sh`
   and the launcher; tell the Owner the line to add there, never write it. Ask, per repository,
   whether the project's units land on a **project branch** first: a local branch (the Owner picks
-  the name), written as the entry's optional `base`. The branch must already exist in that checkout:
-  the resolver refuses a `base` that names no local branch, or that fails the branch-name check.
+  the name), written as the entry's optional `base`. The Owner creates it before you write `base`: hand
+  them `git -C <main clone> branch <name> <base ref>`, `<base ref>` the hook's own, and wait until it has run.
+  The resolver refuses a `base` that names no local branch, or that fails the branch-name check.
   With no `base`, accept lands them on the branch the main clone has checked out
 
 **What the agent does**:
@@ -472,7 +473,8 @@ resolver reads them for the reading chain, and a brief's `repo` row names one by
 name: the basename of that entry's `path` after symlinks resolve. That is not its `name`. An entry's
 optional `base` declares the project branch the project's units are accepted onto for that repository:
 the launcher refuses a brief whose `base_sha` that branch does not hold, and the Lead's accept line names it with
-`--onto`. Landing that branch on the repository's base ref is a separate Owner step. A given `origin` is
+`--onto`. Landing that branch on the repository's base ref is the Lead's step at the end of the project, and the Owner
+runs its line (`lead` → Landing a project branch). A given `origin` is
 checked against the checkout's remote; it may be `null` or omitted only where the repository has
 its own hook. Beside `repos` it carries `name`, the project's plain-English name, which the Owner
 answers in Phase 1; keep it to 40 characters, past which the dashboard cuts it with `…`. The

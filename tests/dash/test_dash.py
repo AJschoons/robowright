@@ -9427,5 +9427,463 @@ class ProjectBranchLabel(ProjectBranchCase):
         self.assertEqual(self.awaiting_line(page), ["sample · 1 unit built, not in main yet"])
 
 
+# ---------------------------------------------------------------- LD · a land record says a project branch's builds are on main
+
+
+# The folder a land leaves its record in; it names no session number, so it is no direct build of its own.
+LAND_SLUG = "sample-land"
+SECOND_PROJECT_BRANCH = "integration/second"
+# The dashboard reads at most this many bytes of a session-written file, and this many land records of one project.
+READ_LIMIT = 64 * 1024
+LAND_RECORDS_READ = 50
+# Planted in a land record's names, dates and gates; no page, feed or summary may show it.
+LAND_MARKER = "sample-land-marker"
+LAND_MARKER_DAY = "2031-03-03"
+
+
+class LandRecordCase(ProjectBranchCase):
+    """LD — `ProjectBranchCase`'s `sample-repo`, after its project branch landed on main as one squash. SLUG is a direct
+    build whose branch and outside worktree are still there; its change is one commit on `integration/sample`, named by
+    its ACCEPTED.json, and a later commit on that branch keeps the build's own tree out of main. The project declares no
+    `base`. No land record is written until a test writes one, so the build reads with the Lead."""
+
+    given_other_trusted_repo = DirectAccept.given_other_trusted_repo
+    other_main = DirectAccept.other_main
+    given_torn_down = InMainTruth.given_torn_down
+    given_second_trusted_repo_holding_the_branch = InMainCache.given_second_trusted_repo_holding_the_branch
+
+    # ------------------------------------------------------------ given
+
+    def given_landed_as_a_squash(self):
+        self.given_sample_repo(base=None)
+        self.worktree = self.given_outside_worktree()
+        self.given_change_description()
+        self.recorded = self.given_accepted_onto(PROJECT_BRANCH)
+        self.given_direct_record(self.recorded)
+        self.git(self.repo, "checkout", "-q", PROJECT_BRANCH)
+        (self.repo / "second.txt").write_text("the second unit\n")
+        self.git(self.repo, "add", "second.txt")
+        self.git(self.repo, "commit", "-q", "-m", "second: the accepted build")
+        self.git(self.repo, "checkout", "-q", "main")
+        self.main_before = self.rev("rev-parse", "main")
+        self.tip = self.rev("rev-parse", PROJECT_BRANCH)
+        self.commits = self.rev("rev-list", f"main..{PROJECT_BRANCH}").split()
+        self.git(self.repo, "merge", "-q", "--squash", PROJECT_BRANCH)
+        self.git(self.repo, "commit", "-q", "-m", "land the sample's project branch")
+        self.landed = self.rev("rev-parse", "main")
+
+    def land_record(self, **changes):
+        """The record the land leaves, every key as it writes them, with `changes` over it."""
+        return dict({"sha": self.landed, "at": "2026-12-20T11:00:00+00:00", "tip": self.tip, "onto": self.main_before,
+                     "branch": "main", "from": PROJECT_BRANCH, "shape": "squash", "moved": False,
+                     "gates": ["build", "suite"], "commits": self.commits}, **changes)
+
+    def given_land_bytes(self, data, slug=LAND_SLUG, project=None):
+        records = (project or self.folder) / "prs" / slug
+        records.mkdir(parents=True, exist_ok=True)
+        path = records / "LANDED.json"
+        path.write_bytes(data)
+        return path
+
+    def given_land_record(self, record, slug=LAND_SLUG, project=None):
+        return self.given_land_bytes(json.dumps(record).encode() + b"\n", slug, project)
+
+    def given_kept_outside(self):
+        """A folder outside the project holding a good land record."""
+        outside = self.base / "outside"
+        outside.mkdir()
+        (outside / "LANDED.json").write_text(json.dumps(self.land_record()) + "\n")
+        return outside
+
+    # ------------------------------------------------------------ then
+
+    def assert_build_reads(self, label):
+        """U1's line of the text summary, printed within 20 seconds and with no error."""
+        try:
+            result = self.run_dash("sample", timeout=20)
+        except subprocess.TimeoutExpired:
+            self.fail("the dashboard was still waiting after 20 seconds")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        line = unit_line(result.stdout, "U1")
+        self.assertIn(label, line)
+        if label != "complete":
+            self.assertNotIn("complete", line)
+
+
+class LandRecordCounts(LandRecordCase):
+    """LD1–LD15 · a build's recorded commit counts as on the branch its repository lands on when a land record of the same
+    project lists it and that record's own commit is on that branch; every other check on the build stays."""
+
+    def setUp(self):
+        super().setUp()
+        self.given_landed_as_a_squash()
+
+    def test_reads_a_direct_build_complete__when_a_land_record_on_main_lists_its_commit(self):
+        """LD1 — the land record names the squash on main and lists the build's recorded commit: complete — every build accepted onto a project branch goes back to the Lead once the branch lands as a squash."""
+        self.given_land_record(self.land_record())
+
+        self.assert_build_reads("complete")
+
+    def test_reads_a_direct_build_with_the_lead__when_its_project_has_no_land_record(self):
+        """LD2 — the same squash on main and no land record: with the Lead — a build reads complete with nothing to say its commit landed."""
+        self.assert_build_reads("with the Lead")
+
+    def test_reads_a_direct_build_with_the_lead__when_the_land_records_commit_is_not_on_main(self):
+        """LD3 — a land record naming the project branch's own tip, which main does not hold: with the Lead — a session can write the record, so a list of ids alone would land anything."""
+        self.given_land_record(self.land_record(sha=self.tip))
+
+        self.assert_build_reads("with the Lead")
+
+    def test_reads_a_direct_build_with_the_lead__when_the_land_record_does_not_list_its_commit(self):
+        """LD4 — a land record on main listing the branch's other commits but not the build's: with the Lead — one land completes every build of the project, those it never carried included."""
+        self.given_land_record(self.land_record(commits=[c for c in self.commits if c != self.recorded]))
+
+        self.assert_build_reads("with the Lead")
+
+    def test_reads_a_direct_build_complete__when_main_has_moved_on_since_the_land(self):
+        """LD5 — one more commit on main after the squash: complete — the record counts only while its commit is main's tip, so the next accept sends every landed build back to the Lead."""
+        self.given_land_record(self.land_record())
+        (self.repo / "CHANGELOG.md").write_text("main moves on\n")
+        self.git(self.repo, "add", "CHANGELOG.md")
+        self.git(self.repo, "commit", "-q", "-m", "main moves on")
+
+        self.assert_build_reads("complete")
+
+    def given_a_second_repository_in_the_project(self):
+        other = self.given_other_trusted_repo()
+        self.given_allowlisted(self.repo, other)
+        self.given_declarations(self.entry(self.repo, SAMPLE_REPO, None), self.entry(other, "other", None))
+        return other
+
+    def test_reads_a_direct_build_complete__when_its_project_names_two_repositories_and_the_land_is_on_its_own_ones_main(self):
+        """LD6 — a project naming `sample-repo`, which holds the build's branch and the squash, and a second repository that holds neither: complete — a land counts only where every repository of the project holds it."""
+        self.given_a_second_repository_in_the_project()
+        self.given_land_record(self.land_record())
+
+        self.assert_build_reads("complete")
+
+    def test_reads_a_direct_build_with_the_lead__when_the_land_records_commit_is_on_another_repositorys_main(self):
+        """LD7 — LD6 with the land record naming the second repository's main tip: with the Lead — a land in one repository completes a build whose work is in another."""
+        other = self.given_a_second_repository_in_the_project()
+        self.given_land_record(self.land_record(sha=self.other_main(other)))
+
+        self.assert_build_reads("with the Lead")
+
+    def test_reads_a_direct_build_with_the_lead__when_the_land_record_is_another_projects(self):
+        """LD8 — LD1's record in project `notes`'s prs/, `notes` naming the same repository: with the Lead — a file in one project's folder completes another project's build."""
+        notes = self.given_project(name="notes")
+        self.given_settings(notes, "robowright.json", {"repos": [self.entry(self.repo, SAMPLE_REPO, None)]})
+        self.given_land_record(self.land_record(), project=notes)
+
+        self.assert_build_reads("with the Lead")
+
+    def test_reads_a_torn_down_direct_build_complete__when_its_recorded_commit_is_no_longer_in_the_repository(self):
+        """LD9 — the build torn down, the project branch deleted and its commits pruned, another project's repository holding a same-named branch merged into its own main: complete — the build goes back to the Lead when git drops the deleted branch's commits."""
+        second = self.given_second_trusted_repo_holding_the_branch()
+        self.git(second, "merge", "-q", "--ff-only", BRANCH)
+        self.given_land_record(self.land_record())
+        self.given_torn_down(self.worktree)
+        self.git(self.repo, "branch", "-D", PROJECT_BRANCH)
+        self.git(self.repo, "reflog", "expire", "--expire=now", "--all")
+        self.git(self.repo, "gc", "-q", "--prune=now")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.rev("cat-file", "-e", self.recorded)
+
+        self.assert_build_reads("complete")
+
+    def test_reads_a_direct_build_with_the_lead__when_its_branch_holds_work_the_land_did_not_carry(self):
+        """LD10 — LD1 with one more commit on the build's own branch after the accept: with the Lead — teardown would delete work that main never got."""
+        self.given_land_record(self.land_record())
+        (self.worktree / "first.txt").write_text("the first unit, and more\n")
+        self.git(self.worktree, "commit", "-q", "-am", "first: more work")
+
+        self.assert_build_reads("with the Lead")
+
+    def test_reads_a_direct_build_with_the_lead__when_another_projects_repository_holds_its_branch_unmerged(self):
+        """LD11 — LD1 while a repository only project `notes` names holds the build's branch, not in its main: with the Lead — a land record lands the build over work another repository could lose."""
+        self.given_land_record(self.land_record())
+        self.given_second_trusted_repo_holding_the_branch()
+
+        self.assert_build_reads("with the Lead")
+
+    def test_reads_a_direct_build_with_the_lead__when_the_land_is_on_main_and_not_on_the_projects_declared_base(self):
+        """LD12 — LD1 with the project declaring `integration/second`, cut from main before the land: with the Lead — a land is looked for on main, not on the branch the project's work lands on."""
+        self.git(self.repo, "branch", SECOND_PROJECT_BRANCH, self.main_before)
+        self.given_declarations(self.entry(self.repo, SAMPLE_REPO, SECOND_PROJECT_BRANCH))
+        self.given_land_record(self.land_record())
+
+        self.assert_build_reads("with the Lead")
+
+    def test_reads_a_direct_build_complete__when_its_project_still_declares_the_landed_branch(self):
+        """LD13 — LD1 with `integration/sample` still there and still declared, so the build's commit is on it and the squash is not, the build cut from main so only its accept record speaks for it: complete — a land takes away what the build's own accept record already proves, until the Lead edits the declaration."""
+        self.git(self.worktree, "reset", "-q", "--hard", self.main_before)
+        self.git(self.worktree, "cherry-pick", self.recorded)
+        self.given_declarations(self.entry(self.repo, SAMPLE_REPO, PROJECT_BRANCH))
+        self.given_land_record(self.land_record())
+
+        self.assert_build_reads("complete")
+
+    def test_reads_a_session_complete__when_run_json_accepted_is_set_and_the_land_record_does_not_list_it(self):
+        """LD14 — a launched session with `run.json.accepted`, beside a land record that does not list its commit: complete — a land record takes back the Owner's own accept."""
+        self.given_finished_session(worktree=str(self.base / "removed" / SLUG),
+                                    accepted={"sha": self.recorded, "at": "2026-12-20T10:00:00+00:00"})
+        self.given_land_record(self.land_record(commits=[c for c in self.commits if c != self.recorded]))
+
+        self.assert_build_reads("complete")
+
+    def test_reads_a_session_awaiting_acceptance__when_only_a_land_record_lists_its_commit(self):
+        """LD15 — LD1's files beside a launched session with no `run.json.accepted`, its branch held and not in main: awaiting acceptance — files in the project folder accept a launched session for the Owner."""
+        self.given_finished_session(worktree=str(self.base / "removed" / SLUG))
+        self.given_land_record(self.land_record())
+
+        self.assert_build_reads("awaiting acceptance")
+
+
+class LandRecordReading(LandRecordCase):
+    """LD16–LD39 · a land record is session-written: read without following a link or waiting, up to a size and a count, held
+    to its shape, and shown nowhere. A refused one is ignored. Each refused record is LD1's but for the one thing its row
+    names."""
+
+    serve = Hostile.serve
+
+    def setUp(self):
+        super().setUp()
+        self.given_landed_as_a_squash()
+
+    # ------------------------------------------------------------ how it is read
+
+    def test_ignores_a_land_record__when_it_is_a_symbolic_link(self):
+        """LD16 — LANDED.json a symlink to a good record outside the project: with the Lead — a session points the dashboard at any file the Owner can read."""
+        outside = self.given_kept_outside()
+        records = self.folder / "prs" / LAND_SLUG
+        records.mkdir()
+        (records / "LANDED.json").symlink_to(outside / "LANDED.json")
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record__when_it_is_a_hard_link(self):
+        """LD17 — LANDED.json a second name of a good record outside the project: with the Lead — a hard link reaches a file outside the project where a symlink is refused."""
+        outside = self.given_kept_outside()
+        records = self.folder / "prs" / LAND_SLUG
+        records.mkdir()
+        os.link(outside / "LANDED.json", records / "LANDED.json")
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record__when_its_folder_is_a_symbolic_link(self):
+        """LD18 — prs/sample-land a symlink to a folder outside holding a good record: with the Lead — only the last name is checked, so a linked folder leads out of the project."""
+        (self.folder / "prs" / LAND_SLUG).symlink_to(self.given_kept_outside(), target_is_directory=True)
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record_at_once__when_it_is_a_fifo(self):
+        """LD19 — LANDED.json a FIFO nobody writes to: with the Lead, within 20 seconds — the dashboard waits forever for a writer."""
+        records = self.folder / "prs" / LAND_SLUG
+        records.mkdir()
+        os.mkfifo(records / "LANDED.json")
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record__when_it_is_one_byte_over_the_read_limit(self):
+        """LD20 — a good record padded with trailing spaces to 65,537 bytes: with the Lead — a file of any size is read whole, or its first part is taken for the record."""
+        self.given_land_bytes(json.dumps(self.land_record()).encode().ljust(READ_LIMIT + 1))
+
+        self.assert_build_reads("with the Lead")
+
+    def test_reads_a_direct_build_complete__when_the_land_record_is_exactly_at_the_read_limit(self):
+        """LD21 — the same record padded to 65,536 bytes: complete — a record the read takes whole is refused for its padding, and LD20 would pass for the wrong reason."""
+        self.given_land_bytes(json.dumps(self.land_record()).encode().ljust(READ_LIMIT))
+
+        self.assert_build_reads("complete")
+
+    def test_reads_a_direct_build_complete__when_it_is_the_oldest_of_the_900_commits_a_land_record_can_list(self):
+        """LD22 — 900 ids of 40 characters, the build's last: complete — a large project branch's record is over the limit, or cut short, and its oldest builds go back to the Lead."""
+        newer = [f"{n:040x}" for n in range(1, 900)]
+        self.given_land_record(self.land_record(commits=[*newer, self.recorded]))
+
+        self.assert_build_reads("complete")
+
+    # ------------------------------------------------------------ its shape
+
+    def test_ignores_a_land_record__when_it_is_not_json(self):
+        """LD23 — a good record without its closing brace: with the Lead, no error — one half-written file stops the dashboard."""
+        self.given_land_bytes(json.dumps(self.land_record()).encode().removesuffix(b"}"))
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record__when_it_is_not_utf_8(self):
+        """LD24 — a good record with the byte 0xff in its `from`: with the Lead, no error — a byte that cannot be decoded stops the dashboard."""
+        self.given_land_bytes(json.dumps(self.land_record()).encode().replace(b"integration/", b"integration\xff"))
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record__when_it_is_not_an_object(self):
+        """LD25 — a list holding a good record: with the Lead, no error — a key is looked up in a list and the dashboard stops."""
+        self.given_land_record([self.land_record()])
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record__when_its_sha_is_the_word_main(self):
+        """LD26 — `sha` the word `main`: with the Lead — a ref name resolves to main itself, which is always on main."""
+        self.given_land_record(self.land_record(sha="main"))
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record__when_it_has_no_sha(self):
+        """LD27 — no `sha` key: with the Lead, no error — the list of commits is believed on its own, or the missing key stops the dashboard."""
+        record = self.land_record()
+        del record["sha"]
+        self.given_land_record(record)
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record__when_one_of_its_commits_is_the_word_main(self):
+        """LD28 — `commits` listing the build's commit and the word `main`: with the Lead — a record no land wrote is believed for the part of it that looks right."""
+        self.given_land_record(self.land_record(commits=[*self.commits, "main"]))
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record__when_one_of_its_commits_is_not_text(self):
+        """LD29 — `commits` listing the build's commit and an empty list: with the Lead, no error — an entry of another type stops the dashboard."""
+        self.given_land_record(self.land_record(commits=[*self.commits, []]))
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record__when_its_commits_are_an_object(self):
+        """LD30 — `commits` an object whose keys are the ids: with the Lead — a value that is no list passes for one because its keys look right (assumed Q3)."""
+        self.given_land_record(self.land_record(commits={commit: True for commit in self.commits}))
+
+        self.assert_build_reads("with the Lead")
+
+    def test_ignores_a_land_record__when_it_has_no_commits(self):
+        """LD31 — no `commits` key: with the Lead, no error — the missing key stops the dashboard (assumed Q3)."""
+        record = self.land_record()
+        del record["commits"]
+        self.given_land_record(record)
+
+        self.assert_build_reads("with the Lead")
+
+    # ------------------------------------------------------------ which ones are read
+
+    def test_never_reads_a_land_record__when_its_folder_is_named_what_no_branch_can_be(self):
+        """LD32 — a good record in prs/sample-land.lock/ (no branch can end `.lock`): with the Lead — a record is read from a folder no land could have written to."""
+        self.given_land_record(self.land_record(), slug=f"{LAND_SLUG}.lock")
+
+        self.assert_build_reads("with the Lead")
+
+    def test_never_reads_a_land_record__when_its_folders_name_ends_in_a_line_feed(self):
+        """LD33 — a good record in a folder named `sample-land` and a line feed: with the Lead — the name is checked up to its last line, not to its last byte."""
+        self.given_land_record(self.land_record(), slug=f"{LAND_SLUG}\n")
+
+        self.assert_build_reads("with the Lead")
+
+    def test_reads_a_direct_build_complete__when_a_land_record_before_the_one_that_lists_it_is_not_json(self):
+        """LD34 — prs/sample-fill-01's record cut short, then LD1's good one: complete — one broken record hides every land after it."""
+        self.given_land_bytes(b'{"sha": ', slug="sample-fill-01")
+        self.given_land_record(self.land_record())
+
+        self.assert_build_reads("complete")
+
+    def given_other_land_records(self, count):
+        """`count` good land records on main, each listing a commit that is not the build's, in folders named before
+        `sample-land`."""
+        for n in range(1, count + 1):
+            self.given_land_record(self.land_record(commits=["5e6f7a8b" * 5]), slug=f"sample-fill-{n:02}")
+
+    def test_never_reads_a_land_record__when_fifty_folders_named_before_it_hold_one(self):
+        """LD35 — fifty other land records, then LD1's as the 51st in name order: with the Lead — a session can make every refresh read as many files as it likes."""
+        self.given_other_land_records(LAND_RECORDS_READ)
+        self.given_land_record(self.land_record())
+
+        self.assert_build_reads("with the Lead")
+
+    def test_reads_a_direct_build_complete__when_its_land_record_is_the_fiftieth_by_name(self):
+        """LD36 — 49 other land records, LD1's, and one more named after it: complete — the count stops one short, or takes the folders in no order, so a land counts on one disk and not on another."""
+        self.given_land_record(self.land_record())
+        self.given_land_record(self.land_record(commits=["5e6f7a8b" * 5]), slug="sample-later")
+        self.given_other_land_records(LAND_RECORDS_READ - 1)
+
+        self.assert_build_reads("complete")
+
+    def test_reads_a_direct_build_complete__when_sixty_folders_named_before_its_land_record_hold_none(self):
+        """LD37 — sixty folders with no LANDED.json, then LD1's: complete — a project with many builds uses the fifty up on folders that hold no record (assumed Q1)."""
+        for n in range(1, 61):
+            (self.folder / "prs" / f"sample-fill-{n:02}").mkdir()
+        self.given_land_record(self.land_record())
+
+        self.assert_build_reads("complete")
+
+    # ------------------------------------------------------------ what is shown of it
+
+    def given_marked_land_record(self):
+        """LD1's record with a marker in each field the dashboard does not check. Returns what must not be shown."""
+        self.given_land_record(self.land_record(**{"at": f"{LAND_MARKER_DAY}T03:03:03+00:00", "branch": f"{LAND_MARKER}-onto",
+                                                   "from": f"{LAND_MARKER}-from", "gates": [f"{LAND_MARKER}-gate"]}))
+        return LAND_MARKER, LAND_MARKER_DAY, self.landed[:7], self.tip[:7], self.main_before[:7]
+
+    def test_shows_nothing_of_a_land_record__on_any_page_or_in_the_summary(self):
+        """LD38 — a counted land record with markers in its names, date and gates: neither they nor its commit ids are in the text summary or any page `--once` writes — a session writes text onto the Owner's page through a file nobody escapes."""
+        hidden = self.given_marked_land_record()
+
+        summary = self.run_dash("sample")
+        written = self.run_dash("--once", str(self.out))
+
+        self.assertIn("complete", unit_line(summary.stdout, "U1"))
+        self.assertEqual(written.returncode, 0, written.stderr)
+        self.assertIn(SLUG, self.pages())
+        shown = summary.stdout + summary.stderr + written.stdout + written.stderr + self.pages()
+        self.assertEqual([text for text in hidden if text in shown], [])
+
+    def test_shows_nothing_of_a_land_record__in_the_attention_feed(self):
+        """LD39 — LD38's record and a stopped session, so the feed has a row: /attention.json holds that row and nothing of the record — a session's text reaches the Owner's notifications."""
+        hidden = self.given_marked_land_record()
+        self.given_session(slug=SECOND, phase="stopped",
+                           stop_reason={"code": "verification-failed", "detail": "the sample's suite is red"})
+        self.assert_build_reads("complete")
+        port, get = self.serve()
+
+        status, body = get("/attention.json", f"127.0.0.1:{port}")
+
+        self.assertEqual(status, 200)
+        self.assertEqual([row["title"] for row in json.loads(body)], ["002-second"])
+        self.assertEqual([text for text in hidden if text in body], [])
+
+
+class LandRecordServed(LandRecordCase):
+    """LD40–LD42 · under `--serve`, a build read complete through a land record is held as a verified accept record is: for the
+    life of the process, against the commit its ACCEPTED.json names, and only once it was read complete."""
+
+    serve_twice_recording_git = InMainCache.serve_twice_recording_git
+    completion = InMainCache.completion
+
+    def setUp(self):
+        super().setUp()
+        self.given_landed_as_a_squash()
+
+    def completions(self, between):
+        """`sample`'s percent complete on the index before and after `between`, from one server."""
+        answer = self.serve_twice_recording_git("/", between)
+        self.assertIsNotNone(answer, "the server never answered")
+        return self.completion(answer[0]), self.completion(answer[1])
+
+    def test_keeps_a_direct_build_complete__when_its_land_record_is_removed_after_a_refresh_read_it(self):
+        """LD40 — LD1 read once, then the land record removed: complete on both refreshes — a build the Owner saw complete goes back to the Lead under a running server, which a verified accept record's never does."""
+        path = self.given_land_record(self.land_record())
+
+        self.assertEqual(self.completions(path.unlink), ("100%", "100%"))
+
+    def test_reads_a_direct_build_complete_on_the_next_refresh__when_its_land_record_is_written_after_a_refresh(self):
+        """LD41 — no land record at the first refresh, LD1's at the second: not complete, then complete — a remembered negative, or a list of land records read once, hides the Owner's land for the life of the server."""
+        self.assertEqual(self.completions(lambda: self.given_land_record(self.land_record())), ("0%", "100%"))
+
+    def test_checks_the_build_again__when_its_accept_record_is_rewritten_after_a_land_record_completed_it(self):
+        """LD42 — LD1 read once, then ACCEPTED.json rewritten to the build's branch tip, which no land record lists: complete, then not — a session swaps its record once a land has made it trusted."""
+        self.given_land_record(self.land_record())
+        unlanded = self.rev("rev-parse", BRANCH)
+
+        self.assertEqual(self.completions(lambda: self.given_direct_record(unlanded)), ("100%", "0%"))
+
+
 if __name__ == "__main__":
     unittest.main()

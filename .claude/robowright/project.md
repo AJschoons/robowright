@@ -232,6 +232,12 @@ A direct build has no session directory. Its change description is `<project_dir
 composes that line from the launch's `--base`, `git rev-parse` of the reviewed tip and this message path; the change
 description names the base and the reviewed tip and carries no accept line. The Owner runs it.
 
+**Landing a project branch.** When a project that declares one is finished, the Lead asks the Owner for the shape, one
+squash or the whole branch, and hands over
+`~/.claude/skills/lead/scripts/accept.sh --land=<squash or branch> -S --repo=<main clone> --from=<the project branch> --onto=main --tip <tip> --gates=<every gate, comma-joined> [--message <project_dir>/prs/<slug>/commit-message.txt] <project_dir> <slug>`,
+with no `--message` when the land makes no commit. The Owner runs it. It refuses, writing nothing, unless the Lead's record says each of those gates passed on the exact
+tree it lands. Deleting the project branch afterwards is the Owner's.
+
 **What a finished change carries.** One change description for the whole change, at
 `<session_dir>/prs/<unit>.md`, plain Markdown with no pull-request template, written for the Owner
 in plain words (`robowright` → Contracts every role keeps, 12). Its parts, in this order:

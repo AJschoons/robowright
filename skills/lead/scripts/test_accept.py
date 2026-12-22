@@ -3310,5 +3310,1631 @@ class DirectHolderTests(DirectProjectBranchCase):
         self.assertFalse((self.records / "ACCEPTED.json").exists())
 
 
+# ------------------------------------------------------------------ the land: a project branch onto main (LD rows)
+
+LAND_SLUG = "sample-land"
+OWNER_GIT = HERE.parent.parent / "robowright" / "scripts" / "owner_git.py"
+# Text planted in a merged-tree record: a refused land must print none of it.
+GATE_MARKER = "STAND-IN-GATE-LINE"
+LANDED_KEYS = ["at", "branch", "commits", "from", "gates", "moved", "onto", "sha", "shape", "tip"]
+# What the session and the direct form print on a usage error, as a whole.
+OTHER_FORMS_USAGE = (
+    "accept: usage: accept.sh [-S|--sign] --tip <commit> --message <file> [--onto=<branch>] <session_dir>, or accept.sh "
+    "--direct [-S|--sign] --base <commit> --tip <commit> --message <file> [--onto=<branch>] <project_dir> <slug>\n")
+
+
+class LandCase(TargetCase):
+    """A project branch ready to land: integration/sample two commits (PROJECT.md, NEWS.md) past main, declared by project
+    `sample`, held by no checkout; main unmoved and checked out in the main clone; an empty prs/sample-land/ in the
+    project folder. No gate record: each test that lands writes one."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder = self.projects / "sample"
+        self.records = self.folder / "prs" / LAND_SLUG
+        self.records.mkdir(parents=True)
+        self.old_main = self.rev("main")
+        self.git(self.main, "switch", "-q", "-c", PROJECT_BRANCH)
+        self.commit(self.main, "PROJECT.md", "project: the sample project's first commit")
+        self.commit(self.main, "NEWS.md", "news: the sample project's second commit")
+        self.git(self.main, "switch", "-q", "main")
+        self.given_declared(PROJECT_BRANCH)
+        self.project_tip = self.rev(PROJECT_BRANCH)
+        self.project_first = self.git(self.main, "rev-parse", f"{PROJECT_BRANCH}~1")
+
+    # ------------------------------------------------------------ given
+
+    def given_main_commit(self, name, subject):
+        """One commit on main writing `name`; returns main's new id."""
+        self.commit(self.main, name, subject)
+        return self.rev("main")
+
+    def given_main_conflicting(self):
+        """main gains its own PROJECT.md, which the project branch wrote too."""
+        return self.given_main_commit("PROJECT.md", "project: main's own text")
+
+    def land_record(self, **values):
+        """The merged-tree record a land run now takes: integration/sample merged onto main by the test's own git, main's
+        id, the branch's tip, and passing gates `build` and `suite`; `values` replace any of them."""
+        merged = self.git(self.main, "merge-tree", "--write-tree", "--no-messages", "main", PROJECT_BRANCH).splitlines()[0]
+        return self.gated_record(**dict({"tree": merged, "onto": self.rev("main"), "tip": self.rev(PROJECT_BRANCH),
+                                         "gates": [self.gate("build"), self.gate("suite")]}, **values))
+
+    def given_no_land_record(self):
+        path = self.records / "MERGED-TREE.json"
+        if path.is_symlink() or path.exists():
+            path.unlink()
+        return path
+
+    def given_land_record(self, value=None):
+        """MERGED-TREE.json in prs/sample-land/, replacing whatever is there: `value`, or land_record() when None."""
+        self.given_no_land_record()
+        return self.given_merged_tree_record(self.land_record() if value is None else value, folder=self.records)
+
+    # ------------------------------------------------------------ when
+
+    def land_argv(self, *extra, **changed):
+        """The land line's arguments: a squash of integration/sample onto main in the main clone, gates `build,suite`,
+        with `extra` first. `changed` gives shape, repo, source (--from), onto, tip, gates or slug another value, and
+        None leaves the option off. `message` is the text of the file --message names, written now; `message_at` is a
+        path given as it is, with nothing written."""
+        line = dict(shape="squash", repo=self.main, source=PROJECT_BRANCH, onto="main", tip=self.project_tip,
+                    gates="build,suite", message=EDITED, message_at=None, slug=LAND_SLUG)
+        self.assertEqual(set(changed) - set(line), set())
+        line.update(changed)
+        argv = list(extra)
+        for option, key in (("land", "shape"), ("repo", "repo"), ("from", "source"), ("onto", "onto"), ("gates", "gates")):
+            if line[key] is not None:
+                argv.append(f"--{option}={line[key]}")
+        if line["tip"] is not None:
+            argv += ["--tip", line["tip"]]
+        if line["message_at"] is not None:
+            argv += ["--message", str(line["message_at"])]
+        elif line["message"] is not None:
+            path = self.records / "commit-message.txt"
+            path.write_text(line["message"])
+            argv += ["--message", str(path)]
+        return argv + [str(self.folder), line["slug"]]
+
+    def run_land(self, argv, script=ACCEPT):
+        """`script` with `argv` from the scratch root; the test fails past 60 seconds."""
+        done = subprocess.run(["bash", str(script), *argv], capture_output=True, text=True, env=self.accept_env(),
+                              cwd=self.tmp.name, timeout=60)
+        return done.returncode, done.stdout, done.stderr
+
+    def land(self, *extra, **changed):
+        return self.run_land(self.land_argv(*extra, **changed))
+
+    # ------------------------------------------------------------ then
+
+    def refs(self):
+        """Every ref of the main clone and its id."""
+        listed = self.git(self.main, "for-each-ref", "--format=%(refname) %(objectname)")
+        return dict(line.split(" ") for line in listed.splitlines())
+
+    def project_files(self):
+        """Every entry in the project folder, robowright.json among them: a file by its bytes, a link by its target, and
+        anything else by its mode. Nothing is followed or waited on."""
+        files = {}
+        for path in sorted(self.folder.rglob("*")):
+            name = str(path.relative_to(self.folder))
+            if path.is_symlink():
+                files[name] = ("link", os.readlink(path))
+            elif path.is_file():
+                files[name] = path.read_bytes()
+            else:
+                files[name] = path.lstat().st_mode
+        return files
+
+    def land_snapshot(self):
+        """Everything a refused land must leave alone."""
+        return (self.refs(), self.git(self.main, "symbolic-ref", "HEAD"), self.git(self.main, "status", "--porcelain"),
+                self.project_files())
+
+    def assert_land_refused(self, name, *extra, script=ACCEPT, **changed):
+        """The land exits 2 with one `refused: ` line on stderr, its code `name`, and changes nothing. Returns that line
+        and both streams together."""
+        argv = self.land_argv(*extra, **changed)
+        before = self.land_snapshot()
+        code, out, err = self.run_land(argv, script=script)
+        self.assertEqual(code, 2, err)
+        refusals = [line for line in err.splitlines() if line.startswith("refused: ")]
+        self.assertEqual([line.split(": ")[1] for line in refusals], [name], err)
+        self.assertEqual(self.land_snapshot(), before)
+        return refusals[0], out + err
+
+    def assert_land_usage(self, argv):
+        """The land exits 1 with the land's own usage line and nothing of the other forms', and changes nothing."""
+        before = self.land_snapshot()
+        code, _, err = self.run_land(argv)
+        self.assertEqual(code, 1, err)
+        lines = [line for line in err.splitlines() if "usage: accept.sh --land=squash|branch" in line]
+        self.assertEqual(len(lines), 1, err)
+        for word in ("--repo=", "--from=", "--onto=", "--tip", "--gates=", "--message", "<project_dir>", "<slug>"):
+            self.assertIn(word, lines[0])
+        self.assertNotIn("--direct", err)
+        self.assertNotIn("<session_dir>", err)
+        self.assertEqual(self.land_snapshot(), before)
+
+    def assert_landed(self, code, err):
+        """Exit 0, and main one commit past its id before the land; returns that commit."""
+        self.assertEqual(code, 0, err)
+        return self.assert_one_commit_on("main", self.old_main)
+
+    def landed_record(self):
+        return json.loads((self.records / "LANDED.json").read_text())
+
+    def index_of(self, out, start):
+        """Where stdout's one line starting `start` is."""
+        found = [i for i, line in enumerate(out.splitlines()) if line.startswith(start)]
+        self.assertEqual(len(found), 1, f"{start!r} in: {out}")
+        return found[0]
+
+
+class LandSquashTests(LandCase):
+    """LD1 to LD3 · a gated squash puts one commit on main and moves nothing else."""
+
+    def test_land__a_squash_on_an_unmoved_main_adds_one_commit_with_the_project_branchs_tree(self):
+        """LD1 main gains one commit, its one parent main's old id, its tree the project branch tip's, its message the file's without its # line, and the project branch keeps its id — the land replays, drops or rewrites the project's work, or a note to the Owner reaches history."""
+        self.given_land_record()
+
+        code, _, err = self.land(message=PREPARED)
+
+        new = self.assert_landed(code, err)
+        self.assertEqual(self.git(self.main, "rev-list", "--parents", "-n", "1", new).split(), [new, self.old_main])
+        self.assertEqual(self.git(self.main, "rev-parse", f"{new}^{{tree}}"),
+                         self.git(self.main, "rev-parse", f"{self.project_tip}^{{tree}}"))
+        self.assertEqual(self.git(self.main, "log", "-1", "--format=%B", "main"),
+                         "notes: a prepared title message\n\nwritten to a file before the accept")
+        self.assertEqual(self.rev(PROJECT_BRANCH), self.project_tip)
+
+    def test_land__moves_only_main_and_the_main_clones_files_follow(self):
+        """LD2 every ref but main keeps its id, none appears or goes, and the main clone, on main, holds the landed files with a clean status — the land moves or deletes another branch, or leaves the Owner's checkout showing the project's work as deleted."""
+        self.given_land_record()
+        before = self.refs()
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 0, err)
+        after = self.refs()
+        self.assertNotEqual(after.pop("refs/heads/main"), before.pop("refs/heads/main"))
+        self.assertEqual(after, before)
+        self.assertEqual(self.git(self.main, "symbolic-ref", "HEAD"), "refs/heads/main")
+        self.assertEqual(self.files(self.main), ["NEWS.md", "PROJECT.md", "README.md"])
+        self.assertEqual(self.git(self.main, "status", "--porcelain"), "")
+
+    def test_land__a_squash_on_a_moved_main_keeps_mains_file_and_adds_the_project_branchs_changes(self):
+        """LD3 main gained CHANGELOG.md: the new commit's one parent is that main, its tree holds CHANGELOG.md, and it changes NEWS.md and PROJECT.md alone — the land carries the project branch's own tree and reverts what main gained."""
+        moved = self.given_main_commit("CHANGELOG.md", "changelog: a commit the project branch never saw")
+        self.given_land_record()
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 0, err)
+        new = self.rev("main")
+        self.assertEqual(self.git(self.main, "rev-list", "--parents", "-n", "1", new).split(), [new, moved])
+        self.assertEqual(self.landed_names(), ["CHANGELOG.md", "NEWS.md", "PROJECT.md", "README.md"])
+        self.assertEqual(self.git(self.main, "diff", "--name-only", moved, new).split(), ["NEWS.md", "PROJECT.md"])
+
+
+class LandGateTests(LandCase):
+    """LD4 to LD7 · a land goes on only over a record that names the landed tree, main's id and the tip, and holds
+    exactly the line's gates, each passing."""
+
+    def marked(self, name, verdict="pass", **extra):
+        """A gate entry whose line holds the marker."""
+        return self.gate(name, verdict, line=f"{GATE_MARKER} {name}", **extra)
+
+    def test_land__refused_land_ungated_unless_the_record_gates_this_land(self):
+        """LD4 with --gates=build,suite: no record, one for another tree, target or tip, a failed or not-run suite, a missing, extra or repeated gate are each refused land-ungated, nothing changed, none of the record's text printed — main takes a tree some gate never passed on."""
+        build, suite = self.marked("build"), self.marked("suite")
+        records = {
+            "no record": None,
+            "another tree": self.land_record(gates=[build, suite], tree=self.git(self.main, "rev-parse", "main^{tree}")),
+            "another target id": self.land_record(gates=[build, suite], onto=self.project_first),
+            "another tip": self.land_record(gates=[build, suite], tip=self.project_first),
+            "suite failed": self.land_record(gates=[build, self.marked("suite", "fail")]),
+            "suite not run": self.land_record(gates=[build, self.marked("suite", "not-run", reason=f"{GATE_MARKER} no device")]),
+            "only build": self.land_record(gates=[build]),
+            "sweep as well": self.land_record(gates=[build, suite, self.marked("sweep")]),
+            "suite twice": self.land_record(gates=[build, suite, suite]),
+        }
+        for case, record in records.items():
+            with self.subTest(record=case):
+                if record is None:
+                    self.given_no_land_record()
+                else:
+                    self.given_land_record(record)
+                _, streams = self.assert_land_refused("land-ungated")
+                self.assertNotIn(GATE_MARKER, streams)
+
+    def test_land__refused_land_ungated_when_the_record_is_a_link_a_fifo_or_not_json(self):
+        """LD5 a link to a good record, a FIFO and a record cut short are each refused land-ungated within the timeout, nothing changed, none of its text printed — a session points the check at a file elsewhere, or hangs the Owner's command."""
+        good = json.dumps(self.land_record(gates=[self.marked("build"), self.marked("suite")]))
+        elsewhere = self.root / "elsewhere.json"
+        elsewhere.write_text(good + "\n")
+        path = self.records / "MERGED-TREE.json"
+        plants = {
+            "a link": lambda: path.symlink_to(elsewhere),
+            "a FIFO": lambda: os.mkfifo(path),
+            "not JSON": lambda: path.write_text(good[:-1] + "\n"),
+        }
+        for case, plant in plants.items():
+            with self.subTest(record=case):
+                self.given_no_land_record()
+                plant()
+                _, streams = self.assert_land_refused("land-ungated")
+                self.assertNotIn(GATE_MARKER, streams)
+
+    def test_land__refused_land_ungated_on_a_moved_main_when_the_record_names_the_project_branchs_own_tree(self):
+        """LD6 main gained CHANGELOG.md, and the record names the project branch tip's tree: refused land-ungated, nothing changed — gates run on the branch alone vouch for a merged tree nothing was run on."""
+        self.given_main_commit("CHANGELOG.md", "changelog: a commit the project branch never saw")
+        self.given_land_record(self.land_record(tree=self.git(self.main, "rev-parse", f"{PROJECT_BRANCH}^{{tree}}")))
+
+        self.assert_land_refused("land-ungated")
+
+    def test_land__lands_when_the_record_lists_the_lines_gates_in_another_order(self):
+        """LD7 --gates=suite,build over a record listing build then suite lands, and LANDED.json's gates are suite, build — a good record is refused for its order, or the land record keeps the record's list and not the Owner's line."""
+        self.given_land_record()
+
+        code, _, err = self.land(gates="suite,build")
+
+        self.assert_landed(code, err)
+        self.assertEqual(self.landed_record()["gates"], ["suite", "build"])
+
+
+class LandGateListTests(LandCase):
+    """LD8, LD9 · the line's --gates is one to eight distinct gate names, held to that before anything is read."""
+
+    def test_land__refused_gates_invalid_for_a_missing_or_misshapen_gate_list(self):
+        """LD8 no --gates, an empty one, a repeated name, nine names, and names out of shape are each refused gates-invalid with no message file and no repository at --repo — the land goes on with no gate named, or a value never checked reaches a later step."""
+        values = {
+            "missing": None,
+            "empty": "",
+            "a repeated name": "build,build",
+            "nine names": "g1,g2,g3,g4,g5,g6,g7,g8,g9",
+            "a capital": "Build,suite",
+            "an empty name": "build,,suite",
+            "a trailing comma": "build,suite,",
+            "a space": "build, suite",
+            "a newline": "build\nsuite",
+            "a flag": "--build",
+            "41 characters": "a" * 41,
+        }
+        for case, value in values.items():
+            with self.subTest(gates=case):
+                self.assert_land_refused("gates-invalid", gates=value, repo=self.root / "no-repository",
+                                         message_at=self.records / "no-message.txt")
+
+    def test_land__takes_eight_gates_one_of_them_forty_characters_long(self):
+        """LD9 eight distinct names, one of 40 characters, over a record holding them all, land — a project at the limit the gate record itself allows can never land."""
+        names = ["g1", "g2", "g3", "g4", "g5", "g6", "g7", "a" * 40]
+        self.given_land_record(self.land_record(gates=[self.gate(name) for name in names]))
+
+        code, _, err = self.land(gates=",".join(names))
+
+        self.assert_landed(code, err)
+
+
+class LandConflictTests(LandCase):
+    """LD10 · a conflict refuses, and its next step is the Owner's own git on the project branch."""
+
+    def test_land__a_conflict_is_refused_naming_both_branches_and_where_to_resolve_it(self):
+        """LD10 main with its own PROJECT.md: refused range-conflicts, nothing changed, the line naming both branches, that nothing landed and to resolve it, and neither a rebase nor a follow-up build (assumed Q1) — a half-merged main, or the Owner is sent to a step that does not fit a project branch."""
+        self.given_main_conflicting()
+
+        line, _ = self.assert_land_refused("range-conflicts")
+
+        self.assertIn(PROJECT_BRANCH, line)
+        self.assertRegex(line.replace(str(self.root), "<root>"), MAIN_WORD)
+        self.assertRegex(line, r"(?i)\bnothing\b[^.;:]*\blanded\b")
+        self.assertRegex(line, r"(?i)\bresolve")
+        self.assertNotRegex(line, r"(?i)rebase")
+        self.assertNotIn(FOLLOW_UP, line)
+
+
+class LandDeclarationTests(LandCase):
+    """LD11 · the project's declaration can stop a land and never redirect it. projects/keeper names the main clone too,
+    so it stays configured whatever `sample`'s file becomes."""
+
+    def test_land__refused_from_mismatch_unless_the_project_declares_the_lines_branch(self):
+        """LD11 no declared base, another branch declared, a base out of shape, and a robowright.json that is a link are each refused from-mismatch, nothing changed, the line naming the project folder and the branch declared — a project's land takes a branch the project never declared, or follows an edit a session made."""
+        self.given_declared(None, project="keeper")
+        self.git(self.main, "branch", "release/sample", "main")
+        self.given_land_record()
+        settings = self.folder / "robowright.json"
+
+        def linked():
+            self.given_declared(PROJECT_BRANCH)
+            settings.rename(self.root / "elsewhere.json")
+            settings.symlink_to(self.root / "elsewhere.json")
+
+        cases = (
+            ("no base", lambda: self.given_declared(None), str(self.folder)),
+            ("another branch", lambda: self.given_declared("release/sample"), "release/sample"),
+            ("a base out of shape", lambda: self.given_declared("a..b"), str(self.folder)),
+            ("a link", linked, str(self.folder)),
+        )
+        for case, declare, named in cases:
+            with self.subTest(declared=case):
+                declare()
+                line, _ = self.assert_land_refused("from-mismatch")
+                self.assertIn(str(self.folder), line)
+                self.assertIn(named, line)
+
+
+class LandLineTests(LandCase):
+    """LD12 to LD15 · the shape has no default, and a line of another form is the land's own usage error."""
+
+    def test_land__refused_land_shape_unless_the_line_names_squash_or_branch(self):
+        """LD12 `--land=`, `--land=fast` and a bare `--land` are each refused land-shape, nothing changed, the line naming both shapes — the land picks a shape the Owner was never asked about."""
+        self.given_land_record()
+        for case, extra, shape in (("empty", (), ""), ("fast", (), "fast"), ("bare", ("--land",), None)):
+            with self.subTest(land=case):
+                line, _ = self.assert_land_refused("land-shape", *extra, shape=shape)
+                self.assertRegex(line, r"\bsquash\b")
+                self.assertRegex(line, r"\bbranch\b")
+
+    def test_land__with_direct_or_base_is_the_lands_usage_error(self):
+        """LD13 --land=squash with --direct before it, or with --base, exits 1 with the land's own usage line, nothing changed — one form's option is dropped and the other form runs."""
+        self.given_land_record()
+        for extra in (("--direct",), ("--base", self.old_main)):
+            with self.subTest(option=extra[0]):
+                self.assert_land_usage(self.land_argv(*extra))
+
+    def test_land__without_repo_from_or_onto_is_the_lands_usage_error(self):
+        """LD14 a line with no --repo, no --from or no --onto exits 1 with the land's own usage line, nothing changed — the land infers its clone, its source or its target from a checkout or a file."""
+        self.given_land_record()
+        for option in ("repo", "source", "onto"):
+            with self.subTest(left_off=option):
+                self.assert_land_usage(self.land_argv(**{option: None}))
+
+    def test_land__with_one_or_three_positionals_is_the_lands_usage_error(self):
+        """LD15 a line with no <slug>, or with a third positional, exits 1 with the land's own usage line, nothing changed (assumed Q2) — the land records under a name the Owner did not write, or drops a word of the line."""
+        self.given_land_record()
+        argv = self.land_argv()
+        for case, line in (("no slug", argv[:-1]), ("three", [*argv, "another-land"])):
+            with self.subTest(positionals=case):
+                self.assert_land_usage(line)
+
+
+class LandNamesTests(LandCase):
+    """LD16 to LD20 · --from and --onto are held to the branch-name check, and each names a branch of the main clone."""
+
+    def given_tag(self):
+        """A tag release/sample in the main clone, and no branch of that name."""
+        self.git(self.main, "tag", "release/sample", self.project_tip)
+
+    def given_second_repository(self, branch):
+        """<root>/sample-docs, configured beside the main clone through projects/keeper, with a branch `branch`."""
+        other = self.root / "sample-docs"
+        other.mkdir()
+        self.git(other, "init", "-q", "-b", "main")
+        self.git(other, "config", "user.name", "Sample Owner")
+        self.git(other, "config", "user.email", "owner@example.invalid")
+        self.commit(other, "README.md", "readme: the sample docs")
+        self.git(other, "branch", branch)
+        self.given_allowlisted(self.main, other)
+        keeper = self.projects / "keeper"
+        keeper.mkdir()
+        (keeper / "robowright.json").write_text(json.dumps({"project": "keeper", "repos": [
+            {"name": "sample-docs", "path": str(other), "origin": "git@example.invalid:sample-docs.git"}]}) + "\n")
+
+    def test_land__refused_from_invalid_for_a_name_the_branch_name_check_refuses(self):
+        """LD16 --from= -x, a..b, x@{-1} or empty (the empty one assumed Q3) is refused from-invalid, nothing changed, the line naming --from and not --onto — a name git reads as a flag, a range or a reflog entry reaches git, or the Owner fixes the wrong option."""
+        for value in ("-x", "a..b", "x@{-1}", ""):
+            with self.subTest(source=value):
+                line, _ = self.assert_land_refused("from-invalid", source=value)
+                self.assertIn("--from", line)
+                self.assertNotIn("--onto", line)
+
+    def test_land__refused_from_missing_for_a_declared_branch_the_main_clone_does_not_have(self):
+        """LD17 a declared --from that names no branch, or that only a tag has, is refused from-missing, nothing changed — a tag's commit lands as if it were the project branch."""
+        self.given_tag()
+        for value in ("integration/missing", "release/sample"):
+            with self.subTest(source=value):
+                self.given_declared(value)
+                self.assert_land_refused("from-missing", source=value)
+
+    def test_land__refused_same_branch_when_from_is_onto(self):
+        """LD18 --onto=integration/sample beside --from=integration/sample is refused same-branch, nothing changed — the Owner reads that there is nothing to land and not that the line is wrong."""
+        self.assert_land_refused("same-branch", onto=PROJECT_BRANCH)
+
+    def test_land__refused_onto_invalid_or_onto_missing_as_an_accept_is(self):
+        """LD19 --onto= a..b, -x or empty is refused onto-invalid, and a name no branch has, or only a tag has, onto-missing, nothing changed — the land creates its target, or lands on a name git reads another way."""
+        self.given_tag()
+        for value, name in (("a..b", "onto-invalid"), ("-x", "onto-invalid"), ("", "onto-invalid"),
+                            ("integration/missing", "onto-missing"), ("release/sample", "onto-missing")):
+            with self.subTest(onto=value):
+                self.assert_land_refused(name, onto=value)
+
+    def test_land__refused_when_only_another_configured_repository_has_the_branch(self):
+        """LD20 release/next is a branch of a second configured repository alone: --onto=release/next is refused onto-missing and a declared --from=release/next from-missing, nothing changed — the check asks any repository, and the land then dies or creates the branch in this one."""
+        self.given_second_repository("release/next")
+        with self.subTest(option="--onto"):
+            self.assert_land_refused("onto-missing", onto="release/next")
+        with self.subTest(option="--from"):
+            self.given_declared("release/next")
+            self.assert_land_refused("from-missing", source="release/next")
+
+
+class LandSpellingTests(LandCase):
+    """LD57 to LD60 · a branch is the one the line spells, letter case included, on a disk that takes two spellings for one
+    file, and never another branch's second name."""
+
+    def given_draft(self):
+        """README.md edited and not committed in the main clone."""
+        (self.main / "README.md").write_text("an edit the Owner has not committed\n")
+
+    def assert_land_stops(self, **changed):
+        """The land exits 1, its stderr naming the main clone, and changes nothing."""
+        argv = self.land_argv(**changed)
+        before = self.land_snapshot()
+        code, _, err = self.run_land(argv)
+        self.assertEqual(code, 1, err)
+        self.assertIn(str(self.main), err)
+        self.assertEqual(self.land_snapshot(), before)
+
+    def test_land__refused_when_from_or_onto_is_a_branchs_name_in_another_letter_case(self):
+        """LD57 --onto=Main, and a declared --from=Integration/Sample, over a record that gates the land and an edited README.md, are refused onto-missing and from-missing, nothing changed — main moves under the checkout that holds it, which then shows the project's work as deleted."""
+        self.given_land_record()
+        self.given_draft()
+        with self.subTest(option="--onto"):
+            self.assert_land_refused("onto-missing", onto="Main")
+        with self.subTest(option="--from"):
+            self.given_declared("Integration/Sample")
+            self.assert_land_refused("from-missing", source="Integration/Sample")
+
+    def test_land__stops_when_a_checkout_holds_the_target_under_another_letter_case(self):
+        """LD58 the main clone's HEAD naming refs/heads/Main, which the disk reads as main: exit 1, the line naming that clone, nothing changed — the land finds no checkout holding main and moves it under this one."""
+        self.git(self.main, "symbolic-ref", "HEAD", "refs/heads/Main")
+        if subprocess.run(["git", "-C", str(self.main), "rev-parse", "--verify", "--quiet", "HEAD"], capture_output=True,
+                          env=self.env()).returncode != 0:
+            self.skipTest("this disk tells Main from main")
+        self.given_land_record()
+
+        self.assert_land_stops()
+
+    def test_land__stops_when_a_checkout_holds_a_second_branch_that_differs_only_by_letter_case(self):
+        """LD59 packed branches main and Main: with the main clone on Main and --onto=main, then on main with --onto=Main and an edited README.md, exit 1, nothing changed — the new id is written to the file both names read, under a checkout the land took for another branch's."""
+        self.git(self.main, "pack-refs", "--all")
+        self.git(self.main, "switch", "-q", "-c", "Main")
+        self.git(self.main, "pack-refs", "--all")
+        self.given_land_record()
+        with self.subTest(onto="main"):
+            self.assert_land_stops()
+        self.git(self.main, "switch", "-q", "main")
+        self.given_draft()
+        with self.subTest(onto="Main"):
+            self.assert_land_stops(onto="Main")
+
+    def test_land__refused_onto_missing_for_a_symbolic_ref_to_a_branch(self):
+        """LD60 refs/heads/trunk a symbolic ref to main, the main clone on main with an edited README.md: --onto=trunk is refused onto-missing, nothing changed — main moves through its second name, under the checkout that holds it and past the clean check."""
+        self.git(self.main, "symbolic-ref", "refs/heads/trunk", "refs/heads/main")
+        self.given_land_record()
+        self.given_draft()
+
+        self.assert_land_refused("onto-missing", onto="trunk")
+
+
+class LandRepoTests(LandCase):
+    """LD21, LD22 · --repo is the main clone of a configured repository."""
+
+    def test_land__refused_repo_not_main_clone_for_a_linked_worktree(self):
+        """LD21 --repo naming a linked worktree of the main clone is refused repo-not-main-clone, nothing changed — the land runs under a checkout a session can configure."""
+        self.given_land_record()
+
+        self.assert_land_refused("repo-not-main-clone", repo=self.worktree)
+
+    def test_land__a_repository_nothing_configures_is_refused_by_owner_gits_own_line(self):
+        """LD22 --repo naming a repository no configuration lists is refused worktree-unlisted, the line the one owner_git.py prints for that path, nothing changed — the land runs git in a repository the Owner never trusted."""
+        stranger = self.root / "stranger"
+        self.git(self.root, "clone", "-q", str(self.main), str(stranger))
+        printed = subprocess.run([sys.executable, str(OWNER_GIT), "worktree", str(stranger)], capture_output=True, text=True,
+                                 env=self.env(), cwd=self.tmp.name)
+        self.assertEqual(printed.returncode, 2, printed.stderr)
+
+        line, _ = self.assert_land_refused("worktree-unlisted", repo=stranger)
+
+        self.assertEqual(line, printed.stderr.strip())
+
+
+class LandTipTests(LandCase):
+    """LD23, LD24 · --tip is the project branch's tip, as a full commit id."""
+
+    def test_land__refused_tip_moved_when_the_project_branch_gained_a_commit(self):
+        """LD23 the project branch gains a commit after the line was composed: refused tip-moved, nothing changed — a commit the Owner's line never named lands on main."""
+        self.given_project_branch_commit("LATE.md", "late: a commit after the line was composed")
+        self.given_land_record()
+
+        self.assert_land_refused("tip-moved")
+
+    def test_land__refused_without_a_full_commit_id_as_the_tip(self):
+        """LD24 no --tip is refused tip-missing, and 39 characters, a branch name or HEAD tip-invalid, nothing changed — the land takes whatever the branch holds when it runs."""
+        for value, name in ((None, "tip-missing"), (self.project_tip[:39], "tip-invalid"), (PROJECT_BRANCH, "tip-invalid"),
+                            ("HEAD", "tip-invalid")):
+            with self.subTest(tip=value):
+                self.assert_land_refused(name, tip=value)
+
+
+class LandNothingTests(LandCase):
+    """LD25, LD26 · a land that would change nothing on main refuses."""
+
+    def test_land__refused_nothing_to_land_when_main_holds_the_tip(self):
+        """LD25 main at the project branch's tip, then one commit past it, is refused nothing-to-land each time, nothing changed — main gains an empty commit, and a land record says a project landed twice."""
+        self.git(self.main, "merge", "--ff-only", "-q", PROJECT_BRANCH)
+        with self.subTest(main="at the tip"):
+            self.given_land_record()
+            self.assert_land_refused("nothing-to-land")
+        with self.subTest(main="past the tip"):
+            self.given_main_commit("CHANGELOG.md", "changelog: a commit after the project branch")
+            self.given_land_record()
+            self.assert_land_refused("nothing-to-land")
+
+    def test_land__refused_nothing_to_land_when_the_landed_tree_is_mains_own(self):
+        """LD26 main has the project branch's changes in a commit of its own, so it lacks the tip and the merge gives main's tree: refused nothing-to-land over a record that gates it, nothing changed — main gains an empty commit."""
+        self.given_landed(PROJECT_BRANCH)
+        self.given_land_record()
+
+        self.assert_land_refused("nothing-to-land")
+
+
+class LandRecordTests(LandCase):
+    """LD27 to LD31 · LANDED.json says what landed, once, and a land that cannot write it says how to."""
+
+    def recovery_line(self, err):
+        """The line after `Write it with: ` in `err`, as the two argv lists its `|` separates."""
+        match = re.search(r"Write it with: (.*)$", err, re.M)
+        self.assertIsNotNone(match, err)
+        words = shlex.split(match.group(1))
+        cut = words.index("|")
+        return words[:cut], words[cut + 1:]
+
+    def test_land__writes_the_land_record_and_no_other_project_file(self):
+        """LD27 LANDED.json holds exactly sha, at, tip, onto, branch, from, shape, moved, gates and commits, the project branch's two commits newest first, and no other project file changes, robowright.json included — the dashboard cannot tell which units landed once the branch is deleted, or the land edits the declaration."""
+        self.given_land_record()
+        argv = self.land_argv()
+        before = self.project_files()
+
+        code, _, err = self.run_land(argv)
+
+        new = self.assert_landed(code, err)
+        record = self.landed_record()
+        self.assertEqual(sorted(record), LANDED_KEYS)
+        self.assertIsNotNone(datetime.fromisoformat(record.pop("at")).tzinfo)
+        self.assertEqual(record, {"sha": new, "tip": self.project_tip, "onto": self.old_main, "branch": "main",
+                                  "from": PROJECT_BRANCH, "shape": "squash", "moved": False, "gates": ["build", "suite"],
+                                  "commits": [self.project_tip, self.project_first]})
+        after = self.project_files()
+        after.pop(f"prs/{LAND_SLUG}/LANDED.json")
+        self.assertEqual(after, before)
+
+    def test_land__a_moved_main_is_recorded_as_moved_with_only_the_project_branchs_commits(self):
+        """LD28 main gained CHANGELOG.md: the record says moved true, onto that main, sha the new commit, and lists the project branch's two commits alone — the record names the cut as the target, or counts main's own commit as the project's."""
+        moved = self.given_main_commit("CHANGELOG.md", "changelog: a commit the project branch never saw")
+        self.given_land_record()
+
+        code, _, err = self.land()
+
+        self.assertEqual(code, 0, err)
+        record = self.landed_record()
+        self.assertEqual((record["sha"], record["onto"], record["moved"], record["commits"]),
+                         (self.rev("main"), moved, True, [self.project_tip, self.project_first]))
+
+    def test_land__a_second_land_with_the_same_slug_is_refused_even_with_main_put_back(self):
+        """LD29 after a land, the same line is refused already-landed, nothing changed, and again once main is put back at its old id — the project lands twice, and the first land's record is lost."""
+        self.given_land_record()
+        code, _, err = self.land()
+        self.assert_landed(code, err)
+
+        with self.subTest(main="landed"):
+            self.assert_land_refused("already-landed")
+        with self.subTest(main="put back"):
+            self.git(self.main, "reset", "-q", "--hard", self.old_main)
+            self.assert_land_refused("already-landed")
+
+    def test_land__refused_message_unreadable_when_the_lands_folder_is_a_link_or_missing(self):
+        """LD30 prs/sample-land/ a link to a folder holding a good message and record, then no such folder: each refused message-unreadable, nothing changed and nothing written through the link — main moves and the record goes to a folder a session chose, or nowhere."""
+        self.given_land_record()
+        message = self.records / "commit-message.txt"
+        message.write_text(EDITED)
+        elsewhere = self.root / "elsewhere"
+        self.records.rename(elsewhere)
+        self.records.symlink_to(elsewhere)
+        with self.subTest(folder="a link"):
+            self.assert_land_refused("message-unreadable", message_at=message)
+            self.assertEqual(sorted(p.name for p in elsewhere.iterdir()), ["MERGED-TREE.json", "commit-message.txt"])
+        self.records.unlink()
+        with self.subTest(folder="missing"):
+            self.assert_land_refused("message-unreadable", message_at=message)
+
+    def test_land__a_record_that_cannot_be_written_after_main_moved_ends_1_with_the_line_that_writes_it(self):
+        """LD31 prs/sample-land/ read-only: exit 1 with main at the new commit, stderr naming that commit, and the line it prints writes a whole LANDED.json — main moved, and nothing says so or how to record it."""
+        self.given_land_record()
+        argv = self.land_argv()
+        self.records.chmod(0o555)
+        try:
+            code, _, err = self.run_land(argv)
+        finally:
+            self.records.chmod(0o755)
+
+        self.assertEqual(code, 1, err)
+        new = self.assert_one_commit_on("main", self.old_main)
+        self.assertIn(new, err)
+        self.assertFalse((self.records / "LANDED.json").exists())
+        printer, writer = self.recovery_line(err)
+        printed = subprocess.run(printer, capture_output=True, check=True).stdout
+        subprocess.run(writer, input=printed, capture_output=True, check=True)
+        record = self.landed_record()
+        self.assertEqual(sorted(record), LANDED_KEYS)
+        self.assertEqual((record["sha"], record["tip"]), (new, self.project_tip))
+
+
+class LandMessageTests(LandCase):
+    """LD32 to LD36 · a squash's message is a file directly in the land's own folder, held to what a direct build's is."""
+
+    def setUp(self):
+        super().setUp()
+        self.given_land_record()
+
+    def test_land__a_squash_with_no_message_is_refused_message_missing(self):
+        """LD32 no --message is refused message-missing, nothing changed — main gains a commit with no reviewed message."""
+        self.assert_land_refused("message-missing", message=None)
+
+    def test_land__refused_message_outside_for_a_file_not_directly_in_the_lands_folder(self):
+        """LD33 a message beside prs/, in another land's folder, a folder too deep, spelled with `..`, or outside the project is refused message-outside, nothing changed, its text printed nowhere — any file the Owner can read becomes main's commit message."""
+        places = {
+            "beside prs": self.folder / "commit-message.txt",
+            "another land's folder": self.folder / "prs" / "another-land" / "commit-message.txt",
+            "a folder too deep": self.records / "notes" / "commit-message.txt",
+            "outside the project": self.root / "outside" / "message.txt",
+        }
+        for path in places.values():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(OUTSIDE_TEXT)
+        (self.records / "commit-message.txt").write_text(OUTSIDE_TEXT)
+        places["a dot-dot landing inside"] = f"{self.records}/../{LAND_SLUG}/commit-message.txt"
+        for case, path in places.items():
+            with self.subTest(place=case):
+                _, streams = self.assert_land_refused("message-outside", message_at=path)
+                self.assertNotIn(OUTSIDE_TEXT.strip(), streams)
+
+    def test_land__refused_message_unreadable_for_a_missing_file_a_link_or_a_fifo(self):
+        """LD34 a missing message, a link to a file outside and a FIFO are each refused message-unreadable within the timeout, nothing changed, the link's target printed nowhere — a file a session points at becomes main's message, or the command hangs."""
+        outside = self.root / "outside.txt"
+        outside.write_text(OUTSIDE_TEXT)
+        link = self.records / "linked.txt"
+        link.symlink_to(outside)
+        fifo = self.records / "fifo.txt"
+        os.mkfifo(fifo)
+        for path in (self.records / "no-message.txt", link, fifo):
+            with self.subTest(path=path.name):
+                _, streams = self.assert_land_refused("message-unreadable", message_at=path)
+                self.assertNotIn(OUTSIDE_TEXT.strip(), streams)
+
+    def test_land__refused_for_a_message_of_comments_alone_or_gits_default_subject(self):
+        """LD35 a file of # lines alone is refused message-empty and git's default squash subject message-git-default, nothing changed — main gains a commit whose message says nothing."""
+        for text, name in (("# nothing to say\n", "message-empty"), (GIT_DEFAULT, "message-git-default")):
+            with self.subTest(refused=name):
+                self.assert_land_refused(name, message=text)
+
+    def test_land__refused_slug_invalid_for_a_slug_that_is_not_one_name(self):
+        """LD36 a slug a/b, .., with a space, ending .lock or empty is refused slug-invalid, nothing changed — the land record is written outside the project's prs/ folders."""
+        for slug in ("a/b", "..", "a b", "sample.lock", ""):
+            with self.subTest(slug=slug):
+                self.assert_land_refused("slug-invalid", slug=slug)
+
+
+class LandPlaceTests(LandCase):
+    """LD37, LD38 · where a land runs from, and over what."""
+
+    def test_land__an_accept_sh_inside_the_main_clone_is_refused(self):
+        """LD37 the main clone's own accept.sh is refused accept-in-target naming the installed path, nothing changed — once main moves, the scripts beside it are the project branch's, run as the Owner."""
+        script = self.given_accept_scripts_in_the_main_clone()
+        shutil.copy2(MERGED_TREE, script.parent)
+        self.given_land_record()
+
+        line, _ = self.assert_land_refused("accept-in-target", script=script)
+
+        self.assertIn(INSTALLED, line)
+
+    def test_land__a_dirty_main_clone_holding_main_is_refused(self):
+        """LD38 an untracked file, then an edited tracked one, in the main clone on main is refused main-dirty, nothing changed — the land runs over the Owner's own edits."""
+        self.given_land_record()
+        draft = self.main / "draft.txt"
+        draft.write_text("a draft the Owner keeps in the main clone\n")
+        with self.subTest(dirty="untracked"):
+            self.assert_land_refused("main-dirty")
+        draft.unlink()
+        (self.main / "README.md").write_text("an edit the Owner has not committed\n")
+        with self.subTest(dirty="edited"):
+            self.assert_land_refused("main-dirty")
+
+
+class LandOutputTests(LandCase):
+    """LD39, LD40 · what a landing prints on stdout, in order. Lines after `recorded:` are not pinned here."""
+
+    def assert_no_accept_lines(self, out):
+        """No line of an accept that a land has no use for."""
+        for start in ("integrated:", "landing ref:", "teardown", "patch-id:"):
+            self.assertEqual([line for line in out.splitlines() if line.startswith(start)], [])
+
+    def assert_landed_and_gated_lines(self, out, record):
+        """The `landed:` and `gated: yes: ` lines hold what the Owner checks; `record` is the gate record's path."""
+        lines = out.splitlines()
+        landed = lines[self.index_of(out, "landed: ")]
+        self.assertTrue(landed.startswith(f"landed: {self.rev('main')} on main in {self.main}"), landed)
+        self.assertIn(PROJECT_BRANCH, landed)
+        self.assertIn(self.project_tip, landed)
+        gated = lines[self.index_of(out, "gated: yes: ")]
+        self.assertIn(str(record), gated)
+        for gate in ("build", "suite"):
+            self.assertRegex(gated.replace(str(record), ""), rf"\b{gate}\b")
+        self.assertIn(f"recorded: {self.records / 'LANDED.json'}", lines)
+
+    def test_land__prints_the_message_then_what_landed_that_it_was_gated_and_where_it_is_recorded(self):
+        """LD39 on an unmoved main: the message as accept shows it, `landed:` with the commit, the clone, the project branch and its tip, `gated: yes: ` with the record's path and both gates, and `recorded:`, in that order, no `main moved:` line and none of an accept's — the Owner cannot check what landed, or on which gates."""
+        record = self.given_land_record()
+
+        code, out, err = self.land(message=PREPARED)
+
+        self.assertEqual(code, 0, err)
+        lines = out.splitlines()
+        shown = lines.index(f"squash message, from {self.records / 'commit-message.txt'}:")
+        self.assertEqual(lines[shown + 1:shown + 5], ["  | notes: a prepared title message", "  | ",
+                                                      "  | written to a file before the accept", "  | # a note to self"])
+        order = [shown, *(self.index_of(out, start) for start in ("landed: ", "gated: yes: ", "recorded: "))]
+        self.assertEqual(order, sorted(order))
+        self.assert_landed_and_gated_lines(out, record)
+        self.assertNotIn("main moved:", out)
+        self.assert_no_accept_lines(out)
+
+    def test_land__on_a_moved_main_says_how_far_it_moved_between_the_landed_and_gated_lines(self):
+        """LD40 main two commits past the cut: `main moved: 2 commits since <cut>` stands after `landed:` and before `gated: yes: `, and no line starts `patch-id:` — the Owner is not told the landed tree is a merge, or reads a patch-id verdict the land never made."""
+        self.given_main_commit("CHANGELOG.md", "changelog: a commit the project branch never saw")
+        self.given_main_commit("LICENSE.md", "license: another commit the project branch never saw")
+        record = self.given_land_record()
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.splitlines()[self.index_of(out, "main moved: ")], f"main moved: 2 commits since {self.old_main}")
+        order = [self.index_of(out, start) for start in ("squash message, from ", "landed: ", "main moved: ", "gated: yes: ",
+                                                         "recorded: ")]
+        self.assertEqual(order, sorted(order))
+        self.assert_landed_and_gated_lines(out, record)
+        self.assert_no_accept_lines(out)
+
+
+class LandLandingRefTests(LandCase):
+    """LD41 · a land neither writes nor deletes a landing ref."""
+
+    def test_land__landing_refs_are_the_same_after_a_refused_land_and_after_a_land(self):
+        """LD41 with a landing ref for the project branch's first commit, `for-each-ref refs/robowright/` prints the same after a refused land and after a land — a later stacked accept loses its proof, or gains one no accept made."""
+        self.given_landing_ref(self.project_first, self.old_main)
+        listed = f"{self.landing_ref(self.project_first)} {self.old_main}"
+        with self.subTest(land="refused"):
+            self.assert_land_refused("land-ungated")
+            self.assertEqual(self.git(self.main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/robowright/"), listed)
+        with self.subTest(land="landed"):
+            self.given_land_record()
+            code, _, err = self.land()
+            self.assert_landed(code, err)
+            self.assertEqual(self.git(self.main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/robowright/"), listed)
+
+
+class LandOrderTests(LandCase):
+    """LD42 to LD46 · a line or a fixture that breaks two checks is refused by the earlier one. Each step of LD42 and LD45
+    repairs what the step before it was refused for, and leaves every later check broken."""
+
+    def test_land__the_line_is_checked_then_the_message_then_the_repository_then_the_declaration(self):
+        """LD42 with every check broken and then repaired in turn, the refusals come tip-missing, land-shape, gates-invalid, from-invalid, onto-invalid (after from-invalid: assumed Q4), slug-invalid, message-outside, message-unreadable, repo-not-main-clone, from-mismatch — a file or a repository is read before the line that names it is known to be whole."""
+        self.given_declared("release/sample")
+        outside = self.root / "message.txt"
+        outside.write_text(OUTSIDE_TEXT)
+        line = dict(tip=None, shape="fast", gates="Build", source="a..b", onto="x@{-1}", slug="a/b", message_at=outside,
+                    repo=self.worktree)
+        steps = (
+            ("tip-missing", {}),
+            ("land-shape", {"tip": self.project_tip}),
+            ("gates-invalid", {"shape": "squash"}),
+            ("from-invalid", {"gates": "build,suite"}),
+            ("onto-invalid", {"source": PROJECT_BRANCH}),
+            ("slug-invalid", {"onto": "main"}),
+            ("message-outside", {"slug": LAND_SLUG}),
+            ("message-unreadable", {"message_at": self.records / "no-message.txt"}),
+            ("repo-not-main-clone", {"message_at": None}),
+            ("from-mismatch", {"repo": self.main}),
+        )
+        for name, repaired in steps:
+            line.update(repaired)
+            with self.subTest(refused=name):
+                self.assert_land_refused(name, **line)
+
+    def test_land__the_declaration_is_compared_before_the_branch_is_looked_for(self):
+        """LD43 --from=integration/missing, a branch neither declared nor there, is refused from-mismatch — the Owner is sent to create a branch the project never declared."""
+        self.assert_land_refused("from-mismatch", source="integration/missing")
+
+    def test_land__the_tip_then_nothing_to_land_are_checked_before_an_earlier_land_record(self):
+        """LD44 main at the project branch's tip with a LANDED.json there: a --tip one commit back is refused tip-moved, and the right one nothing-to-land — the refusal names an earlier land when the line itself is stale."""
+        self.git(self.main, "merge", "--ff-only", "-q", PROJECT_BRANCH)
+        (self.records / "LANDED.json").write_text(json.dumps({"sha": self.project_tip}) + "\n")
+        with self.subTest(tip="one commit back"):
+            self.assert_land_refused("tip-moved", tip=self.project_first)
+        with self.subTest(tip="the branch's"):
+            self.assert_land_refused("nothing-to-land")
+
+    def test_land__the_land_record_then_the_clean_check_then_the_message_then_the_merge_come_before_the_gate(self):
+        """LD45 a LANDED.json, a dirty main clone, a message of comments and a conflict, with no gate record, each removed in turn: already-landed, main-dirty, message-empty, range-conflicts — the Owner is sent to run gates for a land that could never go on."""
+        self.given_main_conflicting()
+        landed = self.records / "LANDED.json"
+        landed.write_text(json.dumps({"sha": self.old_main}) + "\n")
+        draft = self.main / "draft.txt"
+        draft.write_text("a draft the Owner keeps in the main clone\n")
+        comments = "# nothing to say\n"
+        with self.subTest(refused="already-landed"):
+            self.assert_land_refused("already-landed", message=comments)
+        landed.unlink()
+        with self.subTest(refused="main-dirty"):
+            self.assert_land_refused("main-dirty", message=comments)
+        draft.unlink()
+        with self.subTest(refused="message-empty"):
+            self.assert_land_refused("message-empty", message=comments)
+        with self.subTest(refused="range-conflicts"):
+            self.assert_land_refused("range-conflicts")
+
+    def test_land__a_landed_tree_that_is_mains_own_is_refused_before_the_gate(self):
+        """LD46 main has the project branch's changes in a commit of its own, and there is no gate record: refused nothing-to-land — the Lead runs every gate on a tree main already has."""
+        self.given_landed(PROJECT_BRANCH)
+
+        self.assert_land_refused("nothing-to-land")
+
+
+# ------------------------------------------------------------------ the land, whole branch (LD61 on, BEHAVIORS.md)
+
+# How the block that ends a landing's stdout starts.
+DELETE_HEADER = "the project branch is the Owner's to delete; accept.sh never runs it:"
+# main's file once it has moved, and the commit that adds it.
+MOVED_FILE = "CHANGELOG.md"
+MOVED_SUBJECT = "changelog: a commit the project branch never saw"
+
+
+class LandBranchCase(LandCase):
+    """The land fixture, landed whole: --land=branch, with --message only where a test gives one."""
+
+    def land_branch(self, *extra, message=None, **changed):
+        """--land=branch, with no --message unless `message` is given."""
+        return self.land(*extra, shape="branch", message=message, **changed)
+
+    def given_main_moved(self):
+        """main gains CHANGELOG.md, which the project branch never saw; returns main's new id."""
+        return self.given_main_commit(MOVED_FILE, MOVED_SUBJECT)
+
+    def parents(self, commit):
+        return self.git(self.main, "rev-list", "--parents", "-n", "1", commit).split()[1:]
+
+    def tree(self, commit):
+        return self.git(self.main, "rev-parse", f"{commit}^{{tree}}")
+
+    def lines_starting(self, out, start):
+        return [line for line in out.splitlines() if line.startswith(start)]
+
+    def checkout_state(self, where):
+        """The checkout `where`: its HEAD's id, its status, and every file in it by its bytes, .git aside."""
+        return (self.git(where, "rev-parse", "HEAD"), self.git(where, "status", "--porcelain", "--branch"),
+                {path.name: path.read_bytes() for path in sorted(Path(where).iterdir()) if path.is_file() and path.name != ".git"})
+
+
+class LandBranchTests(LandBranchCase):
+    """LD61 to LD67 · the whole branch: a fast-forward to the tip where main has not moved, one merge commit where it has."""
+
+    def test_land__the_whole_branch_on_an_unmoved_main_puts_main_at_the_tip_itself(self):
+        """LD61 with no --message, main is the project branch's tip, every other ref keeps its id, and the main clone, on main, holds the landed files with a clean status — main gains a commit nobody asked for, or the Owner's checkout shows the project's work as deleted."""
+        self.given_land_record()
+        before = self.refs()
+
+        code, _, err = self.land_branch()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.refs(), dict(before, **{"refs/heads/main": self.project_tip}))
+        self.assertEqual(self.git(self.main, "symbolic-ref", "HEAD"), "refs/heads/main")
+        self.assertEqual(self.files(self.main), ["NEWS.md", "PROJECT.md", "README.md"])
+        self.assertEqual(self.git(self.main, "status", "--porcelain"), "")
+
+    def test_land__the_whole_branch_on_an_unmoved_main_is_recorded_with_the_tip_as_its_sha(self):
+        """LD62 LANDED.json holds exactly its ten keys, sha equal to tip, shape branch, moved false, onto main's old id, and the project branch's two commits newest first — the record names a commit main does not have, or calls the land a squash."""
+        self.given_land_record()
+
+        code, _, err = self.land_branch()
+
+        self.assertEqual(code, 0, err)
+        record = self.landed_record()
+        self.assertEqual(sorted(record), LANDED_KEYS)
+        self.assertIsNotNone(datetime.fromisoformat(record.pop("at")).tzinfo)
+        self.assertEqual(record, {"sha": self.project_tip, "tip": self.project_tip, "onto": self.old_main, "branch": "main",
+                                  "from": PROJECT_BRANCH, "shape": "branch", "moved": False, "gates": ["build", "suite"],
+                                  "commits": [self.project_tip, self.project_first]})
+
+    def test_land__a_message_given_where_no_commit_is_made_is_said_to_be_unused_and_the_land_goes_on(self):
+        """LD63 --message on an unmoved main: main is the tip, and one stdout line starts `message not used:` — the Owner looks for a message no commit carries, or a land that could go on is refused."""
+        self.given_land_record()
+
+        code, out, err = self.land_branch(message=EDITED)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rev("main"), self.project_tip)
+        self.assertEqual(len(self.lines_starting(out, "message not used:")), 1, out)
+
+    def test_land__dash_s_where_no_commit_is_made_is_said_to_have_signed_nothing(self):
+        """LD64 -S on an unmoved main: main is the tip, and one stdout line starts `not signed:` — the Owner believes main's new head carries a signature."""
+        self.given_land_record()
+
+        code, out, err = self.land_branch("-S")
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rev("main"), self.project_tip)
+        self.assertEqual(len(self.lines_starting(out, "not signed:")), 1, out)
+
+    def test_land__the_whole_branch_on_a_moved_main_makes_one_merge_commit_of_main_then_the_tip(self):
+        """LD65 main gained CHANGELOG.md: main's new commit has two parents, that main then the project branch's tip, the merged tree, and the message without its # line; main then holds every commit of the project branch, and every other ref keeps its id — `git log --first-parent main` walks the project's commits, or main's own file is reverted."""
+        moved = self.given_main_moved()
+        merged = self.land_record()["tree"]
+        self.given_land_record()
+        before = self.refs()
+
+        code, _, err = self.land_branch(message=PREPARED)
+
+        self.assertEqual(code, 0, err)
+        new = self.rev("main")
+        self.assertEqual(self.parents(new), [moved, self.project_tip])
+        self.assertEqual(self.tree(new), merged)
+        self.assertEqual(self.landed_names(), ["CHANGELOG.md", "NEWS.md", "PROJECT.md", "README.md"])
+        self.assertEqual(self.git(self.main, "log", "-1", "--format=%B", "main"),
+                         "notes: a prepared title message\n\nwritten to a file before the accept")
+        self.assertEqual(self.git(self.main, "rev-list", f"main..{PROJECT_BRANCH}"), "")
+        self.assertEqual(self.refs(), dict(before, **{"refs/heads/main": new}))
+
+    def test_land__a_merged_branch_is_recorded_as_moved_with_the_merge_commit_as_its_sha(self):
+        """LD66 main gained CHANGELOG.md: the record's sha is the merge commit, tip the project branch's, onto that main, shape branch, moved true, and commits the project branch's two alone — the record names the tip as what main holds, or counts main's own commit as the project's."""
+        moved = self.given_main_moved()
+        self.given_land_record()
+
+        code, _, err = self.land_branch(message=EDITED)
+
+        self.assertEqual(code, 0, err)
+        record = self.landed_record()
+        self.assertEqual(self.parents(record["sha"]), [moved, self.project_tip])
+        self.assertEqual({key: record[key] for key in ("sha", "tip", "onto", "shape", "moved", "commits")},
+                         {"sha": self.rev("main"), "tip": self.project_tip, "onto": moved, "shape": "branch", "moved": True,
+                          "commits": [self.project_tip, self.project_first]})
+
+    def test_land__the_whole_branch_on_a_moved_main_with_no_message_is_refused_message_missing(self):
+        """LD67 main gained CHANGELOG.md, and the line carries no --message: refused message-missing, nothing changed — main gains a merge commit with no reviewed message."""
+        self.given_main_moved()
+        self.given_land_record()
+
+        self.assert_land_refused("message-missing", shape="branch", message=None)
+
+
+class LandBranchRefusalTests(LandBranchCase):
+    """LD68 to LD72 · the whole branch is held to the checks a squash is, a commit made or not."""
+
+    def test_land__the_whole_branch_ungated_is_refused_whether_main_moved_or_not(self):
+        """LD68 on an unmoved main, no record, then one without `suite`; on a moved main, no record, then one naming the project branch's own tree: each refused land-ungated, nothing changed — a fast-forward or a merge puts on main a tree some gate never passed on."""
+        with self.subTest(main="unmoved", record="none"):
+            self.assert_land_refused("land-ungated", shape="branch", message=None)
+        with self.subTest(main="unmoved", record="only build"):
+            self.given_land_record(self.land_record(gates=[self.gate("build")]))
+            self.assert_land_refused("land-ungated", shape="branch", message=None)
+        self.given_main_moved()
+        with self.subTest(main="moved", record="none"):
+            self.given_no_land_record()
+            self.assert_land_refused("land-ungated", shape="branch")
+        with self.subTest(main="moved", record="the branch's own tree"):
+            self.given_land_record(self.land_record(tree=self.tree(PROJECT_BRANCH)))
+            self.assert_land_refused("land-ungated", shape="branch")
+
+    def test_land__the_whole_branch_in_conflict_with_main_is_refused_range_conflicts(self):
+        """LD69 main with its own PROJECT.md: refused range-conflicts, nothing changed — a merge commit carries conflict markers onto main."""
+        self.given_main_conflicting()
+
+        self.assert_land_refused("range-conflicts", shape="branch")
+
+    def test_land__the_whole_branch_whose_landed_tree_is_mains_own_is_refused_nothing_to_land(self):
+        """LD70 main has the project branch's changes in a commit of its own, over a record that gates the merge: refused nothing-to-land, nothing changed (assumed Q10) — main gains a merge commit that changes no file."""
+        self.given_landed(PROJECT_BRANCH)
+        self.given_land_record()
+
+        self.assert_land_refused("nothing-to-land", shape="branch")
+
+    def test_land__refused_record_unwritable_when_the_lands_folder_is_a_link_or_missing_and_no_message_is_given(self):
+        """LD71 prs/sample-land/ a link to a folder holding a good gate record, then no such folder, with no --message: each refused record-unwritable, nothing changed and nothing written through the link — main moves and the land record goes to a folder a session chose, or nowhere."""
+        self.given_land_record()
+        elsewhere = self.root / "elsewhere"
+        self.records.rename(elsewhere)
+        self.records.symlink_to(elsewhere)
+        with self.subTest(folder="a link"):
+            self.assert_land_refused("record-unwritable", shape="branch", message=None)
+            self.assertEqual([path.name for path in elsewhere.iterdir()], ["MERGED-TREE.json"])
+        self.records.unlink()
+        with self.subTest(folder="missing"):
+            self.assert_land_refused("record-unwritable", shape="branch", message=None)
+
+    def test_land__a_second_land_of_the_whole_branch_is_refused_even_with_main_put_back(self):
+        """LD72 after a land of the whole branch the same line is refused nothing-to-land, main holding the tip, and already-landed once main is put back at its old id; nothing changed — the project lands twice, and the first land's record is lost."""
+        self.given_land_record()
+        code, _, err = self.land_branch()
+        self.assertEqual(code, 0, err)
+
+        with self.subTest(main="landed"):
+            self.assert_land_refused("nothing-to-land", shape="branch", message=None)
+        with self.subTest(main="put back"):
+            self.git(self.main, "reset", "-q", "--hard", self.old_main)
+            self.assert_land_refused("already-landed", shape="branch", message=None)
+
+
+class LandBranchUnrecordedTests(LandBranchCase):
+    """LD73 · a fast-forward whose record cannot be written says so, as a squash does."""
+
+    recovery_line = LandRecordTests.recovery_line
+
+    def test_land__a_fast_forward_that_cannot_be_recorded_ends_1_with_the_line_that_writes_the_record(self):
+        """LD73 prs/sample-land/ read-only: exit 1 with main at the tip, stderr naming it, and the line it prints writes a LANDED.json with sha the tip and shape branch — main moved, and nothing says so or how to record it."""
+        self.given_land_record()
+        self.records.chmod(0o555)
+        try:
+            code, _, err = self.land_branch()
+        finally:
+            self.records.chmod(0o755)
+
+        self.assertEqual(code, 1, err)
+        self.assertEqual(self.rev("main"), self.project_tip)
+        self.assertIn(self.project_tip, err)
+        self.assertFalse((self.records / "LANDED.json").exists())
+        printer, writer = self.recovery_line(err)
+        printed = subprocess.run(printer, capture_output=True, check=True).stdout
+        subprocess.run(writer, input=printed, capture_output=True, check=True)
+        record = self.landed_record()
+        self.assertEqual(sorted(record), LANDED_KEYS)
+        self.assertEqual((record["sha"], record["shape"], record["moved"]), (self.project_tip, "branch", False))
+
+
+class LandSecondNameTests(LandBranchCase):
+    """LD74, LD75, LD99 · the source is a branch of its own: not the target in another letter case, and not a second name of one."""
+
+    def test_land__refused_same_branch_when_from_and_onto_differ_only_by_letter_case(self):
+        """LD74 a declared --from=Main beside --onto=main, and --from=integration/sample beside --onto=Integration/Sample, in either shape, are refused same-branch on any disk, nothing changed (the code: assumed Q8) — both land where git keeps them packed, and the delete line then deletes main."""
+        self.given_land_record()
+        for shape in ("squash", "branch"):
+            for source, onto in (("Main", "main"), (PROJECT_BRANCH, "Integration/Sample")):
+                with self.subTest(shape=shape, source=source):
+                    self.given_declared(source)
+                    self.assert_land_refused("same-branch", shape=shape, source=source, onto=onto)
+
+    def test_land__a_line_feed_after_the_targets_name_is_onto_invalid_and_not_the_same_branch(self):
+        """LD99 --from=main and an --onto of `main` with a line feed after it: refused onto-invalid, nothing changed — a name no branch can have is taken for the one before the line feed."""
+        self.assert_land_refused("onto-invalid", source="main", onto="main\n")
+
+    def test_land__refused_from_missing_for_a_symbolic_ref_to_the_project_branch(self):
+        """LD75 refs/heads/integration/alias a symbolic ref to integration/sample, declared and named by --from: refused from-missing, nothing changed — the land takes a name that is no branch of its own, and its delete line removes that name and leaves the branch."""
+        self.git(self.main, "symbolic-ref", "refs/heads/integration/alias", f"refs/heads/{PROJECT_BRANCH}")
+        self.given_declared("integration/alias")
+        self.given_land_record()
+
+        self.assert_land_refused("from-missing", shape="branch", message=None, source="integration/alias")
+
+
+class LandRebaseTests(LandBranchCase):
+    """LD98, LD100, LD101 · a rebase stopped halfway still owns the branch it rebases: ending it writes that branch's id."""
+
+    def assert_stops_naming(self, where, shape):
+        """The land exits 1, its stderr naming the checkout `where`, and changes no ref, no project file and nothing in
+        that checkout."""
+        argv = self.land_argv(shape=shape)
+        before = self.refs(), self.project_files(), self.checkout_state(where)
+        code, _, err = self.run_land(argv)
+        self.assertEqual(code, 1, err)
+        self.assertIn(str(where), err)
+        self.assertEqual((self.refs(), self.project_files(), self.checkout_state(where)), before)
+
+    def given_a_rebase_of_main_will_stop(self):
+        """main and release/sample each with a CHANGELOG.md of its own, and a record that gates the land."""
+        self.git(self.main, "switch", "-q", "-c", "release/sample")
+        (self.main / MOVED_FILE).write_text("the release's own changes\n")
+        self.git(self.main, "add", MOVED_FILE)
+        self.git(self.main, "commit", "-q", "-m", "changelog: the release's own")
+        self.git(self.main, "switch", "-q", "main")
+        self.given_main_moved()
+        self.given_land_record()
+
+    def given_rebase_of_main_stopped(self, where, backend):
+        """In the checkout `where`, on main, a rebase of main onto release/sample stopped at the conflict."""
+        done = subprocess.run(["git", "-C", str(where), "rebase", backend, "release/sample"], capture_output=True, text=True,
+                              env=self.env())
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertEqual(self.git(where, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD")
+
+    def test_land__stops_while_the_main_clone_is_in_the_middle_of_a_rebase_of_the_target(self):
+        """LD98 a rebase of main stopped at a conflict in the main clone: --land=squash ends 1, the line naming that clone, nothing changed — the land is recorded, and `git rebase --abort` then puts main back without a word."""
+        self.given_a_rebase_of_main_will_stop()
+        self.given_rebase_of_main_stopped(self.main, "--merge")
+
+        self.assert_stops_naming(self.main, "squash")
+
+    def test_land__stops_while_a_rebase_of_the_target_by_the_apply_backend_is_stopped(self):
+        """LD100 as LD98, the rebase run with --apply, and --land=branch: exit 1, the line naming the main clone, nothing changed — git keeps that rebase in another folder, and the land does not look there."""
+        self.given_a_rebase_of_main_will_stop()
+        self.given_rebase_of_main_stopped(self.main, "--apply")
+
+        self.assert_stops_naming(self.main, "branch")
+
+    def test_land__stops_while_a_linked_worktree_is_in_the_middle_of_a_rebase_of_the_target(self):
+        """LD101 a rebase of main stopped in a linked worktree, the main clone on release/sample: --land=branch ends 1, the line naming that worktree, nothing changed — only the main clone's own rebase is looked for."""
+        self.given_a_rebase_of_main_will_stop()
+        self.git(self.main, "switch", "-q", "release/sample")
+        linked = self.root / "sample-main"
+        self.git(self.main, "worktree", "add", "-q", str(linked), "main")
+        self.given_rebase_of_main_stopped(linked, "--merge")
+
+        self.assert_stops_naming(linked, "branch")
+
+
+class LandTargetUnmovedTests(LandBranchCase):
+    """LD102 to LD104 · a land says it landed only once the target is at the commit it made: `branch.main.mergeOptions` can turn the move into another merge that exits 0."""
+
+    def assert_stops_unlanded(self, code, out, err, holder):
+        """Exit 1, stderr naming the checkout `holder` and the setting to look at; no `landed:` line, no delete line, no
+        LANDED.json, and the project branch at its tip."""
+        self.assertEqual(code, 1, out)
+        self.assertIn(str(holder), err)
+        self.assertIn("branch.main.mergeOptions", err)
+        self.assertEqual(self.lines_starting(out, "landed:"), [])
+        self.assertNotIn("branch -D", out + err)
+        self.assertFalse((self.records / "LANDED.json").exists())
+        self.assertEqual(self.rev(PROJECT_BRANCH), self.project_tip)
+
+    def test_land__stops_when_the_main_clones_merge_options_leave_the_target_where_it_was(self):
+        """LD102 branch.main.mergeOptions=--squash in the main clone, on main: --land=squash ends 1 with main at its old id, nothing recorded, no delete line — the land reports a commit main does not hold, and the line it prints deletes the only branch that has the work."""
+        self.given_land_record()
+        self.git(self.main, "config", "branch.main.mergeOptions", "--squash")
+
+        code, out, err = self.land()
+
+        self.assertEqual(self.rev("main"), self.old_main)
+        self.assert_stops_unlanded(code, out, err, self.main)
+
+    def test_land__stops_when_the_main_clones_merge_options_put_another_commit_on_the_target(self):
+        """LD103 branch.main.mergeOptions=`-s ours` in the main clone, on main: --land=branch ends 1, nothing recorded, no delete line, main on a merge commit with its old tree — a target that moved, but not to the landed commit, is taken for a land."""
+        self.given_land_record()
+        self.git(self.main, "config", "branch.main.mergeOptions", "-s ours")
+
+        code, out, err = self.land_branch()
+
+        self.assertEqual(self.parents("main"), [self.old_main, self.project_tip])
+        self.assertEqual(self.tree("main"), self.tree(self.old_main))
+        self.assert_stops_unlanded(code, out, err, self.main)
+
+    def test_land__stops_when_a_linked_worktrees_own_merge_options_leave_the_target_where_it_was(self):
+        """LD104 main in a linked worktree whose own config.worktree sets mergeOptions to --squash: --land=branch ends 1 naming that worktree, main at its old id, nothing recorded, no delete line — only the main clone's own move is checked."""
+        self.git(self.main, "switch", "-q", "-c", "release/sample")
+        linked = self.root / "sample-main"
+        self.git(self.main, "worktree", "add", "-q", str(linked), "main")
+        self.git(self.main, "config", "extensions.worktreeConfig", "true")
+        self.git(linked, "config", "--worktree", "branch.main.mergeOptions", "--squash")
+        self.given_land_record()
+
+        code, out, err = self.land_branch()
+
+        self.assertEqual(self.rev("main"), self.old_main)
+        self.assert_stops_unlanded(code, out, err, linked)
+
+
+class LandSignTests(LandBranchCase):
+    """LD76 to LD78 · -S signs the commit a land makes, with the main clone's signing configuration, and stands in for no
+    gate."""
+
+    given_ssh_signing = SignTests.given_ssh_signing
+
+    def setUp(self):
+        super().setUp()
+        self.given_ssh_signing()
+
+    def signed_header(self, commit):
+        """The commit object's header, before its message."""
+        return self.git(self.main, "cat-file", "commit", commit).split("\n\n")[0]
+
+    def test_land__dash_s_signs_the_squash(self):
+        """LD76 --land=squash -S: main's new commit carries a signature — the Owner's flag is dropped in silence."""
+        self.given_land_record()
+
+        code, _, err = self.land("-S")
+
+        self.assertIn("\ngpgsig ", self.signed_header(self.assert_landed(code, err)))
+
+    def test_land__dash_s_signs_the_merge_commit(self):
+        """LD77 --land=branch -S on a moved main: main's new commit has both parents and a signature, and no stdout line starts `not signed:` — the merge goes unsigned, or the land says it did."""
+        moved = self.given_main_moved()
+        self.given_land_record()
+
+        code, out, err = self.land_branch("-S", message=EDITED)
+
+        self.assertEqual(code, 0, err)
+        new = self.rev("main")
+        self.assertEqual(self.parents(new), [moved, self.project_tip])
+        self.assertIn("\ngpgsig ", self.signed_header(new))
+        self.assertEqual(self.lines_starting(out, "not signed:"), [])
+
+    def test_land__dash_s_with_no_gate_record_is_refused_land_ungated(self):
+        """LD78 -S and no record: a squash, the whole branch on an unmoved main, and the whole branch on a moved one are each refused land-ungated, nothing changed — the Owner's signature lets an ungated tree onto main."""
+        for shape in ("squash", "branch"):
+            with self.subTest(main="unmoved", shape=shape):
+                self.assert_land_refused("land-ungated", "-S", shape=shape)
+        self.given_main_moved()
+        with self.subTest(main="moved", shape="branch"):
+            self.assert_land_refused("land-ungated", "-S", shape="branch")
+
+
+class LandTargetHolderTests(LandBranchCase):
+    """LD79 to LD84 · main moves in the checkout that holds it, with its files, or by update-ref where none does."""
+
+    def given_linked_main(self):
+        """The main clone on release/sample, a branch at main's id, and main checked out in a linked worktree,
+        <root>/sample-main; returns the worktree."""
+        self.git(self.main, "switch", "-q", "-c", "release/sample")
+        linked = self.root / "sample-main"
+        self.git(self.main, "worktree", "add", "-q", str(linked), "main")
+        return linked
+
+    def test_land__onto_a_main_a_clean_linked_worktree_holds_moves_that_worktrees_files(self):
+        """LD79 main held by a clean linked worktree: main is the tip, the worktree, still on main, has the landed files and a clean status, and the main clone is untouched — main moves under a checkout, which then shows the project's work as deleted."""
+        linked = self.given_linked_main()
+        self.given_land_record()
+        before = self.checkout_state(self.main)
+
+        code, _, err = self.land_branch()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rev("main"), self.project_tip)
+        self.assertEqual(self.git(linked, "symbolic-ref", "HEAD"), "refs/heads/main")
+        self.assertEqual(self.files(linked), ["NEWS.md", "PROJECT.md", "README.md"])
+        self.assertEqual(self.git(linked, "status", "--porcelain"), "")
+        self.assertEqual(self.checkout_state(self.main), before)
+
+    def test_land__onto_a_main_a_dirty_linked_worktree_holds_is_refused_onto_dirty(self):
+        """LD80 an untracked file, then an edited tracked one, in the linked worktree holding main: refused onto-dirty, nothing changed there or in the main clone — the land runs over work in the other checkout."""
+        linked = self.given_linked_main()
+        self.given_land_record()
+        draft = linked / "draft.txt"
+        for case, path in (("untracked", draft), ("edited", linked / "README.md")):
+            with self.subTest(dirty=case):
+                draft.unlink(missing_ok=True)
+                path.write_text("an edit nobody has committed\n")
+                before = self.checkout_state(linked)
+                self.assert_land_refused("onto-dirty", shape="branch", message=None)
+                self.assertEqual(self.checkout_state(linked), before)
+
+    def test_land__with_the_main_clone_on_the_project_branch_main_moves_and_the_checkout_does_not(self):
+        """LD81 the main clone on integration/sample and main held nowhere: main is the tip, and the main clone keeps its branch, its files and a clean status — the land fast-forwards whatever the main clone has checked out."""
+        self.git(self.main, "switch", "-q", PROJECT_BRANCH)
+        self.given_land_record()
+        before = self.checkout_state(self.main)
+
+        code, _, err = self.land_branch()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rev("main"), self.project_tip)
+        self.assertEqual(self.git(self.main, "symbolic-ref", "HEAD"), f"refs/heads/{PROJECT_BRANCH}")
+        self.assertEqual(self.checkout_state(self.main), before)
+
+    def test_land__with_the_main_clone_on_no_branch_main_moves_and_the_checkout_does_not(self):
+        """LD82 the main clone's HEAD detached at a main that gained CHANGELOG.md: main is the merge of that main and the tip, and HEAD, the files and the status stay as they were — the land dies where the main clone has no branch, or moves a detached HEAD."""
+        moved = self.given_main_moved()
+        self.given_land_record()
+        self.git(self.main, "switch", "-q", "--detach")
+        before = self.checkout_state(self.main)
+
+        code, _, err = self.land_branch(message=EDITED)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.parents(self.rev("main")), [moved, self.project_tip])
+        self.assertEqual((self.git(self.main, "rev-parse", "HEAD"), self.checkout_state(self.main)), (moved, before))
+
+    def test_land__a_main_another_process_moved_keeps_that_commit_and_no_land_is_recorded(self):
+        """LD83 main held nowhere, and moved by another process just before the land writes it: a nonzero exit, main at that process's commit, no LANDED.json — a commit made meanwhile is lost, and the record says main holds one it does not."""
+        self.given_main_moved()
+        self.git(self.main, "switch", "-q", PROJECT_BRANCH)
+        self.given_land_record()
+        other = self.given_target_moves_before_the_write(branch="main")
+
+        code, _, err = self.land_branch(message=EDITED)
+
+        self.assertNotEqual(code, 0, err)
+        self.assertEqual(self.rev("main"), other)
+        self.assertFalse((self.records / "LANDED.json").exists())
+
+    def test_land__a_dirty_main_clone_stops_a_land_only_while_it_holds_main(self):
+        """LD84 an untracked draft.txt in the main clone: on main, refused main-dirty, nothing changed; on integration/sample, main is the tip and the draft is kept — the land runs over the Owner's files, or asks for a clean checkout it never touches."""
+        self.given_land_record()
+        draft = self.main / "draft.txt"
+        draft.write_text("a draft the Owner keeps in the main clone\n")
+        with self.subTest(main_clone="on main"):
+            self.assert_land_refused("main-dirty", shape="branch", message=None)
+        self.git(self.main, "switch", "-q", PROJECT_BRANCH)
+        with self.subTest(main_clone="on the project branch"):
+            code, _, err = self.land_branch()
+            self.assertEqual(code, 0, err)
+            self.assertEqual(self.rev("main"), self.project_tip)
+            self.assertEqual(draft.read_text(), "a draft the Owner keeps in the main clone\n")
+
+
+class LandSourceHeldTests(LandBranchCase):
+    """LD85 · the source is only read."""
+
+    def test_land__a_project_branch_checked_out_with_uncommitted_files_lands_and_that_checkout_is_untouched(self):
+        """LD85 integration/sample in a linked worktree with PROJECT.md edited and a draft.txt: the land goes on, main holds the committed PROJECT.md, and the worktree keeps its HEAD, its status and its files — a session's unfinished work stops the Owner's land, or is lost to it or lands with it."""
+        holder = self.given_holder()
+        committed = (holder / "PROJECT.md").read_text().strip()
+        (holder / "PROJECT.md").write_text("an edit nobody has committed\n")
+        (holder / "draft.txt").write_text("a draft in the project's checkout\n")
+        self.given_land_record()
+        before = self.checkout_state(holder)
+
+        code, _, err = self.land_branch()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rev("main"), self.project_tip)
+        self.assertEqual(self.git(self.main, "show", "main:PROJECT.md"), committed)
+        self.assertEqual(self.git(holder, "symbolic-ref", "HEAD"), f"refs/heads/{PROJECT_BRANCH}")
+        self.assertEqual(self.checkout_state(holder), before)
+
+
+class LandBranchOutputTests(LandBranchCase):
+    """LD86, LD87 · what a landing of the whole branch prints on stdout, in order."""
+
+    assert_no_accept_lines = LandOutputTests.assert_no_accept_lines
+    assert_landed_and_gated_lines = LandOutputTests.assert_landed_and_gated_lines
+
+    def test_land__the_whole_branch_on_an_unmoved_main_prints_what_landed_its_gates_and_its_record(self):
+        """LD86 with neither --message nor -S: `landed:` with main's id, the clone, the project branch and its tip, `gated: yes: ` with the record's path and both gates, `recorded:`, and the delete block's first line, in that order, and no `main moved:`, `message not used:` or `not signed:` line nor any of an accept's — the Owner cannot check what landed, or reads of a message and a signature never asked for."""
+        record = self.given_land_record()
+
+        code, out, err = self.land_branch()
+
+        self.assertEqual(code, 0, err)
+        order = [self.index_of(out, start) for start in ("landed: ", "gated: yes: ", "recorded: ", DELETE_HEADER)]
+        self.assertEqual(order, sorted(order))
+        self.assert_landed_and_gated_lines(out, record)
+        for start in ("main moved:", "message not used:", "not signed:"):
+            self.assertEqual(self.lines_starting(out, start), [])
+        self.assert_no_accept_lines(out)
+
+    def test_land__the_whole_branch_on_a_moved_main_prints_the_message_and_how_far_main_moved(self):
+        """LD87 main one commit past the cut: the message's lines, `landed:` with the merge commit, `main moved: 1 commit since <cut>`, `gated: yes: `, `recorded:` and the delete block's first line, in that order, and no `message not used:` line nor any of an accept's — the Owner is not told the landed tree is a merge, or under which message."""
+        self.given_main_moved()
+        record = self.given_land_record()
+
+        code, out, err = self.land_branch(message=PREPARED)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.splitlines()[self.index_of(out, "main moved: ")], f"main moved: 1 commit since {self.old_main}")
+        order = [self.index_of(out, start) for start in ("  | notes: a prepared title message", "landed: ", "main moved: ",
+                                                         "gated: yes: ", "recorded: ", DELETE_HEADER)]
+        self.assertEqual(order, sorted(order))
+        self.assert_landed_and_gated_lines(out, record)
+        self.assertEqual(self.lines_starting(out, "message not used:"), [])
+        self.assert_no_accept_lines(out)
+
+
+class LandDeleteBlockTests(LandBranchCase):
+    """LD88 to LD92 · a landing ends by saying what the Owner does next with the project branch, and does none of it."""
+
+    def delete_block(self, out):
+        """The lines under the block's first line, to the end of stdout, each without its indent. The block is after
+        `recorded: `."""
+        start = self.index_of(out, DELETE_HEADER)
+        self.assertGreater(start, self.index_of(out, "recorded: "))
+        return [line.strip() for line in out.splitlines()[start + 1:]]
+
+    def assert_base_line(self, line):
+        """`line` says `base` must be removed from the main clone's entry in the project's robowright.json first."""
+        settings = str(self.folder / "robowright.json")
+        self.assertIn(settings, line)
+        rest = line.replace(settings, "<settings>")
+        self.assertIn(str(self.main), rest)
+        rest = rest.replace(str(self.main), "<main clone>")
+        self.assertRegex(rest, r"\bbase\b")
+        self.assertRegex(rest, r"(?i)\bremove")
+        self.assertRegex(rest, r"(?i)\bbefore\b")
+
+    def assert_ends_with_the_block(self, land):
+        """`land` lands; stdout ends with the block's two lines, the base line then the delete line; and the project
+        branch and robowright.json are what they were."""
+        self.given_land_record()
+        settings = (self.folder / "robowright.json").read_bytes()
+
+        code, out, err = land()
+
+        self.assertEqual(code, 0, err)
+        block = self.delete_block(out)
+        self.assertEqual(len(block), 2, out)
+        self.assert_base_line(block[0])
+        self.assertEqual(block[1], f"git -C {self.main} branch -D {PROJECT_BRANCH}")
+        self.assertEqual(self.rev(PROJECT_BRANCH), self.project_tip)
+        self.assertEqual((self.folder / "robowright.json").read_bytes(), settings)
+
+    def assert_held_line_names(self, out, checkout):
+        """The block has the base line, the delete line and one `held:` line, which names `checkout`."""
+        block = self.delete_block(out)
+        held = [line for line in block if line.startswith("held:")]
+        self.assertEqual((len(block), len(held)), (3, 1), out)
+        self.assertIn(str(checkout), held[0])
+
+    def test_land__a_squash_ends_with_the_base_line_then_the_delete_line_and_runs_neither(self):
+        """LD88 after a squash, stdout ends with the block: `base` must be removed from the main clone's entry in robowright.json before the branch is deleted, then `git -C <main clone> branch -D integration/sample`; the branch and robowright.json are what they were (the words `remove` and `before`: assumed Q9) — the Owner deletes a branch the project still declares, and every later launch stops."""
+        self.assert_ends_with_the_block(self.land)
+
+    def test_land__the_whole_branch_ends_with_the_base_line_then_the_delete_line_and_runs_neither(self):
+        """LD89 as LD88 after --land=branch (assumed Q9) — one shape tells the Owner what is left to do and the other does not."""
+        self.assert_ends_with_the_block(self.land_branch)
+
+    def test_land__a_linked_worktree_on_the_project_branch_is_named_as_holding_it(self):
+        """LD90 integration/sample checked out in a linked worktree: the block has one more line, starting `held:` and naming that worktree — git refuses the delete line, and nothing told the Owner why."""
+        holder = self.given_holder()
+        self.given_land_record()
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 0, err)
+        self.assert_held_line_names(out, holder)
+
+    def test_land__a_main_clone_on_the_project_branch_is_named_as_holding_it(self):
+        """LD91 the main clone itself on integration/sample: the block has one more line, starting `held:` and naming the main clone — only linked worktrees are looked at, and git refuses the delete line."""
+        self.git(self.main, "switch", "-q", PROJECT_BRANCH)
+        self.given_land_record()
+
+        code, out, err = self.land_branch()
+
+        self.assertEqual(code, 0, err)
+        self.assert_held_line_names(out, self.main)
+
+    def test_land__the_delete_line_quotes_the_clone_and_the_branch_for_the_shell(self):
+        """LD92 a main clone at `sample app` and a project branch integration/owner's-notes: the delete line is `git -C <root>/sample\\ app branch -D integration/owner\\'s-notes` — the Owner pastes a line the shell reads as other words."""
+        self.main = self.main.rename(self.root / "sample app")
+        self.git(self.main, "worktree", "repair")
+        self.given_allowlisted(self.main)
+        source = "integration/owner's-notes"
+        self.git(self.main, "branch", source, PROJECT_BRANCH)
+        self.given_declared(source)
+        self.given_land_record()
+
+        code, out, err = self.land_branch(source=source)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual([line for line in self.delete_block(out) if " branch -D " in line],
+                         [rf"git -C {self.root}/sample\ app branch -D integration/owner\'s-notes"])
+
+
+class LandCommitsCapTests(LandBranchCase):
+    """LD93, LD94 · the land record lists at most 900 commits, the newest, and the land says when it left some out."""
+
+    def given_project_commits(self, total):
+        """integration/sample `total` commits past main: the fixture's two, then the rest through git fast-import, each
+        with a message of its own. Returns their ids, newest first."""
+        stream, stamp = [], self.git(self.main, "log", "-1", "--format=%ct", PROJECT_BRANCH)
+        for n in range(1, total - 1):
+            message, text = f"bulk: commit {n}\n", f"line {n}\n"
+            parent = f"from refs/heads/{PROJECT_BRANCH}^0\n" if n == 1 else ""
+            stream.append(f"commit refs/heads/{PROJECT_BRANCH}\ncommitter Sample Owner <owner@example.invalid> {stamp} +0000\n"
+                          f"data {len(message)}\n{message}{parent}M 100644 inline BULK.md\ndata {len(text)}\n{text}\n")
+        done = subprocess.run(["git", "-C", str(self.main), "fast-import", "--quiet"], input="".join(stream),
+                              capture_output=True, text=True, env=self.env())
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.project_tip = self.rev(PROJECT_BRANCH)
+        ids = self.git(self.main, "rev-list", f"{self.old_main}..{self.project_tip}").split()
+        self.assertEqual((len(ids), ids[0], ids[-1]), (total, self.project_tip, self.project_first))
+        return ids
+
+    def lines_with(self, out, number):
+        """stdout's lines holding `number` as a word, the scratch root's path aside."""
+        return [line for line in out.splitlines() if re.search(rf"\b{number}\b", line.replace(str(self.root), "<root>"))]
+
+    def test_land__901_commits_are_recorded_as_the_newest_900_and_the_land_says_so(self):
+        """LD93 a project branch 901 commits past main: `commits` is the newest 900, newest first, without the oldest, and one stdout line holds both 900 and 901 — the record outgrows what its reader takes, or the units it leaves out read as never landed and nobody was told."""
+        ids = self.given_project_commits(901)
+        self.given_land_record()
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.landed_record()["commits"], ids[:900])
+        self.assertEqual(len(self.lines_with(out, 901)), 1, out)
+        self.assertEqual(self.lines_with(out, 900), self.lines_with(out, 901))
+
+    def test_land__900_commits_are_all_recorded_and_nothing_is_said_of_a_limit(self):
+        """LD94 a project branch exactly 900 commits past main: `commits` is all 900, and no stdout line holds 900 — a whole record is called cut short, or the limit is one less than it says."""
+        ids = self.given_project_commits(900)
+        self.given_land_record()
+
+        code, out, err = self.land_branch()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.landed_record()["commits"], ids)
+        self.assertEqual(self.lines_with(out, 900), [])
+
+
+class LandDisplayTests(LandBranchCase):
+    """LD95 to LD97 · what a session can write reaches the Owner's terminal without its control bytes."""
+
+    def assert_no_control_bytes(self, streams):
+        for byte in ("\x1b", "\x07", "\u009b"):
+            self.assertNotIn(byte, streams)
+
+    def test_land__control_bytes_in_the_message_are_not_printed(self):
+        """LD95 a merge's message with C0 and C1 control bytes lands, and its lines are printed without them — a session's message hides or rewrites what the Owner reads."""
+        self.given_main_moved()
+        self.given_land_record()
+
+        code, out, err = self.land_branch(message="notes: a \x1btitle\n\nbody\x07 and \u009bmore\n")
+
+        self.assertEqual(code, 0, err)
+        self.assert_no_control_bytes(out + err)
+        self.assertIn("  | notes: a title", out.splitlines())
+        self.assertIn("  | body and more", out.splitlines())
+
+    def test_land__control_bytes_in_the_path_of_the_checkout_holding_the_project_branch_are_not_printed(self):
+        """LD96 integration/sample checked out in a linked worktree whose folder name holds control bytes: the `held:` line names it without them — a folder name a session chose rewrites the line above the delete command."""
+        self.git(self.main, "worktree", "add", "-q", str(self.root / "sample-\x1bproject\x07"), PROJECT_BRANCH)
+        self.given_land_record()
+
+        code, out, err = self.land_branch()
+
+        self.assertEqual(code, 0, err)
+        self.assert_no_control_bytes(out + err)
+        held = [line.strip() for line in out.splitlines() if line.strip().startswith("held:")]
+        self.assertEqual(len(held), 1, out)
+        self.assertIn(str(self.root / "sample-project"), held[0])
+
+    def test_land__control_bytes_in_the_declared_base_are_not_printed(self):
+        """LD97 the project declaring a base with control bytes in it: refused from-mismatch, nothing changed, none of them printed — a declaration a session wrote rewrites the refusal the Owner reads."""
+        self.given_declared("integration/\x1bsample\x07")
+        self.given_land_record()
+
+        _, streams = self.assert_land_refused("from-mismatch", shape="branch", message=None)
+
+        self.assert_no_control_bytes(streams)
+
+
+class SessionFormUsageTests(AcceptCase):
+    """LD47 · the land's options are none of the session form's."""
+
+    def test_accept__a_session_line_out_of_form_prints_the_usage_line_it_always_did(self):
+        """LD47 no session folder, or a good line with --gates=, --repo= or --from= added, exits 1 with exactly the usage line of the two accept forms, nothing changed — a land's option is taken in silence on an accept, or the accept's own usage changes."""
+        before = self.snapshot()
+        with self.subTest(line="no session folder"):
+            done = subprocess.run(["bash", str(ACCEPT), "--tip", self.branch_tip()], capture_output=True, text=True,
+                                  env=self.accept_env(), cwd=self.tmp.name)
+            self.assertEqual((done.returncode, done.stdout, done.stderr), (1, "", OTHER_FORMS_USAGE))
+        for option in ("--gates=build", f"--repo={self.main}", "--from=integration/sample"):
+            with self.subTest(option=option.split("=")[0]):
+                self.assertEqual(self.accept(option), (1, "", OTHER_FORMS_USAGE))
+        self.assertEqual(self.snapshot(), before)
+
+
+class DirectFormUsageTests(DirectCase):
+    """LD48 · the land's options are none of the direct form's."""
+
+    def test_direct__a_direct_line_out_of_form_prints_the_usage_line_it_always_did(self):
+        """LD48 --direct with no --base, or a good line with --gates=, --repo= or --from= added, exits 1 with exactly the usage line of the two accept forms, nothing changed — a land's option is taken in silence on a direct build, or its own usage changes."""
+        before = self.direct_snapshot()
+        with self.subTest(line="no --base"):
+            done = subprocess.run(["bash", str(ACCEPT), "--direct", "--tip", self.tip, str(self.folder), SLUG],
+                                  capture_output=True, text=True, env=self.accept_env(), cwd=self.tmp.name)
+            self.assertEqual((done.returncode, done.stdout, done.stderr), (1, "", OTHER_FORMS_USAGE))
+        for option in ("--gates=build", f"--repo={self.main}", "--from=integration/sample"):
+            with self.subTest(option=option.split("=")[0]):
+                self.assertEqual(self.direct(option), (1, "", OTHER_FORMS_USAGE))
+        self.assertEqual(self.direct_snapshot(), before)
+
+
 if __name__ == "__main__":
     unittest.main()
