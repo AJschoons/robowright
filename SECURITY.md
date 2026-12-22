@@ -111,6 +111,15 @@ and for its Write and Edit tools alike; the working directory is the one other g
   Worker row's denies hold only where that session's settings carry them. So do the tool, MCP and first-prompt limits
   above, which come from the launcher's session flags: such a Worker has the host session's tools and MCP servers, and
   starts from a prompt the Lead wrote. This is a known limit of that launch mode; nothing here narrows it.
+- **`accept.sh` trusts a landing ref as it trusts the target branch.** Each accept records its landing in
+  `refs/robowright/accepted/<tip>` in the main clone, and a later one reads it to find what a stacked unit was built
+  on. Whatever can write the main clone's git directory can write one. A branch's limits apply to it, among them:
+  a Worker run as a background task inside another session (above); a session started outside the folder that holds
+  your settings (→ The recommended setup, "What it costs"); and a command your own settings run outside the sandbox,
+  such as an `excludedCommands` entry for a build tool, which can write any git directory you can. Accept uses a ref
+  only when its name is that prefix, a full commit id and nothing more, it is not symbolic, and its value is the id of a commit the target has
+  and the accepted tip lacks; it ignores any other. That is a check of shape, not of who wrote it: a wrong or forged ref
+  can make an accept drop a predecessor's changes.
 - **What stays open:** `rw-git` writes the git directory as you, within its subcommands: it commits, rebases and
   stashes on the session's own branches, and pushes one only where the project hook publishes. A worktree whose admin
   files were rewritten (by a session started before `rw-git`, say) is refused as `worktree-foreign-gitdir`. The launcher checks `deps` for a
@@ -248,6 +257,9 @@ without the rule an unattended Worker would stop at its first `rw-git`. A Planne
 nothing and get neither.
 `rw-git --help` lists its subcommands, exit codes and refusal codes. `rw-git where` prints the worktree,
 repository, git directory, kind and HEAD it resolved, and writes no ref, index, object or config.
+No form creates, moves or deletes a ref under `refs/robowright/`, where `accept.sh` keeps its landing refs, unless a
+`remote.<name>.fetch` in the repository's git configuration or in yours maps branches there: `push` then writes the ref it maps the pushed branch to,
+and a mapping onto the target branch moves that branch the same way. git's default maps only onto `refs/remotes/`.
 
 - **Only a bare call leaves the sandbox.** Claude Code takes a call out of the sandbox only when an entry covers every
   command in it, and keeps it sandboxed for a redirect, a `cd`, a command substitution, a subshell or a control-flow
@@ -296,7 +308,8 @@ repository, git directory, kind and HEAD it resolved, and writes no ref, index, 
   (the branch its repository's shape gives its slug, or that branch with `-u<N>` for a stack), or, in an unmanaged checkout, one
   `protected_branches` does not protect; a commit is a full id of that repository; a message comes from a file under
   the session's own folders. `reset --hard` and `--mixed`, deleting a branch, `--no-verify`, `config`, `init`, a
-  plain force push and any write to another session's branch or a protected one are absent, not switched off.
+  plain force push and, but for the `fetch` mapping above, any write to another session's branch or a protected one
+  are absent, not switched off.
   `push --force-with-lease` is present for an own branch; in an unmanaged checkout, only for one no remote-tracking
   ref whose name ends `/<branch>` (any depth under `refs/remotes/`, case folded) or upstream tracks, as of your last
   fetch, else `branch-tracked`, and `reset` there is held to the same. `reset

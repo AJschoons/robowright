@@ -203,10 +203,13 @@ and the second for a direct build, with the full id of the reviewed tip; `-S` si
 prints the worktree teardown, which is yours to run. If `main`, or the project branch below, gained commits
 after the work was started, the line merges the work onto it as it is now. If both changed the same lines, it stops
 and changes nothing. Work built on earlier work that was still waiting lands only its own changes when it is
-accepted after the earlier work. When the line cannot tell what the work was built from, which can happen when other
-work landed in the middle of such a chain, it stops and changes nothing. Its `gated:` line says whether a record
-file, saved in the same folder as
-the commit message file, names exactly that merged result with every check it lists passing. The
+accepted after the earlier work. Each accept leaves a small local record of what it landed, or says it could not; an
+ordinary push or clone does not carry it, and deleting it is safe once all work built on other waiting work has been
+accepted. When the line cannot tell what the work was built from, it stops and changes nothing. That can happen when
+the earlier work was accepted before your installed copy kept these records, from another copy of the repository, or
+before you made a fresh copy; when a follow-up build carried it over; when its record could not be written or was
+deleted; or when it has not been accepted at all. The `gated:` line says whether a record file, saved in the same
+folder as the commit message file, names exactly that merged result with every check it lists passing. The
 Lead writes that record when it gates the merge, and tells you when one it did not write is there.
 `gated: NO` is not an error. It means no such record covers that result, and the accept still
 goes through. The Explainer writes an owner brief for you to

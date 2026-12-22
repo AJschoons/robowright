@@ -610,3 +610,23 @@ with PBM-M applied. It now reads every `return` in `parse`, at any depth, and we
 PB6's plain `rebase` subtest and PB11's subtests other than `fetch` have no kill of their own. Plain `rebase`'s
 `own_head` is killed by R7. The other PB11 forms write no branch today, so those subtests guard against a later edit
 that makes one write a branch.
+
+## 083 · landing refs (RF1–RF6)
+
+RF1–RF6 were green when first written: under git's default fetch setting no form writes a ref under `refs/robowright/`,
+and no change to `rw_git.py` was made. RF6 came from the review, which found that `push` writes one where a
+`remote.<name>.fetch` in the repository's git configuration or the user's maps branches there. Each owed a kill. One run of `LandingRefTests` per mutation, each in a scratch copy of the commit, every
+prediction written first.
+
+| # | Mutation | Predicted | Observed | Verdict |
+|---|---|---|---|---|
+| 083-1 | `LANDING_CALLS` loses its `fetch` case | RF1 | RF1 | KILLED |
+| 083-2 | `own_head` takes any HEAD under `refs/` | RF3 | RF3 | KILLED |
+| 083-3 | `fetch` drops `--refmap=` | RF4 | RF4 | KILLED |
+| 083-4 | `fetch` also maps `refs/robowright/*` | RF5 | RF5 | KILLED |
+| 083-5 | `push`'s refspec is the session's name, not `refs/heads/<name>` | RF2 | RF2 | KILLED |
+| 083-6 | `push` runs with a second fetch setting that maps branches onto landing refs | RF1, RF6 | none | SURVIVED: equivalent; git takes the first mapping that matches, the default |
+| 083-7 | `push` also writes the branch under the origin's `refs/robowright/accepted/` | RF1, RF2, RF6 | the same | KILLED |
+
+RF2's calls other than `push` have no kill of their own: they guard against a form that hands a session's name to git
+as a full ref name.

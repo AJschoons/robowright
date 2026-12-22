@@ -189,6 +189,47 @@ class AcceptCase(unittest.TestCase):
         self.git(self.main, "merge", "--ff-only", "-q", landed)
         return landed
 
+    def given_landed_as_a_merge(self, commit):
+        """`commit` landed on a main that had moved: main gains CHANGELOG.md, then a commit whose tree is `commit` merged
+        onto that main, so no commit on main carries `commit`'s own tree. Returns the landed commit."""
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the predecessor never saw")
+        merged = self.git(self.main, "merge-tree", "--write-tree", "--no-messages", "main", commit).splitlines()[0]
+        self.assertNotEqual(merged, self.git(self.main, "rev-parse", f"{commit}^{{tree}}"))
+        landed = self.git(self.main, "commit-tree", merged, "-p", "main", "-m", "notes: an earlier unit, accepted by a merge")
+        self.git(self.main, "merge", "--ff-only", "-q", landed)
+        return landed
+
+    def landing_ref(self, name):
+        return f"refs/robowright/accepted/{name}"
+
+    def given_landing_ref(self, name, value):
+        """The landing ref named `name` in the main clone, pointing at `value`, written by the test's own git."""
+        self.git(self.main, "update-ref", "--no-deref", self.landing_ref(name), value)
+
+    def assert_landing_recorded(self, tip, out):
+        """`tip`'s landing ref is main's new head, and stdout's one `landing ref: ` line, directly after `integrated:`,
+        holds the ref's name and that id and not the target's name."""
+        new = self.git(self.main, "rev-parse", "main")
+        self.assertEqual(self.git(self.main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/robowright/").splitlines(),
+                         [f"{self.landing_ref(tip)} {new}"])
+        lines = out.splitlines()
+        found = [i for i, line in enumerate(lines) if line.startswith("landing ref: ")]
+        self.assertEqual(len(found), 1, out)
+        self.assertTrue(lines[found[0] - 1].startswith("integrated:"), out)
+        self.assertIn(self.landing_ref(tip), lines[found[0]])
+        self.assertIn(new, lines[found[0]])
+        self.assertNotIn("main", lines[found[0]])
+
+    def assert_landing_not_recorded(self, tip, out, err):
+        """No `landing ref: ` line on stdout, and one on stderr that says it was not written and holds the line that
+        writes it."""
+        self.assertEqual([line for line in out.splitlines() if line.startswith("landing ref: ")], [])
+        lines = [line for line in err.splitlines() if line.startswith("landing ref: NOT written")]
+        self.assertEqual(len(lines), 1, err)
+        self.assertIn("update-ref", lines[0])
+        self.assertIn(self.landing_ref(tip), lines[0])
+        self.assertIn(self.git(self.main, "rev-parse", "main"), lines[0])
+
     def base_lines(self, out, err):
         """The `base: ` lines accept printed, all on stdout."""
         self.assertNotIn("base: ", err)
@@ -785,6 +826,191 @@ class StackedCrossCheckTests(StackedCase):
         self.assertIn(f"main moved: 1 commit since {self.cut}", out)
 
 
+class LandingRefWriteTests(StackedCase):
+    """RF1, RF2, RF13, RF16 · every accept that lands writes refs/robowright/accepted/<tip>, pointing at its squash, and a
+    write that fails stops nothing."""
+
+    def test_accept__an_accept_on_an_unmoved_main_writes_the_landing_ref_and_says_so(self):
+        """RF1 main at the cut: exit 0, the ref named for the tip is main's new head, one `landing ref: ` line directly after `integrated:`, `tree-identical: yes` still printed — a unit stacked on this one is refused once another unit lands."""
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assert_landing_recorded(self.p, out)
+        self.assertIn("tree-identical: yes", out)
+
+    def test_accept__a_merging_accept_writes_the_landing_ref(self):
+        """RF2 main gains CHANGELOG.md after the cut: exit 0, the ref is main's new head, one `landing ref: ` line — a merging accept is the one whose squash carries no tip's tree, so its landing leaves no other proof."""
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the session never saw")
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assert_landing_recorded(self.p, out)
+
+    def test_accept__a_landing_ref_that_cannot_be_written_is_reported_and_the_records_are_still_written(self):
+        """RF13 a ref under the landing ref's own name, so the write cannot succeed: exit 0, main at the squash, run.json.accepted and ACCEPTED.json naming it, one stderr line holding the line that writes the ref — a landed squash would have no record, or nobody would know the ref is missing."""
+        self.given_landing_ref(f"{self.p}/x", self.cut)
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        new = self.git(self.main, "rev-parse", "main")
+        self.assertEqual(self.git(self.main, "rev-list", "--parents", "-n", "1", new).split(), [new, self.cut])
+        self.assertEqual(self.run_json()["accepted"]["sha"], new)
+        self.assertEqual(self.accepted_record()["sha"], new)
+        self.assert_landing_not_recorded(self.p, out, err)
+
+    def test_accept__a_symbolic_ref_at_the_landing_refs_name_is_replaced_and_not_followed(self):
+        """RF16 the landing ref's name held by a symbolic ref to the branch `other`: exit 0, `other` keeps its id, the ref is no longer symbolic and is main's new head — the write would move a branch the Owner never named."""
+        self.git(self.main, "branch", "other")
+        self.git(self.main, "symbolic-ref", self.landing_ref(self.p), "refs/heads/other")
+
+        code, _, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.git(self.main, "rev-parse", "refs/heads/other"), self.cut)
+        self.assertEqual(self.git(self.main, "for-each-ref", "--format=%(refname) %(objectname) [%(symref)]", "refs/robowright/"),
+                         f"{self.landing_ref(self.p)} {self.git(self.main, 'rev-parse', 'main')} []")
+
+
+class LandingRefReadTests(StackedCase):
+    """RF4–RF6, RF9, RF10, RF17 · on a moved main the derived base is the newest commit of the tip's history with a usable
+    landing ref or a tree match, the ref tried first at each commit; base_sha is still only compared with it."""
+
+    def test_accept__a_session_whose_predecessor_landed_as_a_merge_lands_only_its_own_change(self):
+        """RF4 P landed as a merge with P's landing ref, base_sha P's tip: exit 0, the squash changes list.txt alone, main keeps CHANGELOG.md, the `base: ` line names P's tip and the merge commit as a recorded landing, `patch-id: same` — a stack stops at the first unit that lands beside it."""
+        landed = self.given_landed_as_a_merge(self.p)
+        self.given_landing_ref(self.p, landed)
+        self.given_session_on(self.p, self.p)
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.git(self.main, "diff", "--name-only", "main^", "main"), "list.txt")
+        self.assertEqual(self.git(self.main, "show", "main:list.txt"), OWN_SUBJECT)
+        self.assertEqual(self.landed_names(), ["CHANGELOG.md", "README.md", "list.txt", "title.txt"])
+        lines = self.base_lines(out, err)
+        self.assertEqual(len(lines), 1, out)
+        self.assertTrue(lines[0].startswith(f"base: {self.p}: "), lines[0])
+        self.assertIn(landed, lines[0])
+        self.assertIn("landing ref", lines[0])
+        self.assertNotIn("has its tree at", lines[0])
+        self.assertIn("patch-id: same", out)
+
+    def test_accept__a_tree_match_with_no_landing_ref_prints_the_line_it_always_did(self):
+        """RF5 P landed with its tip's tree and no ref: exit 0 and the tree-match `base: ` line, byte for byte — a landing no ref records would be said to be recorded."""
+        landed = self.given_landed(self.p)
+        self.given_session_on(self.p, self.p)
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.base_lines(out, err),
+                         [f"base: {self.p}: main has its tree at {landed}, so the tip was merged from it"])
+
+    def test_accept__a_newer_tree_match_wins_over_an_older_landing_ref(self):
+        """RF6 P1 landed as a merge with its ref, then P2, cut from P1's tip, landed with its tip's tree and no ref; base_sha P2's tip: exit 0, the `base: ` line is P2's tree match — every ref before any tree match derives P1's tip and refuses the session."""
+        self.given_landing_ref(self.p, self.given_landed_as_a_merge(self.p))
+        self.commit(self.worktree, "list.txt", SECOND_PREDECESSOR_SUBJECT)
+        p2 = self.branch_tip()
+        landed = self.given_landed(p2)
+        self.given_session_on(p2, p2)
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.base_lines(out, err),
+                         [f"base: {p2}: main has its tree at {landed}, so the tip was merged from it"])
+
+    def test_accept__a_session_whose_own_landing_is_recorded_is_refused_naming_that_squash(self):
+        """RF9 the session's own tip landed as a merge with its ref, run.json.accepted unset, base_sha the cut: refused base-mismatch naming the ref's commit and not the cut, nothing written — the session lands a second, empty squash."""
+        landed = self.given_landed_as_a_merge(self.p)
+        self.given_landing_ref(self.p, landed)
+
+        err = self.assert_refused("base-mismatch")
+
+        self.assertIn(landed, err)
+        self.assertNotIn(self.cut, err)
+
+    def test_accept__a_recorded_base_base_sha_does_not_name_is_refused_naming_both(self):
+        """RF10 P landed as a merge with its ref, base_sha the cut: refused base-mismatch naming P's tip and the cut, nothing written — a landing ref would override the session's word on what it was cut from."""
+        self.given_landing_ref(self.p, self.given_landed_as_a_merge(self.p))
+        self.given_session_on(self.p, self.cut)
+
+        err = self.assert_refused("base-mismatch")
+
+        self.assertIn(self.p, err)
+        self.assertIn(self.cut, err)
+
+    def test_accept__a_landing_ref_is_the_proof_named_when_the_tree_matches_too(self):
+        """RF17 P landed with its tip's tree and P's landing ref points at that commit: exit 0, the `base: ` line says a landing ref records it — the output would hide that the ref was read."""
+        landed = self.given_landed(self.p)
+        self.given_landing_ref(self.p, landed)
+        self.given_session_on(self.p, self.p)
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        lines = self.base_lines(out, err)
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn(landed, lines[0])
+        self.assertIn("landing ref", lines[0])
+        self.assertNotIn("has its tree at", lines[0])
+
+
+class LandingRefIgnoredTests(StackedCase):
+    """RF7, RF8 · a ref under refs/robowright/accepted/ that is no usable landing ref changes nothing an accept refuses
+    or prints. P landed as a merge, base_sha P's tip."""
+
+    def setUp(self):
+        super().setUp()
+        self.landed = self.given_landed_as_a_merge(self.p)
+        self.given_session_on(self.p, self.p)
+
+    def given_broken_landing_ref(self, name):
+        """A loose ref file holding no id, which git lists with a warning that names it."""
+        path = self.main / ".git" / self.landing_ref(name)
+        path.parent.mkdir(parents=True)
+        path.write_text("no id\n")
+
+    def refusal(self):
+        """accept's (exit code, stdout, stderr), refused base-mismatch with nothing changed and no landing ref named."""
+        before = self.snapshot()
+        code, out, err = self.accept()
+        self.assertEqual(code, 2, err)
+        self.assertIn("refused: base-mismatch: ", err)
+        self.assertEqual(self.snapshot(), before)
+        self.assertNotIn("refs/robowright", out + err)
+        return code, out, err
+
+    def test_accept__a_landing_ref_whose_value_is_no_commit_main_gained_is_ignored(self):
+        """RF7 P's landing ref pointing at a commit main lacks, at the cut, at a tree, symbolic to refs/heads/main, or holding no id at all: each refused as with no ref, nothing written — a stray ref would make an accept drop a predecessor that never landed."""
+        cases = {
+            "a commit main lacks": lambda: self.given_landing_ref(
+                self.p, self.git(self.main, "commit-tree", "main^{tree}", "-p", "main", "-m", "notes: never on main")),
+            "a commit the tip has": lambda: self.given_landing_ref(self.p, self.cut),
+            "a tree": lambda: self.given_landing_ref(self.p, self.tree("main")),
+            "symbolic": lambda: self.git(self.main, "symbolic-ref", self.landing_ref(self.p), "refs/heads/main"),
+            "no id": lambda: self.given_broken_landing_ref(self.p),
+        }
+        for name, given in cases.items():
+            with self.subTest(value=name):
+                self.tearDown()
+                self.setUp()
+                without = self.refusal()
+                given()
+
+                self.assertEqual(self.refusal(), without)
+
+    def test_accept__a_landing_ref_not_named_for_a_commit_of_the_tip_is_ignored(self):
+        """RF8 refs pointing at the merge commit, named by seven characters of P's tip, P's tip and an `x`, and a full id that is no commit of the branch: refused as with no ref, nothing written — a ref is taken for a commit it does not name."""
+        without = self.refusal()
+        for name in (self.p[:7], f"{self.p}x", "1" * 40):
+            self.given_landing_ref(name, self.landed)
+
+        self.assertEqual(self.refusal(), without)
+
+
 class MovedMainPreflightTests(AcceptCase):
     """MV14 · a moved main keeps every other preflight refusal."""
 
@@ -1336,6 +1562,94 @@ class DirectStackedTests(DirectCase):
         self.commit(self.worktree, "sizes.txt", "notes: a size for each note")
 
         self.assert_direct_refused("base-not-on-main", base=first)
+
+
+class DirectLandingRefTests(DirectCase):
+    """RF3, RF5, RF11, RF12, RF14, RF15 · the direct form writes the landing ref as the session form does, and accepts a
+    --base off the target that has a usable one."""
+
+    def given_build_on_the_predecessor(self):
+        """The build's own commit on the branch's tip, the predecessor's; returns the build's tip."""
+        self.commit(self.worktree, "list.txt", OWN_SUBJECT)
+        return self.branch_tip()
+
+    def test_direct__writes_the_landing_ref_whether_main_moved_or_not(self):
+        """RF3 main at --base, then a main that gained CHANGELOG.md: each exit 0, the ref named for the build's tip is main's new head, one `landing ref: ` line — a unit stacked on a direct build is refused once another unit lands."""
+        for moved in (False, True):
+            with self.subTest(moved=moved):
+                self.tearDown()
+                self.setUp()
+                if moved:
+                    self.given_main_moved()
+
+                code, out, err = self.direct()
+
+                self.assertEqual(code, 0, err)
+                self.assert_landing_recorded(self.tip, out)
+
+    def test_direct__a_tree_match_with_no_landing_ref_prints_the_line_it_always_did(self):
+        """RF5 the predecessor landed with its tip's tree and no ref, --base its tip: exit 0 and the tree-match `base: ` line, byte for byte — a landing no ref records would be said to be recorded."""
+        landed = self.given_landed(self.tip)
+        self.given_build_on_the_predecessor()
+
+        code, out, err = self.direct(base=self.tip)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.base_lines(out, err),
+                         [f"base: {self.tip}: main has its tree at {landed}, so the range was merged from it"])
+
+    def test_direct__a_build_whose_predecessor_landed_as_a_merge_lands_only_its_own_change(self):
+        """RF11 the predecessor landed as a merge with its ref, --base its tip: exit 0, the squash changes list.txt alone, a `base: ` line naming --base and the merge commit as a recorded landing, ACCEPTED.json with the unstacked build's keys — a stacked build is refused once another unit lands."""
+        landed = self.given_landed_as_a_merge(self.tip)
+        self.given_landing_ref(self.tip, landed)
+        self.given_build_on_the_predecessor()
+
+        code, out, err = self.direct(base=self.tip)
+
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.git(self.main, "diff", "--name-only", "main^", "main"), "list.txt")
+        self.assertEqual(self.git(self.main, "show", "main:list.txt"), OWN_SUBJECT)
+        lines = self.base_lines(out, err)
+        self.assertEqual(len(lines), 1, out)
+        self.assertTrue(lines[0].startswith(f"base: {self.tip}: "), lines[0])
+        self.assertIn(landed, lines[0])
+        self.assertIn("landing ref", lines[0])
+        self.assertNotIn("has its tree at", lines[0])
+        self.assertEqual(sorted(self.record()), ["at", "base", "branch", "gated", "moved", "onto", "sha", "tip"])
+
+    def test_direct__a_base_after_the_recorded_predecessor_is_still_refused(self):
+        """RF12 the predecessor landed as a merge with its ref, --base the build's own first of two commits: refused base-not-on-main with nothing written — an older commit's ref accepts --base and the range leaves the build's first commit out."""
+        self.given_landing_ref(self.tip, self.given_landed_as_a_merge(self.tip))
+        first = self.given_build_on_the_predecessor()
+        self.commit(self.worktree, "sizes.txt", "notes: a size for each note")
+
+        self.assert_direct_refused("base-not-on-main", base=first)
+
+    def test_direct__a_landing_ref_that_cannot_be_written_is_reported_and_the_record_is_still_written(self):
+        """RF14 a ref under the landing ref's own name, so the write cannot succeed: exit 0, main at the squash, ACCEPTED.json naming it, one stderr line holding the line that writes the ref — a landed build would read as not accepted."""
+        self.given_landing_ref(f"{self.tip}/x", self.base)
+
+        code, out, err = self.direct()
+
+        self.assertEqual(code, 0, err)
+        new = self.git(self.main, "rev-parse", "main")
+        self.assertEqual(self.git(self.main, "rev-list", "--parents", "-n", "1", new).split(), [new, self.base])
+        self.assertEqual(self.record()["sha"], new)
+        self.assert_landing_not_recorded(self.tip, out, err)
+
+    def test_direct__a_build_accepted_again_moves_its_landing_ref_to_the_new_squash(self):
+        """RF15 accepted, main put back to --base, ACCEPTED.json removed, accepted again with another message: exit 0 and the ref is the second squash — the ref keeps naming a squash main no longer has, and the next stacked unit is refused."""
+        code, _, err = self.direct()
+        self.assertEqual(code, 0, err)
+        first = self.git(self.main, "rev-parse", "main")
+        self.git(self.main, "reset", "-q", "--hard", self.base)
+        (self.records / "ACCEPTED.json").unlink()
+
+        code, out, err = self.direct(message="notes: a note has a title, accepted again\n")
+
+        self.assertEqual(code, 0, err)
+        self.assertNotEqual(self.git(self.main, "rev-parse", "main"), first)
+        self.assert_landing_recorded(self.tip, out)
 
 
 class DirectRefusalTests(DirectCase):

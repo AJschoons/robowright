@@ -192,3 +192,38 @@ The review found the direct form's own-tree clause unpinned (no test failed unde
 after the code, so it owed 082-16. Every kill was then run again on the fixed commit: each observed set as above, but
 082-12 also reddens SB14, whose case it covers; its prediction was written before SB14 existed. Every new test is
 killed.
+
+## 083 · each accept records its landing in a local ref (`accept.sh`)
+
+Run: `python3 skills/lead/scripts/test_accept.py`, each kill on the four landing-ref classes and the three stacked
+ones. Rows in `BEHAVIORS.md`, RF1–RF17. One mutation at a time, a literal replacement checked against its anchor, each
+in its own scratch copy of the commit, every prediction written before the first run.
+
+Red at the spec commit: RF1–RF4, RF9–RF11 and RF13–RF17, each on its assertion. Green at red, since nothing read a
+ref, so each owed a kill: RF5–RF8 and RF12.
+
+| # | mutation | predicted | observed | verdict |
+|---|---|---|---|---|
+| 083-1 | the read finds no ref | RF4, RF9, RF10, RF11, RF17 | the same | KILLED |
+| 083-2 | every ref is tried before any tree match | RF6 | RF6 | KILLED |
+| 083-3 | a ref is used wherever it points | RF7 (a commit main lacks, a commit the tip has, a tree) | the same | KILLED |
+| 083-4 | a symbolic ref is not ignored | RF7 (symbolic) | the same | KILLED |
+| 083-5 | the `base: ` line takes the landing ref's wording whichever proof was used | RF5 (both forms), RF6 | the same | KILLED |
+| 083-6 | no form check on the name, and a name matches a commit by prefix in either direction | RF8 | RF8, also with one direction alone, each | KILLED |
+| 083-7 | the form check alone is dropped | none | none | declared guard, below |
+| 083-8 | the session form writes no ref | RF1, RF2, RF13, RF16 | the same | KILLED |
+| 083-9 | the direct form writes no ref | RF3, RF14, RF15 | the same | KILLED |
+| 083-10 | a failed write ends the accept there | RF13, RF14 | the same | KILLED |
+| 083-11 | the write only creates, never replaces | RF15, RF16 | the same | KILLED |
+| 083-12 | the cross-check is skipped when a ref is the proof | RF10 | RF10 | KILLED |
+| 083-13 | the direct form takes a ref on any commit of the branch | RF12 | RF12 | KILLED |
+| 083-14 | no `landing ref: ` line | RF1, RF2, RF3, RF15 | the same | KILLED |
+| 083-15 | the `landing ref: ` line names the target | RF1, RF2, RF3, RF15 | the same | KILLED |
+| 083-16 | the already-landed check counts only a tree match | RF9 | RF9 | KILLED |
+| 083-17 | the write follows a symbolic ref | RF16 | RF16 | KILLED |
+| 083-18 | the tree match is tried before the ref at one commit | RF17 | RF17 | KILLED |
+| 083-19 | git's warnings from the read are printed | RF7 (no id) | the same | KILLED |
+
+Every new test is killed. 083-7 is a guard in the script, not a test: a commit id equals no malformed name, so no input
+tells the two apart. It holds a name to its shape before use, against a later edit that compares or prints it loosely.
+RF7's "no id" case was added after the red run, to pin that a broken ref's name is not printed; 083-19 is its kill.

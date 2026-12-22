@@ -722,23 +722,46 @@ the same route:
    session's own folder holds no accept record.
 
 **Stacked units.** A unit cut from another unit's reviewed tip lands only its own changes once that predecessor is
-accepted: on a moved target, accept merges from the newest commit of the tip's history whose tree the target gained,
-and prints a `base: ` line naming that commit and the target commit that holds its tree. `run.json` `base_sha` is only
-compared with it. So a batch accepts each stack's units in order, before any unit cut from the target itself. A
+accepted. Each accept that lands records it in a **landing ref** in the main clone, `refs/robowright/accepted/<tip>`,
+pointing at the squash. On a moved target, accept merges from the newest commit of the tip's history that has a usable
+landing ref or whose tree the target gained, the ref tried first. It prints a `base: ` line naming that commit, the
+target commit that proves it landed, and which of the two proofs it was. `run.json` `base_sha` is only compared with it.
+So a batch accepts each stack's own units in order, and stacks and units cut from the target may interleave. A
 disagreement refuses `base-mismatch` and writes nothing, in one of four cases:
 
 - `base_sha` is missing or not a full commit id: the base cannot be checked.
-- A base was derived that `base_sha` does not name: another unit landed mid-stack, or a target commit carries exactly
-  the tree of one of the session's commits.
-- No base was derived and `base_sha` is not on the target: the predecessor has not landed. Accept it first, then this
-  session.
-- The derived base is the tip itself: the target already holds the session's tree. Before anything else, check whether
+- A base was derived that `base_sha` does not name: another unit landed mid-stack and the predecessor has no usable
+  landing ref, or a target commit carries exactly the tree of one of the session's commits.
+- No base was derived and `base_sha` is not on the target: the predecessor has not landed, or it landed on a moved
+  target and has no usable landing ref. If it has not landed, accept it first, then this session.
+- The derived base is the tip itself: the target already holds the session's change. Before anything else, check whether
   the commit the refusal names is this session's own landing.
 
-For the first two, and for the third when the predecessor is already accepted, carry the session over by the numbered
-route above, with one change to step 1: pick only the session's own commits, those after the tip its brief says it
-was cut from, `<that tip>..<the session's tip>`. In the second case that tip is the one `base_sha` names when the
-brief agrees, not the commit git derived.
+A landed predecessor has no usable landing ref when it was accepted before the installed accept wrote them, from another
+clone, or before a re-clone, or when the write failed or the ref was deleted. One carried over by a follow-up build has
+none under its own tip.
+
+**A predecessor that landed with no usable landing ref** gets one by hand, in place of a follow-up build. The refusal
+prints the follow-up-build route, since accept cannot tell that the predecessor landed. When you find that it did, use
+this route:
+
+1. Find its squash in the target's own `git -C <main clone> log <target>`, by its squash message and its diff. For a
+   predecessor that was carried over, that is the follow-up build's squash. The log is the only source for this id: a
+   session can write `ACCEPTED.json` and every other file in its folder.
+2. Check that the commit is that predecessor's landing and holds all of its changes. A wrong ref makes the next accept
+   drop the predecessor's changes with no refusal.
+3. Hand the Owner `git -C <main clone> update-ref --no-deref refs/robowright/accepted/<the predecessor's reviewed tip>
+   <its squash>`, on one line, to run, with both ids in full: accept silently ignores a ref named by a short one. Then
+   hand over the stacked unit's accept line again.
+
+When an accept prints `landing ref: NOT written`, hand the Owner the line it printed.
+`git -C <main clone> for-each-ref refs/robowright/accepted` lists the refs. Deleting them is the Owner's, and safe once
+the project's stacks have all landed.
+
+For the other disagreements in the first two cases, carry the session over by the numbered route above, with one change
+to step 1: pick only the session's own commits, those after the tip its brief says it was cut from,
+`<that tip>..<the session's tip>`. In the second case that tip is the one `base_sha` names when the brief agrees, not
+the commit git derived.
 
 **Gating the merge is your call**, or a recommendation the Worker made in `HANDBACK.md`, where it made one. Nothing requires
 it for a unit: accept never refuses a missing, stale or failing record, and says only whether one gates what landed.

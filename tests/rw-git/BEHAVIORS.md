@@ -365,3 +365,23 @@ by the own-branch rule, never by a name or a list").
 | PB10 | a rebase stopped on it takes no step | a rebase of it stopped on a conflict, resolved and staged by plain git | `rebase --continue`, `--abort` | exit 2, `refused: head-not-own` each; the branch unmoved | rule 2, "A rebase stopped on that branch refuses its step forms" |
 | PB11 | the forms that write no branch leave it unmoved | origin holding `integration/sample` at another commit; this worktree's stash entry | `where`, `stash pop`, `fetch`, `add f`, `restore --staged f`, `restore README`, `switch --detach <main>` | the branch unmoved after each, whatever it exits with | rule 3 |
 | PB12 | every form the parser takes is classified | — | read `rw_git.parse`: every `return` in it, at any depth, as (verb, handler) when it opens an `if verb == …` | each in exactly one of the sets of PB1–PB3, PB4–PB10 and PB11, a `return` of any other shape in none; each classified form one the parser takes | rule 4: "fails when one is in none of the sets … so a new subcommand must be classified" |
+
+## Landing refs
+
+`accept.sh` records each landing in `refs/robowright/accepted/<tip>` in the main clone and a later accept reads it
+(`skills/lead/scripts/BEHAVIORS.md`). A session that could write one could make an accept drop a predecessor's changes,
+so no form may create, move or delete a ref under `refs/robowright/`, unless a `remote.<name>.fetch` in the
+repository's git configuration or the user's maps branches there. `push` then writes the ref the pushed branch maps to, and a mapping onto the target branch moves
+that branch the same way; no form writes configuration. Fixture (`LandingRefTests`): the repository holds
+one landing ref, named for and pointing at the base; a bare origin, a `draft-pr` hook, `main` one commit past the base;
+the main checkout on `notes`, an unmanaged checkout rw-git writes in. "Unmoved": `git for-each-ref` over
+`refs/robowright/` lists the same names and ids as before, in the repository and in the origin.
+
+| # | Rule | Given | When | Then | Expected value from |
+|---|---|---|---|---|---|
+| RF1 | every form leaves them unmoved | a table with one call per (verb, handler); a landing ref in the origin too | each call, in the worktree | the table's forms equal the parser's (as PB12 reads them); unmoved after each; exit 0 but for the two step forms, which have nothing stopped | no form writes a ref under `refs/robowright/`, `remote.origin.fetch` being git's default; a new form fails here until it has a call |
+| RF2 | a landing ref's name given as a branch or a remote writes none | that ref's full name, and one no ref has | `switch`, `switch -c`, `push` (plain, leased, `--remote origin`), `push --remote <name>`, `fetch --remote <name>`, in the worktree and in the unmanaged checkout | unmoved, whatever the exit code | a branch name reaches git only under `refs/heads/`, a remote name only when it is configured |
+| RF3 | nothing writes on a HEAD that is a landing ref | HEAD a symbolic ref to the landing ref, by plain git; `f` staged | each form that writes on HEAD, in both places | nonzero, `refused: head-not-own` but for `rebase --continue` and `--abort`, which read no branch from HEAD; unmoved | an own branch is a branch: HEAD under `refs/heads/` |
+| RF4 | a configured refspec onto them is not followed | `remote.origin.fetch` = `+refs/heads/*:refs/robowright/accepted/*` | `fetch` | exit 0; unmoved | `fetch` writes only `refs/remotes/<remote>/*` |
+| RF5 | an origin's are not fetched | the origin holds a landing ref the repository lacks | `fetch` | exit 0; unmoved | `fetch` takes only the origin's branches |
+| RF6 | under git's default fetch setting, a push writes none | `remote.origin.fetch` = `+refs/heads/*:refs/remotes/origin/*` | `push` of the own branch in the worktree, and of `notes` in the unmanaged checkout | exit 0; `refs/remotes/origin/<branch>` is the pushed tip; unmoved | after a push git updates the ref the `fetch` setting maps the branch to, which by default is under `refs/remotes/` |

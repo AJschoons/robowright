@@ -613,3 +613,48 @@ Fixture (`StackedCase`, `DirectStackedTests`): the predecessor P is the suite's 
 
 Changed by this section: MV3 (a recorded base off a moved main is now refused, the same purpose: a session cannot
 choose what the merge drops) and MV11's fixture (main commits `NEWS.md` with the title, so no tree matches).
+
+## accept.sh · a stack survives other landings: each accept records its own in a landing ref
+
+    python3 skills/lead/scripts/test_accept.py LandingRefWriteTests LandingRefReadTests LandingRefIgnoredTests DirectLandingRefTests
+
+A tree match misses a predecessor accepted after the target gained changes its tip lacks: that squash holds those
+changes too, so its tree is not the tip's. So each accept that lands writes a **landing ref** in the main clone,
+`refs/robowright/accepted/<tip>`, named for the full id of the reviewed tip and pointing at the squash.
+
+- **The two proofs.** The derived base is the newest commit of the tip's own history with a proof. At each commit a
+  usable landing ref named for it is tried first, then the tree match above. The proving commit is the ref's value, or
+  the commit whose tree matched.
+- **Usable.** What follows `refs/robowright/accepted/` is a full commit id and nothing else, the ref is not symbolic,
+  and its value is the id of a commit the target has and the tip lacks. Any other ref there is ignored, and the
+  read prints neither its name nor its value. git's own warnings elsewhere can name one whose object is missing.
+- **The write** comes after the target moves and before the records. It replaces a ref of that name and follows no
+  symbolic ref. When it fails, one stderr line starting `landing ref: NOT written` holds the line that writes it; the
+  records are written and the exit code is what it would have been.
+- The refs are read only where a base is derived: a moved target in the session form, a `--base` off the target in the
+  direct form.
+
+Fixture: as the section above, with the predecessor P landed **as a merge** where a row says so: main gains
+`CHANGELOG.md`, then a commit whose tree is P's tip merged onto that main (`given_landed_as_a_merge`), so no commit on
+main carries P's tip's tree. **P's landing ref** is written by the test's own `git update-ref`, pointing at that commit
+unless the row says otherwise.
+
+| # | Given | When | Then | Source | Test |
+|---|---|---|---|---|---|
+| RF1 | main at the cut | accept | exit 0; `refs/robowright/accepted/<tip>` is main's new head; one stdout line starting `landing ref: `, directly after `integrated:`, holding the ref's name and that id and not the target's name; `tree-identical: yes` | each accept that lands writes the ref, named for the reviewed tip and pointing at its squash, and says so in one line | `test_accept__an_accept_on_an_unmoved_main_writes_the_landing_ref_and_says_so` |
+| RF2 | main gains `CHANGELOG.md` after the cut | accept | exit 0; the ref is main's new head; one `landing ref: ` line | the ref is written whether or not the target moved | `test_accept__a_merging_accept_writes_the_landing_ref` |
+| RF3 | main at `--base`; then a main that gained `CHANGELOG.md` | `--direct` | each exit 0; the ref named for the build's tip is main's new head; one `landing ref: ` line as in RF1 | both forms write the ref | `test_direct__writes_the_landing_ref_whether_main_moved_or_not` |
+| RF4 | P landed as a merge, with P's landing ref; `base_sha` P's tip | accept | exit 0; the squash changes `list.txt` alone; main keeps `CHANGELOG.md`; one line starting `base: <P's tip>: ` that holds the merge commit, says a landing ref records it and not `has its tree at`; `patch-id: same` | a landing ref proves a landing no tree match can, and the output names the proof used | `test_accept__a_session_whose_predecessor_landed_as_a_merge_lands_only_its_own_change` |
+| RF5 | P landed with its tip's tree, no ref | accept; `--direct` | exit 0; the `base: ` line is the tree match's, byte for byte | a landing with no ref is proven, and printed, as before | `test_accept__a_tree_match_with_no_landing_ref_prints_the_line_it_always_did`, `test_direct__a_tree_match_with_no_landing_ref_prints_the_line_it_always_did` |
+| RF6 | P1 landed as a merge, with its ref; then P2, cut from P1's tip, landed with its tip's tree, no ref; `base_sha` P2's tip | accept | exit 0; the `base: ` line is P2's tree match | the newest commit with either proof is the base | `test_accept__a_newer_tree_match_wins_over_an_older_landing_ref` |
+| RF7 | P landed as a merge; P's landing ref points at a commit main lacks, at the cut, at a tree, is symbolic to `refs/heads/main`, or its file holds no id; `base_sha` P's tip | accept, for each | `refused: base-mismatch:`, exit 2, nothing changed; both streams as with no ref, neither holding `refs/robowright` | a ref whose value is no target-only commit, or that is symbolic, is ignored and never printed | `test_accept__a_landing_ref_whose_value_is_no_commit_main_gained_is_ignored` |
+| RF8 | P landed as a merge; refs pointing at the merge commit named by seven characters of P's tip, by P's tip and an `x`, and by a full id that is no commit of the branch; `base_sha` P's tip | accept | as RF7 | a ref proves only the landing of the commit its name is the full id of | `test_accept__a_landing_ref_not_named_for_a_commit_of_the_tip_is_ignored` |
+| RF9 | the session's own tip landed as a merge, with its ref; `run.json.accepted` unset; `base_sha` the cut | accept | `refused: base-mismatch:`, exit 2, nothing changed; stderr holds the ref's value and not the cut | a tip whose own landing is recorded has nothing left to integrate: the refusal names that squash | `test_accept__a_session_whose_own_landing_is_recorded_is_refused_naming_that_squash` |
+| RF10 | RF4 with `base_sha` the cut | accept | `refused: base-mismatch:`, exit 2, nothing changed; stderr holds P's tip and the cut | the recorded base is compared with the derived one whichever proof derived it | `test_accept__a_recorded_base_base_sha_does_not_name_is_refused_naming_both` |
+| RF11 | P landed as a merge, with its ref; the build cut from P's tip; `--base` P's tip | `--direct` | exit 0; the squash changes `list.txt` alone; a `base: ` line as RF4's, holding `--base`; `ACCEPTED.json`'s keys the unstacked build's | a `--base` off the target with a usable landing ref is accepted and merged from; `ACCEPTED.json` gains no key | `test_direct__a_build_whose_predecessor_landed_as_a_merge_lands_only_its_own_change` |
+| RF12 | RF11, the build with two commits of its own, `--base` its own first | `--direct` | `refused: base-not-on-main:`, exit 2, nothing changed | only `--base`'s own landing ref counts | `test_direct__a_base_after_the_recorded_predecessor_is_still_refused` |
+| RF13 | a ref at `refs/robowright/accepted/<tip>/x`, so the write cannot succeed | accept | exit 0; main at the squash; `run.json.accepted` and `ACCEPTED.json` name it; no `landing ref: ` line on stdout; one stderr line starting `landing ref: NOT written` that holds `update-ref`, the ref's name and the squash | a failed write is reported with the line that repairs it, and stops nothing | `test_accept__a_landing_ref_that_cannot_be_written_is_reported_and_the_records_are_still_written` |
+| RF14 | as RF13 | `--direct` | as RF13, with `ACCEPTED.json` | as RF13 | `test_direct__a_landing_ref_that_cannot_be_written_is_reported_and_the_record_is_still_written` |
+| RF15 | accepted; main put back to `--base`, `ACCEPTED.json` removed | `--direct` again, with another message | exit 0; the ref is the second squash | the write replaces a ref of that name | `test_direct__a_build_accepted_again_moves_its_landing_ref_to_the_new_squash` |
+| RF16 | the landing ref's name held by a symbolic ref to a branch `other` | accept | exit 0; `other` keeps its id; the ref is not symbolic and is main's new head | the write follows no symbolic ref | `test_accept__a_symbolic_ref_at_the_landing_refs_name_is_replaced_and_not_followed` |
+| RF17 | P landed with its tip's tree, and P's landing ref points at that commit; `base_sha` P's tip | accept | exit 0; the `base: ` line has the landing ref's wording | where one commit has both proofs, the ref is the one named | `test_accept__a_landing_ref_is_the_proof_named_when_the_tree_matches_too` |

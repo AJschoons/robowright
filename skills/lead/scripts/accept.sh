@@ -54,9 +54,12 @@
 #   range-conflicts      the tip does not merge cleanly onto it from that base; the text names the follow-up build cut
 #                        from the target that carries the session over
 # A moved branch gets the tip merged in by `merge-tree`, as --direct does, from the derived base when there is one,
-# else from the base git finds: the derived base is the newest commit of the tip's own history whose tree is the tree
-# of a commit the target gained, the tip of a stacked unit's predecessor once that has landed. base_sha is only
-# compared with it, never used as a base. Else the commit carries the tip's tree.
+# else from the base git finds: the derived base is the newest commit of the tip's own history that has a usable landing
+# ref or whose tree is the tree of a commit the target gained, the ref tried first at each commit: the tip of a stacked
+# unit's predecessor once that has landed. base_sha is only compared with it, never used as a base. Else the commit
+# carries the tip's tree.
+# Every accept that lands, --direct too, writes the landing ref refs/robowright/accepted/<tip> in the main clone, pointing
+# at the squash; a write that fails is reported on stderr with the line that repairs it, and stops nothing.
 # Session-written text is printed with its control bytes removed. After the fast-forward,
 # run.json.accepted is written through session-state.py's `accept` event, then the tree-identical check, or on a moved
 # branch how far it moved and whether the patch-id is the branch's, is printed, and so is the teardown line, which this
@@ -83,6 +86,8 @@ readonly MERGED_TREE="$(dirname "$SELF")/merged_tree.py"
 readonly SLUG_FORM='^[A-Za-z0-9]+([._-][A-Za-z0-9]+)*$'
 # A full commit id, SHA-1 or SHA-256.
 readonly COMMIT_FORM='^([0-9a-f]{40}|[0-9a-f]{64})$'
+# Where the main clone keeps its landing refs, each named for a reviewed tip and pointing at the squash that landed it.
+readonly LANDING_REFS='refs/robowright/accepted/'
 
 # Text a session wrote, as printed: tab and newline kept, every other C0, DEL and C1 control dropped.
 show() { python3 "$OWNER_GIT" show; }
@@ -207,6 +212,18 @@ move_target() {
     fi
 }
 
+# Writes the landing ref of the tip $2 in the main clone $1, pointing at the squash $3. A failure is reported with the
+# line that writes it, and the accept goes on: the squash has landed.
+write_landing_ref() {
+    local ref="$LANDING_REFS$2" rewrite
+    if "${GIT[@]}" -C "$1" update-ref --no-deref --end-of-options "$ref" "$3"; then
+        echo "landing ref: $ref is $3" | show
+    else
+        printf -v rewrite 'git -C %q update-ref --no-deref %q %q' "$1" "$ref" "$3"
+        echo "landing ref: NOT written, so a unit stacked on this one may be refused. Write it with: $rewrite" | show >&2
+    fi
+}
+
 # Refused, naming both ids, when the branch tip $1 is not --tip's: the branch moved after the line was composed.
 check_tip_moved() {
     [[ "$1" == "$expected_tip" ]] \
@@ -328,19 +345,42 @@ merge_onto() {
     esac
 }
 
-# Into $derived, the newest commit in `git log --topo-order` from $4 that the target $2 lacks and whose tree is the tree
-# of a commit the target has and the tip $3 lacks; into $proving, the first such target commit. Both empty when none.
+# Into $landings, a `<tip> <squash>` line for each usable landing ref of the main clone $1: named by a full commit id, not
+# symbolic, its value the id of a commit in $2, `<id> <tree>` lines. git's warnings, which name broken refs, are dropped.
+read_landings() {
+    local targets=$'\n'$2 refs name value symref
+    landings=""
+    refs=$("${GIT[@]}" -C "$1" for-each-ref --format='%(refname) %(objectname) %(symref)' "$LANDING_REFS" 2>/dev/null) \
+        || die "for-each-ref failed in $1: nothing integrated"
+    while read -r name value symref; do
+        name=${name#"$LANDING_REFS"}
+        if [[ "$name" =~ $COMMIT_FORM && -z "$symref" && "$targets" == *$'\n'"$value "* ]]; then
+            landings+="$name $value"$'\n'
+        fi
+    done < <(printf '%s\n' "$refs")
+}
+
+# Into $derived, the newest commit in `git log --topo-order` from $4 that the target $2 lacks and that has a proof: a
+# usable landing ref, else its tree is the tree of a commit the target has and the tip $3 lacks; into $proving, the ref's
+# value or the first such target commit; into $proof, which one, in words. All empty when none.
 derive_base() {
-    local main_clone=$1 main_sha=$2 tip=$3 from=$4 targets candidates sha tree target target_tree
-    derived="" proving=""
+    local main_clone=$1 main_sha=$2 tip=$3 from=$4 targets candidates landings sha tree name value target target_tree
+    derived="" proving="" proof=""
     targets=$("${GIT[@]}" -C "$main_clone" log --topo-order --format='%H %T' --end-of-options "$tip..$main_sha") \
         || die "git log failed in $main_clone: nothing integrated"
     candidates=$("${GIT[@]}" -C "$main_clone" log --topo-order --format='%H %T' --end-of-options "$main_sha..$from") \
         || die "git log failed in $main_clone: nothing integrated"
+    read_landings "$main_clone" "$targets"
     while read -r sha tree; do
+        while read -r name value; do
+            if [[ -n "$sha" && "$sha" == "$name" ]]; then
+                derived=$sha proving=$value proof="a landing ref records its landing on $main_branch at $value"
+                return 0
+            fi
+        done < <(printf '%s' "$landings")
         while read -r target target_tree; do
             if [[ -n "$tree" && "$tree" == "$target_tree" ]]; then
-                derived=$sha proving=$target
+                derived=$sha proving=$target proof="$main_branch has its tree at $target"
                 return 0
             fi
         done < <(printf '%s\n' "$targets")
@@ -450,8 +490,9 @@ collect_unit_branches() {
 #   base-not-ancestor    --base is not an ancestor of the branch tip
 #   onto-mismatch        --onto is not the base <project_dir> declares for the main clone, or is given when it
 #                        declares none, or is absent when it declares one
-#   base-not-on-main     --base is not an ancestor of the target, and its tree is not the tree of a commit the target
-#                        gained (a stacked build's, once its predecessor landed: the range is then merged from --base)
+#   base-not-on-main     --base is not an ancestor of the target, has no usable landing ref itself, and its tree is not
+#                        the tree of a commit the target gained (a stacked build's has one of the two once its
+#                        predecessor landed: the range is then merged from --base)
 #   main-dirty           the main clone holds the target and has uncommitted or untracked files
 #   onto-dirty           a linked worktree holds the target and has any
 #   worktree-dirty       the worktree with the branch checked out has any
@@ -499,8 +540,8 @@ direct_accept() {
     check_tip_moved "$tip" "$branch"
     "${GIT[@]}" -C "$main_clone" merge-base --is-ancestor --end-of-options "$base" "$tip" 2>/dev/null \
         || refuse base-not-ancestor "--base $base is not an ancestor of $branch ($tip) in $main_clone: give the commit the build was cut from"
-    # A --base off the target is a stacked build's: accepted when the target gained its tree, so it is merged from it.
-    local cut="" derived="" proving=""
+    # A --base off the target is a stacked build's: accepted when a landing ref or its tree proves it landed, and merged from it.
+    local cut="" derived="" proving="" proof=""
     if ! "${GIT[@]}" -C "$main_clone" merge-base --is-ancestor --end-of-options "$base" "$main_sha" 2>/dev/null; then
         derive_base "$main_clone" "$main_sha" "$tip" "$base"
         [[ -n "$derived" && "$derived" == "$base" ]] \
@@ -544,6 +585,7 @@ direct_accept() {
         || die "commit-tree failed: nothing integrated"
     move_target "$main_clone" "$squash"
     echo "integrated: $squash on $main_branch in $main_clone" | show
+    write_landing_ref "$main_clone" "$tip" "$squash"
 
     local moved=false gated="" accepted
     if [[ "$main_sha" != "$base" ]]; then
@@ -555,7 +597,7 @@ direct_accept() {
     write_accepted "$record" "$accepted" "$squash" "the dashboard reads this build as not accepted"
 
     if $moved; then
-        [[ -z "$cut" ]] || echo "base: $base: $main_branch has its tree at $proving, so the range was merged from it" | show
+        [[ -z "$cut" ]] || echo "base: $base: $proof, so the range was merged from it" | show
         report_moved "$main_clone" "${cut:-$base}" "$base" "$main_sha" "$tip" "$squash" "$branch" "$main_branch"
         report_gated "$gated" "$(dirname "$record")/MERGED-TREE.json"
     else
@@ -660,12 +702,12 @@ if $is_moved; then
     carry="carry it over with a follow-up build cut from $main_branch: pick only the session's own commits there, those after the tip its brief says it was cut from, review it, accept it with --direct, then record this session with python3 $SESSION_STATE $session_dir accept --head <that commit>"
     derive_base "$main_clone" "$main_sha" "$tip" "$tip"
     [[ "$derived" != "$tip" ]] \
-        || refuse base-mismatch "$branch at $tip has the tree $main_branch has at $proving: nothing is left to integrate, and nothing integrated. Check first whether $proving is this session's own landing"
+        || refuse base-mismatch "$branch is at $tip, and $proof: nothing is left to integrate, and nothing integrated. Check first whether $proving is this session's own landing"
     $is_base_sha_formed \
         || refuse base-mismatch "run.json base_sha is missing or not a full commit id, so the commit $branch was cut from cannot be checked: nothing integrated; $carry"
     if [[ -n "$derived" ]]; then
         [[ "$derived" == "$base_sha" ]] \
-            || refuse base-mismatch "git derives $derived as the base of $branch ($main_branch has its tree at $proving), but run.json base_sha names $base_sha: nothing integrated; $carry"
+            || refuse base-mismatch "git derives $derived as the base of $branch ($proof), but run.json base_sha names $base_sha: nothing integrated; $carry"
     else
         "${GIT[@]}" -C "$main_clone" merge-base --is-ancestor --end-of-options "$base_sha" "$main_sha" 2>/dev/null \
             || refuse base-mismatch "run.json base_sha $base_sha is not on $main_branch ($main_sha), and $main_branch has the tree of no commit of $branch: nothing integrated. The earlier unit it was cut from must be accepted first; if it already was, $carry"
@@ -681,6 +723,7 @@ squash=$(printf '%s\n' "$message" | "${GIT[@]}" -C "$main_clone" commit-tree ${s
     || die "commit-tree failed: nothing integrated"
 move_target "$main_clone" "$squash"
 echo "integrated: $squash on $main_branch in $main_clone" | show
+write_landing_ref "$main_clone" "$tip" "$squash"
 
 python3 "$SESSION_STATE" "$session_dir" accept --head "$squash" \
     || die "$squash is on $main_branch but run.json.accepted was not written; apply: python3 $SESSION_STATE $session_dir accept --head $squash"
@@ -692,7 +735,7 @@ accepted=$(accepted_json "$squash" "$tip" "$main_sha" "$is_moved" "$gated" "$mai
 write_accepted "$accept_record" "$accepted" "$squash" "run.json.accepted names it"
 
 if $is_moved; then
-    [[ -z "$derived" ]] || echo "base: $derived: $main_branch has its tree at $proving, so the tip was merged from it" | show
+    [[ -z "$derived" ]] || echo "base: $derived: $proof, so the tip was merged from it" | show
     report_moved "$main_clone" "$cut" "${derived:-$cut}" "$main_sha" "$tip" "$squash" "$branch" "$main_branch"
     report_gated "$gated" "$unit_folder/MERGED-TREE.json"
 else

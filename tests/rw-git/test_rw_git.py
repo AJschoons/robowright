@@ -3780,5 +3780,157 @@ class ProjectBranchTests(RwGitCase):
         self.assertEqual(sum(map(len, sets)), len(set().union(*sets)), "a form in two rules")
 
 
+LANDING_FOLDER = "refs/robowright/accepted"
+# One call of each form (verb, handler), in an order in which each does its work: what it needs is left by the one before.
+LANDING_CALLS = (
+    (("where", "where"), lambda case: ["where"]),
+    (("add", "add"), lambda case: ["add", "f"]),
+    (("commit", "commit"), lambda case: ["commit", "--message-file", str(case.note)]),
+    (("restore", "restore"), lambda case: ["restore", "README"]),
+    (("reset", "reset"), lambda case: ["reset", "--soft", case.head()]),
+    (("rebase", "rebase"), lambda case: ["rebase", case.main_tip]),
+    (("rebase", "rebase_onto"), lambda case: ["rebase", "--onto", case.base, case.main_tip]),
+    (("rebase", "rebase_step"), lambda case: ["rebase", "--abort"]),
+    (("cherry-pick", "pick"), lambda case: ["cherry-pick", case.main_tip]),
+    (("cherry-pick", "pick_step"), lambda case: ["cherry-pick", "--abort"]),
+    (("stash", "stash_push"), lambda case: ["stash", "push", "README"]),
+    (("stash", "stash_pop"), lambda case: ["stash", "pop"]),
+    (("fetch", "fetch"), lambda case: ["fetch"]),
+    (("push", "push"), lambda case: ["push", BRANCH]),
+    (("switch", "switch"), lambda case: ["switch", "-c", f"{BRANCH}-u2"]),
+    (("switch", "detach"), lambda case: ["switch", "--detach", case.base]),
+)
+# The steps have nothing stopped to act on in LANDING_CALLS; each is run on a landing ref's HEAD in RF3.
+STEPS = {("rebase", "rebase_step"), ("cherry-pick", "pick_step")}
+
+
+class LandingRefTests(RwGitCase):
+    """RF1–RF6 · no rw-git form creates, moves or deletes a ref under refs/robowright/, where accept.sh keeps its landing
+    refs, unless a remote.<name>.fetch in the repository's git configuration or the user's maps branches there; one onto
+    the target branch moves that branch the same way. The repository holds one landing ref; main then gains one commit
+    to g. The main checkout is on `notes`, an unprotected branch, so it is an unmanaged checkout rw-git writes in."""
+
+    def setUp(self):
+        super().setUp()
+        self.base = self.head(self.repo)
+        self.landing = f"{LANDING_FOLDER}/{self.base}"
+        self.origin = self.given_origin()
+        self.given_hook("draft-pr")
+        self.main_tip = self.commit_in(self.repo, "g", "y\n", "main moved")
+        self.git(self.repo, "switch", "-q", "-c", "notes", self.base)
+        self.git(self.repo, "update-ref", self.landing, self.base)
+        self.desk = self.root / "desk"
+        self.desk.mkdir()
+        self.given_launch_json({"repos": [str(self.repo)], "sessions_root": str(self.sessions),
+                                "projects_root": str(self.projects), "desktop_roots": [str(self.desk)]})
+        self.note = self.given_message()
+        self.places = {"managed": (self.worktree, self.note), "unmanaged": (self.repo, self.given_message(folder=self.desk))}
+
+    def landing_refs(self):
+        """Every ref under refs/robowright/ with its id, in the repository and in its origin."""
+        return [self.git(where, "for-each-ref", "--format=%(refname) %(objectname)", "refs/robowright/")
+                for where in (self.repo, self.origin)]
+
+    def test_every_form_the_parser_takes_leaves_the_landing_refs_unmoved(self):
+        """RF1 · each (verb, handler) rw_git.parse returns, called once in the worktree: the landing refs unmoved, exit 0
+        but for the two step forms, and a form with no call in the table fails here — a new subcommand that writes a
+        landing ref would let a session make accept drop a predecessor's changes. It holds unless a
+        remote.<name>.fetch in the repository's git configuration or the user's maps branches there."""
+        self.git(self.origin, "update-ref", self.landing, self.base)
+        self.assertEqual({form for form, _ in LANDING_CALLS}, parser_forms(TOOL.read_text()))
+        before = self.landing_refs()
+        (self.worktree / "f").write_text("x\n")
+        for form, call in LANDING_CALLS:
+            with self.subTest(form=form):
+                if form == ("stash", "stash_push"):
+                    (self.worktree / "README").write_text("edited\n")
+
+                code, _, err = self.rw(*call(self), remote=True)
+
+                self.assertEqual(self.landing_refs(), before)
+                if form not in STEPS:
+                    self.assertEqual(code, 0, err)
+                if form == ("stash", "stash_pop"):
+                    self.git(self.worktree, "restore", "README")
+
+    def test_a_landing_ref_given_as_a_branch_or_remote_name_moves_none(self):
+        """RF2 · an existing landing ref's full name, and one no ref has, given as the branch or remote of `switch`,
+        `switch -c`, `push` and `fetch`, in the worktree and in the unmanaged checkout: the landing refs unmoved,
+        whatever each exits with — a form that handed a session's name to git as a full ref name would write the
+        landing ref the session names."""
+        before = self.landing_refs()
+        for kind, (where, _) in self.places.items():
+            for name in (self.landing, f"{LANDING_FOLDER}/{self.main_tip}"):
+                for args in (["switch", name], ["switch", "-c", name], ["push", name], ["push", "--force-with-lease", name],
+                             ["push", "--remote", "origin", name], ["push", "--remote", name, BRANCH],
+                             ["fetch", "--remote", name]):
+                    with self.subTest(kind=kind, args=args):
+                        self.rw(*args, cwd=where, remote=True)
+
+                        self.assertEqual(self.landing_refs(), before)
+
+    def test_a_form_that_writes_on_head_is_refused_when_head_is_a_landing_ref(self):
+        """RF3 · HEAD a symbolic ref to the landing ref, f staged, in the worktree and in the unmanaged checkout: every
+        form that writes on HEAD exits nonzero, head-not-own but for the two rebase steps, and the ref keeps its value —
+        a commit on that HEAD moves the landing ref."""
+        before = self.landing_refs()
+        for kind, (where, note) in self.places.items():
+            (where / "f").write_text("x\n")
+            self.git(where, "add", "f")
+            self.git(where, "symbolic-ref", "HEAD", self.landing)
+            for args in (["commit", "--message-file", str(note)], ["commit", "--amend", "--message-file", str(note)],
+                         ["reset", "--soft", self.main_tip], ["reset", "--keep", self.main_tip],
+                         ["rebase", self.main_tip], ["rebase", "--autosquash", self.main_tip],
+                         ["rebase", "--onto", self.main_tip, self.base], ["cherry-pick", self.main_tip],
+                         ["cherry-pick", "--continue"], ["cherry-pick", "--abort"], ["stash", "push", "f"]):
+                with self.subTest(kind=kind, args=args):
+                    self.refused("head-not-own", *args, cwd=where)
+
+                    self.assertEqual(self.landing_refs(), before)
+            for step in ("--continue", "--abort"):
+                with self.subTest(kind=kind, step=step):
+                    code, _, err = self.rw("rebase", step, cwd=where)
+
+                    self.assertNotEqual(code, 0, err)
+                    self.assertEqual(self.landing_refs(), before)
+
+    def test_fetch__a_configured_refspec_onto_landing_refs_is_not_followed(self):
+        """RF4 · `remote.origin.fetch` mapping origin's branches onto refs/robowright/accepted/*: `fetch` exits 0 and
+        makes no ref there — git also updates the refs a configured refspec maps to, so a repository's own
+        configuration would write landing refs."""
+        self.git(self.repo, "config", "--replace-all", "remote.origin.fetch", f"+refs/heads/*:{LANDING_FOLDER}/*")
+        before = self.landing_refs()
+
+        self.ok("fetch", remote=True)
+
+        self.assertEqual(self.landing_refs(), before)
+
+    def test_fetch__a_landing_ref_on_the_origin_is_not_fetched(self):
+        """RF5 · origin holding a landing ref the repository lacks: `fetch` exits 0 and the repository's are as before
+        — a wider refspec would bring in a landing ref written by anyone who can push to the origin."""
+        self.git(self.origin, "update-ref", f"{LANDING_FOLDER}/{'1' * 40}", self.base)
+        before = self.landing_refs()
+
+        self.ok("fetch", remote=True)
+
+        self.assertEqual(self.landing_refs(), before)
+
+    def test_push__under_the_default_fetch_setting_writes_no_landing_ref(self):
+        """RF6 · `remote.origin.fetch` git's default: `push` of the own branch in the worktree, and of notes in the
+        unmanaged checkout, exits 0, records the pushed tip under refs/remotes/origin/ and leaves the landing refs
+        unmoved — a push also writes the ref the setting maps the branch to, and under the default that must never be
+        a landing ref."""
+        self.assertEqual(self.git(self.repo, "config", "--get-all", "remote.origin.fetch"), "+refs/heads/*:refs/remotes/origin/*")
+        before = self.landing_refs()
+        for where, branch in ((self.worktree, BRANCH), (self.repo, "notes")):
+            with self.subTest(branch=branch):
+                tip = self.commit_in(where, "h", f"{branch}\n", "own work")
+
+                self.ok("push", branch, cwd=where, remote=True)
+
+                self.assertEqual(self.git(self.repo, "rev-parse", f"refs/remotes/origin/{branch}"), tip)
+                self.assertEqual(self.landing_refs(), before)
+
+
 if __name__ == "__main__":
     unittest.main()
