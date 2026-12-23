@@ -4529,6 +4529,158 @@ class LandTargetUnmovedTests(LandBranchCase):
         self.assert_stops_unlanded(code, out, err, linked)
 
 
+class StoppedAcceptCase(TargetCase):
+    """TA rows · an accept, in either form, whose move left the target somewhere other than at the squash:
+    `branch.<target>.mergeOptions`, read in the checkout that holds the target, can make git's fast-forward exit 0 and
+    do something else."""
+
+    def given_merge_options(self, value):
+        """branch.main.mergeOptions set to `value` in the main clone, which has main checked out."""
+        self.git(self.main, "config", "branch.main.mergeOptions", value)
+
+    def given_main_gains_an_unrelated_file(self):
+        """main gains CHANGELOG.md, which the accepted branch never saw; returns main's new id."""
+        self.commit(self.main, "CHANGELOG.md", "changelog: a commit the branch never saw")
+        return self.rev("main")
+
+    def assert_stop(self, code, out, err, holder, target, old, tip):
+        """Exit 1; one stderr line that says the branch did not land and names it, the checkout `holder`, the setting for
+        `target`, `git log`, and, in what it says to do about the setting, the id `target` was at; no line on stdout that
+        reports a landing; no teardown line; no landing ref; and the accepted branch still at `tip`."""
+        self.assertEqual(code, 1, out)
+        lines = [line for line in err.splitlines() if "did not land" in line]
+        self.assertEqual(len(lines), 1, err)
+        setting = f"branch.{target}.mergeOptions"
+        for part in (BRANCH, str(holder), setting, "git log"):
+            self.assertIn(part, lines[0])
+        self.assertIn(old, lines[0].split(setting, 1)[1])
+        for start in ("integrated:", "landing ref:", "tree-identical:", "base:", "gated:"):
+            self.assertEqual([line for line in out.splitlines() if line.startswith(start)], [])
+        for text in ("branch -D", "worktree remove"):
+            self.assertNotIn(text, out + err)
+        self.assertEqual(self.git(self.main, "for-each-ref", "refs/robowright/accepted/"), "")
+        self.assertEqual(self.rev(BRANCH), tip)
+
+    def assert_main_on_a_merge_without_the_work(self, old, tip):
+        """main is on a merge commit of `old` and one commit that is new, with `old`'s tree."""
+        parents = self.git(self.main, "rev-list", "--parents", "-n", "1", "main").split()[1:]
+        self.assertEqual(len(parents), 2)
+        self.assertEqual(parents[0], old)
+        self.assertNotEqual(parents[1], tip)
+        self.assertEqual(self.git(self.main, "rev-parse", "main^{tree}"), self.git(self.main, "rev-parse", f"{old}^{{tree}}"))
+
+
+class SessionStoppedCase(StoppedAcceptCase):
+    """The session form's half of a stop."""
+
+    def accept_and_assert_unrecorded(self, *options, holder, target, old):
+        """The accept stops (assert_stop), with run.json's bytes what they were and no ACCEPTED.json."""
+        run_json, tip = (self.dir / "run.json").read_bytes(), self.branch_tip()
+        code, out, err = self.accept(*options)
+        self.assertEqual((self.dir / "run.json").read_bytes(), run_json)
+        self.assertFalse((self.unit_folder / "ACCEPTED.json").exists())
+        self.assert_stop(code, out, err, holder, target, old, tip)
+
+
+class SessionTargetUnmovedTests(SessionStoppedCase):
+    """TA1 to TA4, TA8 · a session accept says it landed, and records it, only once main is at the squash."""
+
+    def test_accept__stops_when_the_merge_options_leave_an_unmoved_main_where_it_was(self):
+        """TA1 --squash, main unmoved: exit 1, nothing recorded, main at its old id — the session is recorded accepted at a commit main does not hold."""
+        old = self.rev("main")
+        self.given_merge_options("--squash")
+
+        self.accept_and_assert_unrecorded(holder=self.main, target="main", old=old)
+
+        self.assertEqual(self.rev("main"), old)
+
+    def test_accept__stops_when_the_merge_options_put_an_unmoved_main_on_another_commit(self):
+        """TA2 `-s ours`, main unmoved: exit 1, nothing recorded, main on a merge commit with its old tree — a main that has the squash in its history, and none of its files, is taken for a landing."""
+        old, tip = self.rev("main"), self.branch_tip()
+        self.given_merge_options("-s ours")
+
+        self.accept_and_assert_unrecorded(holder=self.main, target="main", old=old)
+
+        self.assert_main_on_a_merge_without_the_work(old, tip)
+
+    def test_accept__stops_when_the_merge_options_leave_a_moved_main_where_it_was(self):
+        """TA3 --squash, main moved after the cut: as TA1 — the accept exits 0 and prints the line that deletes the only branch that has the work."""
+        old = self.given_main_gains_an_unrelated_file()
+        self.given_merge_options("--squash")
+
+        self.accept_and_assert_unrecorded(holder=self.main, target="main", old=old)
+
+        self.assertEqual(self.rev("main"), old)
+
+    def test_accept__stops_when_the_merge_options_put_a_moved_main_on_another_commit(self):
+        """TA4 `-s ours`, main moved after the cut: as TA2 — the accept exits 0 and prints the line that deletes the only branch that has the work."""
+        old, tip = self.given_main_gains_an_unrelated_file(), self.branch_tip()
+        self.given_merge_options("-s ours")
+
+        self.accept_and_assert_unrecorded(holder=self.main, target="main", old=old)
+
+        self.assert_main_on_a_merge_without_the_work(old, tip)
+
+    def test_accept__the_same_line_lands_once_the_setting_is_gone_and_the_checkout_is_put_back(self):
+        """TA8 after TA3's stop, the setting removed and the main clone reset: the same accept exits 0, main one commit past its old id, both records naming it, and a `landing ref:` line — the stop leaves something behind that refuses the next accept."""
+        old = self.given_main_gains_an_unrelated_file()
+        self.given_merge_options("--squash")
+        stopped, _, _ = self.accept()
+        self.assertEqual(stopped, 1)
+        self.git(self.main, "config", "--unset", "branch.main.mergeOptions")
+        self.git(self.main, "reset", "-q", "--hard")
+
+        code, out, err = self.accept()
+
+        self.assertEqual(code, 0, err)
+        landed = self.assert_one_commit_on("main", old)
+        self.assertEqual(self.run_json()["accepted"]["sha"], landed)
+        self.assertEqual(json.loads((self.unit_folder / "ACCEPTED.json").read_text())["sha"], landed)
+        self.assert_landing_recorded(self.branch_tip(), out)
+
+
+class ProjectBranchTargetUnmovedTests(ProjectBranchCase, SessionStoppedCase):
+    """TA5 · as TA1, for a project branch that a linked worktree holds."""
+
+    def test_accept__stops_when_a_linked_worktrees_own_merge_options_leave_the_project_branch_where_it_was(self):
+        """TA5 integration/sample in a linked worktree whose own config.worktree sets --squash: exit 1 naming that worktree and that branch's setting, nothing recorded, both branches at their old ids — only a target the main clone holds is checked, or the Owner is sent to the wrong checkout."""
+        holder = self.given_holder()
+        self.git(self.main, "config", "extensions.worktreeConfig", "true")
+        self.git(holder, "config", "--worktree", f"branch.{PROJECT_BRANCH}.mergeOptions", "--squash")
+        old_project, old_main = self.rev(PROJECT_BRANCH), self.rev("main")
+
+        self.accept_and_assert_unrecorded(f"--onto={PROJECT_BRANCH}", holder=holder, target=PROJECT_BRANCH, old=old_project)
+
+        self.assertEqual((self.rev(PROJECT_BRANCH), self.rev("main")), (old_project, old_main))
+
+
+class DirectTargetUnmovedTests(DirectCase, StoppedAcceptCase):
+    """TA6, TA7 · a direct accept says it landed, and records it, only once main is at the squash."""
+
+    def direct_and_assert_unrecorded(self, old):
+        """The direct accept stops (assert_stop), with no ACCEPTED.json."""
+        code, out, err = self.direct()
+        self.assertFalse((self.records / "ACCEPTED.json").exists())
+        self.assert_stop(code, out, err, self.main, "main", old, self.tip)
+
+    def test_direct__stops_when_the_merge_options_leave_main_at_the_base(self):
+        """TA6 --squash, main at --base: exit 1 naming robowright/<slug>, no ACCEPTED.json, main at its old id — the dashboard reads the build as landed, and the teardown line deletes the only branch that has it."""
+        self.given_merge_options("--squash")
+
+        self.direct_and_assert_unrecorded(self.base)
+
+        self.assertEqual(self.rev("main"), self.base)
+
+    def test_direct__stops_when_the_merge_options_put_a_moved_main_on_another_commit(self):
+        """TA7 `-s ours`, main past --base: exit 1, no ACCEPTED.json, main on a merge commit with its old tree — as TA6, with a main that moved but not to the squash."""
+        old = self.given_main_gains_an_unrelated_file()
+        self.given_merge_options("-s ours")
+
+        self.direct_and_assert_unrecorded(old)
+
+        self.assert_main_on_a_merge_without_the_work(old, self.tip)
+
+
 class LandSignTests(LandBranchCase):
     """LD76 to LD78 · -S signs the commit a land makes, with the main clone's signing configuration, and stands in for no
     gate."""

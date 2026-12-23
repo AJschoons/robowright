@@ -307,3 +307,25 @@ LD102 to LD104 pin a defect the whole-change review found, and were written befo
 assertion, the land exiting 0 with the target not at the landed commit. They are in `LandTargetUnmovedTests`, which the
 run above leaves out too. A check that only asks whether the target has the landed
 commit would let LD103's land through.
+
+## 084 · an accept says it landed only once the target is at the squash (`accept.sh`)
+
+Run: `python3 skills/lead/scripts/test_accept.py SessionTargetUnmovedTests ProjectBranchTargetUnmovedTests
+DirectTargetUnmovedTests LandTargetUnmovedTests`. Rows in `BEHAVIORS.md`, TA1–TA8; LD102–LD104 are the land's, which shares
+the check. Each mutation is one or more literal replacements checked against their anchors, in its own scratch copy of the
+commit, and every prediction was written before the first run.
+
+Red at the spec commit: all eight, each on its assertion. TA1–TA5 found `run.json.accepted` written, TA6 and TA7 found
+`ACCEPTED.json`, and TA8's first accept exited 0.
+
+| # | mutation | predicted | observed | verdict |
+|---|---|---|---|---|
+| 084-1 | the session form does not check the target | TA1–TA5, TA8 | the same | KILLED |
+| 084-2 | the direct form does not check the target | TA6, TA7 | the same | KILLED |
+| 084-3 | the check passes when the target only contains the squash | TA2, TA4, TA7, LD103 | the same | KILLED |
+| 084-4 | in both forms the check runs after the landing ref is written | TA1–TA7 | the same | KILLED |
+| 084-5 | in the session form the check runs after `run.json.accepted` is written | TA1–TA5, TA8 | the same | KILLED |
+| 084-6 | the stop's line for an accept names the land's `--from` | TA1–TA7 | the same | KILLED |
+| 084-7 | the stop's line names the main clone where a linked worktree holds the target | TA5, LD104 | the same | KILLED |
+| 084-8 | the land does not check the target | LD102–LD104 | the same | KILLED |
+| 084-9 | the stop's line for an accept leaves out the id the target goes back to | TA1–TA7 | the same | KILLED |

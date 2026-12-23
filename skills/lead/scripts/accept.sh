@@ -68,6 +68,8 @@
 # carries the tip's tree.
 # Every accept that lands, --direct too, writes the landing ref refs/robowright/accepted/<tip> in the main clone, pointing
 # at the squash; a write that fails is reported on stderr with the line that repairs it, and stops nothing.
+# After the move, both accept forms read the target: when it is not at the squash, the accept ends with exit 1 and writes
+# no landing ref, run.json.accepted or ACCEPTED.json, and whatever git's merge left in the holder stays there.
 # Session-written text is printed with its control bytes removed. After the fast-forward,
 # run.json.accepted is written through session-state.py's `accept` event, then the tree-identical check, or on a moved
 # branch how far it moved and whether the patch-id is the branch's, is printed, and so is the teardown line, which this
@@ -253,13 +255,18 @@ move_target() {
     fi
 }
 
-# Dies unless the target $main_branch in the main clone $1 is at the commit $2: branch.<target>.mergeOptions, read from
-# the holder's config, can make move_target's merge exit 0 with the target left where it was, or on another commit.
+# Dies unless the target $main_branch in the main clone $1 is at the commit $2, which was to put the branch $3 on it:
+# branch.<target>.mergeOptions, read from the holder's config, can make move_target's merge exit 0 with the target left
+# where it was, or on another commit. The land and both accept forms call it; an accept's text also says how to go back.
 check_target_is_at() {
-    local now
+    local now look="git status" undo=""
     now=$("${GIT[@]}" -C "$1" rev-parse --verify --quiet --end-of-options "refs/heads/$main_branch^{commit}") || now="no commit"
-    [[ "$now" == "$2" ]] \
-        || die "$from did not land: git reported the move as done, but $main_branch is at $now, not at $2. Keep $from. Look at git status in ${holder:-$1}, and at branch.$main_branch.mergeOptions in its git config, which can change what git merge does; nothing was recorded"
+    [[ "$now" != "$2" ]] || return 0
+    if ! $is_land; then
+        look="git status and git log $main_branch"
+        undo=". If that setting did this, then before you run the line again, change it and put $main_branch back at $main_sha, where it was, with that checkout clean"
+    fi
+    die "$3 did not land: git reported the move as done, but $main_branch is at $now, not at $2. Keep $3. Look at $look in ${holder:-$1}, and at branch.$main_branch.mergeOptions in its git config, which can change what git merge does; nothing was recorded$undo"
 }
 
 # Writes the landing ref of the tip $2 in the main clone $1, pointing at the squash $3. A failure is reported with the
@@ -641,6 +648,7 @@ direct_accept() {
     squash=$(printf '%s\n' "$message" | "${GIT[@]}" -C "$main_clone" commit-tree ${sign[@]+"${sign[@]}"} "$tree" -p "$main_sha" -F -) \
         || die "commit-tree failed: nothing integrated"
     move_target "$main_clone" "$squash"
+    check_target_is_at "$main_clone" "$squash" "$branch"
     echo "integrated: $squash on $main_branch in $main_clone" | show
     write_landing_ref "$main_clone" "$tip" "$squash"
 
@@ -894,7 +902,7 @@ land() {
     accepted=$(printf '%s\n' "$commits" | landed_json "$landed" "$tip" "$main_sha" "$main_branch" "$from" "$shape" "$is_moved" "$gates") \
         || die "the land record could not be built: nothing landed"
     move_target "$main_clone" "$landed" "$left_behind"
-    check_target_is_at "$main_clone" "$landed"
+    check_target_is_at "$main_clone" "$landed" "$from"
 
     echo "landed: $landed on $main_branch in $main_clone: $from at $tip, $manner" | show
     ! $is_moved || printf '%s\n' "$moved_line"
@@ -1042,6 +1050,7 @@ fi
 squash=$(printf '%s\n' "$message" | "${GIT[@]}" -C "$main_clone" commit-tree ${sign[@]+"${sign[@]}"} "$tree" -p "$main_sha" -F -) \
     || die "commit-tree failed: nothing integrated"
 move_target "$main_clone" "$squash"
+check_target_is_at "$main_clone" "$squash" "$branch"
 echo "integrated: $squash on $main_branch in $main_clone" | show
 write_landing_ref "$main_clone" "$tip" "$squash"
 

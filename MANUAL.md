@@ -246,7 +246,10 @@ line to run. As one squash, `main` gains a single commit. As the whole branch, `
 plus one merge commit if `main` has commits the branch does not. The line stops and changes nothing unless a record says
 that every check the line lists passed on exactly what would land. It also stops when the two branches conflict, when the project
 branch moved since the line was written, when `main` moved since the checks ran, or when the checkout that has `main`
-checked out has uncommitted or untracked files. A conflict is yours to resolve on the project branch, in whatever way
+checked out has uncommitted or untracked files. One stop can leave something behind: when an accept line, or this one,
+ends by saying the work did not land, nothing has been recorded, but the checkout of the branch the work was going onto
+can be left with staged files or an extra merge commit, and the thing to look at is a git setting for that branch in
+that checkout's configuration, `branch.<branch>.mergeOptions`. A conflict is yours to resolve on the project branch, in whatever way
 you like. Tell the Lead once the line has run: it takes the branch's name out of the project's settings, and once it says
 that is done, you delete the branch with the line the land printed.
 

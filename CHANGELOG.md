@@ -72,3 +72,11 @@ document to plain words, and the doc-gate flags a bare id, a path alias or a cit
 Owner. `PROJECT.md` opens with a three-line `## Now` block the Lead rewrites at every launch, stop, intake and
 accept; a change description opens with the outcome, with the ids and verification after it and `## Friction` last; a manual pass keeps only
 the rows that need a human; and a file under `asks/` says in its first line that nothing in it needs the Owner.
+
+Landed 2026-12-22: `accept.sh --land=squash|branch`, which puts a finished project branch on the base ref's branch, as
+one squash or as the whole branch. It lands only when a record says that exactly the gates the line names passed on the
+tree it lands. It writes `LANDED.json`, which the dashboard reads, and deletes no branch.
+
+Landed 2026-12-22: an accept, of a session or a direct build, reads the target after moving it, and stops with nothing
+recorded when the target is not at the commit it made. Before, a `branch.<target>.mergeOptions` setting in git's
+configuration could leave the target without the work while the accept recorded it as landed.

@@ -706,6 +706,15 @@ The target has **moved** when it is not an ancestor of the reviewed tip; for a d
 build, when it is not at `--base`. Then accept merges the tip onto it and lands the merged tree as one commit. It
 never rebases. Every line that names the target names its branch: `<branch> moved:`, `<branch> at the base:`.
 
+**An accept that did not land.** An accept that exits 1 with a line saying the work `did not land` put nothing on
+record: the target is not at the squash, and the checkout that holds it can have staged files, or a merge commit
+without the work. Tell the Owner so, keep the branch, and hand over no teardown line. Hand the accept line over
+again only once the Owner has changed the git setting the line names and put the target back at the id the line gives, with
+its checkout clean: a merge commit left on the target is removed, not kept. The same accept line then works. When a
+session's line is run again over a merge commit left on a target that had not moved, it is refused `base-mismatch`, with
+a text that asks whether the commit it names is the session's own landing: it is not, and the session is not recorded
+accepted.
+
 **A conflict** refuses `range-conflicts` and writes nothing. A direct build is rebased onto the target and reviewed
 again, as its refusal says. A finished session is not reopened; it is carried over, and the session's refusal prints
 the same route:

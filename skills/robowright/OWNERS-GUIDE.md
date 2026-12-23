@@ -104,6 +104,11 @@ The line stops and changes nothing:
 - when the project branch moved since the line was written, or `main` moved since the checks ran;
 - when the checkout that has `main` checked out has uncommitted or untracked files.
 
+One stop can leave something behind: when an accept line, or this one, ends by saying the work did not land, nothing has
+been recorded, but the checkout of the branch the work was going onto can be left with staged files or an extra merge
+commit, and the thing to look at is a git setting for that branch in that checkout's configuration,
+`branch.<branch>.mergeOptions`.
+
 Tell the Lead once the line has run: it takes the branch's name out of the project's settings. Once it says that is done,
 delete the branch with the line the land printed.
 

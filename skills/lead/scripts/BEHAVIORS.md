@@ -828,3 +828,37 @@ its kill. Rows marked Assumed are the spec writer's defaults:
 | LD102 | `branch.main.mergeOptions` is `--squash` in the main clone, on `main`; gated | `--land=squash` | exit 1, stderr naming the main clone and the setting; `main` at its old id; no `landed:` line, no delete line, no `LANDED.json` | exit 0 and `landed:` mean the target is at the landed commit; the delete line would take the only branch that has the work | `test_land__stops_when_the_main_clones_merge_options_leave_the_target_where_it_was` |
 | LD103 | the same setting as `-s ours`; gated | `--land=branch` | as LD102, but `main` is on a merge commit with its old tree | as LD102: a target that moved elsewhere has not landed either | `test_land__stops_when_the_main_clones_merge_options_put_another_commit_on_the_target` |
 | LD104 | `main` in a linked worktree whose own `config.worktree` sets `--squash`; gated | `--land=branch` | as LD102, stderr naming that worktree | as LD102: any checkout can hold the target | `test_land__stops_when_a_linked_worktrees_own_merge_options_leave_the_target_where_it_was` |
+
+## accept.sh · an accept says it landed only once the target is at the squash
+
+    python3 skills/lead/scripts/test_accept.py SessionTargetUnmovedTests ProjectBranchTargetUnmovedTests DirectTargetUnmovedTests
+
+An accept moves the target with `git merge --ff-only` in the checkout that holds it, and git can exit 0 there with the
+target somewhere else. So after the move, and before it records anything or says the work landed, each accept form
+reads the target; when it is not at the squash, the accept stops, as the land does.
+
+- **What the setting does.** git reads `branch.<target>.mergeOptions` from the configuration of the checkout that holds
+  the target. With `--squash` the target stays where it was, and the squash's files are staged in that checkout. With
+  `-s ours` the target is on a merge commit of its old id and the squash, with its old tree, and the checkout is clean.
+- **The stop** is exit 1 and one stderr line with no refusal code, since git's merge has already run. The line names the
+  accepted branch, the checkout, the setting, and the id the target was at before.
+- **Unwritten after it:** the landing ref, `run.json.accepted` and `ACCEPTED.json`. No line says the work is on the
+  target, and no teardown line is printed. The accept puts nothing back: the target and the checkout stay as git left them.
+
+**Nothing recorded**, in the rows below: exit 1; no ref under `refs/robowright/accepted/`; `run.json` byte for byte what it
+was (session form); no `ACCEPTED.json`; the accepted branch at its tip; no stdout line starting `integrated:`,
+`landing ref:`, `tree-identical:`, `base:` or `gated:`; neither stream holding `branch -D` or `worktree remove`. **The
+stop's line**: one stderr line holding `did not land`, the accepted branch's name, the holder's path,
+`branch.<target>.mergeOptions` with the target's name in it, `git log`, and the full id the target was at. The setting is
+`branch.<target>.mergeOptions` in the checkout that holds the target.
+
+| # | Given | When | Then | Source | Test |
+|---|---|---|---|---|---|
+| TA1 | `main` unmoved; the setting is `--squash` in the main clone | a session accept | nothing recorded; the stop's line; `main` at its old id | an accept says and records a landing only when the target is at the squash | `test_accept__stops_when_the_merge_options_leave_an_unmoved_main_where_it_was` |
+| TA2 | `main` unmoved; the setting is `-s ours` | a session accept | nothing recorded; the stop's line; `main` on a merge commit whose parents are its old id and one new commit, with its old tree | as TA1: this merge commit has the squash in its history and none of its files | `test_accept__stops_when_the_merge_options_put_an_unmoved_main_on_another_commit` |
+| TA3 | `main` gained `CHANGELOG.md` after the cut; `--squash` | a session accept | as TA1 | as TA1, where the target has moved | `test_accept__stops_when_the_merge_options_leave_a_moved_main_where_it_was` |
+| TA4 | `main` gained `CHANGELOG.md` after the cut; `-s ours` | a session accept | as TA2 | as TA2, where the target has moved | `test_accept__stops_when_the_merge_options_put_a_moved_main_on_another_commit` |
+| TA5 | `integration/sample` in a linked worktree whose own `config.worktree` sets `--squash` | a session accept, `--onto=integration/sample` | nothing recorded; the stop's line, naming that worktree and `branch.integration/sample.mergeOptions`; both branches at their old ids | any checkout can hold the target, and the Owner is sent to the one that does | `test_accept__stops_when_a_linked_worktrees_own_merge_options_leave_the_project_branch_where_it_was` |
+| TA6 | `main` at `--base`; `--squash` | `--direct` | nothing recorded; the stop's line, naming `robowright/<slug>`; `main` at its old id | as TA1, in the direct form | `test_direct__stops_when_the_merge_options_leave_main_at_the_base` |
+| TA7 | `main` gained `CHANGELOG.md`; `-s ours` | `--direct` | nothing recorded; the stop's line; `main` as in TA2 | as TA2, in the direct form | `test_direct__stops_when_the_merge_options_put_a_moved_main_on_another_commit` |
+| TA8 | TA3's stop; then the setting removed and `git reset --hard` in the main clone | the same session accept again | exit 0; `main` one commit past its old id; `run.json.accepted.sha` and `ACCEPTED.json` name it; a `landing ref:` line | the stop leaves nothing that refuses the next accept | `test_accept__the_same_line_lands_once_the_setting_is_gone_and_the_checkout_is_put_back` |
